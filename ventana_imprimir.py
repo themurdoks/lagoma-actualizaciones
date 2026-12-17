@@ -106,6 +106,8 @@ class VentanaImprimir(tk.Toplevel):
             "libro_portada": tk.BooleanVar(value=True), "lomo": tk.IntVar(value=6),
             "poster_preset": V("2 × 2"), "poster_cols": tk.IntVar(value=2), "poster_filas": tk.IntVar(value=2),
             "traslape": tk.IntVar(value=8), "marcas": tk.BooleanVar(value=True), "guia": tk.BooleanVar(value=True),
+            "poster_por": V("medida"), "poster_ancho": V("60"), "poster_alto": V("90"),
+            "poster_medida": V("60 × 90 cm"), "poster_recortar": tk.BooleanVar(value=True), "poster_hojas": V(""),
             "papel": V("Carta (21.6 × 27.9 cm)"), "orientacion": V("auto"), "escala": V("ajustar"),
             "escala_pct": tk.IntVar(value=100), "margen": tk.IntVar(value=5),
             "grises": tk.BooleanVar(), "anotaciones": tk.BooleanVar(value=True),
@@ -228,29 +230,86 @@ class VentanaImprimir(tk.Toplevel):
         self.f_poster = ttk.Frame(f)
         fila = ttk.Frame(self.f_poster)
         fila.pack(fill="x")
+        ttk.Label(fila, text="Tamaño por:").pack(side="left")
+        ttk.Radiobutton(fila, text="Medida en cm", value="medida", variable=self.v["poster_por"]).pack(
+            side="left", padx=(6, 0))
+        ttk.Radiobutton(fila, text="Número de hojas", value="hojas", variable=self.v["poster_por"]).pack(
+            side="left", padx=(10, 0))
+        # por medida (cm): la página cabe dentro sin deformarse; se calculan hojas y orientación
+        self.f_poster_cm = ttk.Frame(self.f_poster)
+        ttk.Label(self.f_poster_cm, text="Medida:").pack(side="left")
+        medidas = ["60 × 90 cm", "50 × 70 cm", "70 × 100 cm", "90 × 120 cm", "A2 (42 × 59.4 cm)",
+                   "A1 (59.4 × 84.1 cm)", "A0 (84.1 × 118.9 cm)", "Otra…"]
+        cbm = ttk.Combobox(self.f_poster_cm, textvariable=self.v["poster_medida"], values=medidas,
+                           state="readonly", width=17)
+        cbm.pack(side="left", padx=4)
+        cbm.bind("<<ComboboxSelected>>", lambda e: self._medida_poster())
+        ttk.Label(self.f_poster_cm, text="  Ancho").pack(side="left")
+        ttk.Spinbox(self.f_poster_cm, from_=10, to=500, increment=5, textvariable=self.v["poster_ancho"],
+                    width=5).pack(side="left", padx=2)
+        ttk.Label(self.f_poster_cm, text="× Alto").pack(side="left", padx=(4, 0))
+        ttk.Spinbox(self.f_poster_cm, from_=10, to=500, increment=5, textvariable=self.v["poster_alto"],
+                    width=5).pack(side="left", padx=2)
+        ttk.Label(self.f_poster_cm, text="cm").pack(side="left")
+        # por número de hojas
+        self.f_poster_hojas = ttk.Frame(self.f_poster)
+        fila = self.f_poster_hojas
         ttk.Label(fila, text="Hojas:").pack(side="left")
         presets = [f"{n} × {n}" for n in range(2, 13)] + ["Personalizado"]
         cb = ttk.Combobox(fila, textvariable=self.v["poster_preset"], values=presets, state="readonly", width=13)
         cb.pack(side="left", padx=4)
         cb.bind("<<ComboboxSelected>>", lambda e: self._preset_poster())
         ttk.Label(fila, text="  Ancho:").pack(side="left")
-        ttk.Spinbox(fila, from_=1, to=12, textvariable=self.v["poster_cols"], width=3,
+        ttk.Spinbox(fila, from_=1, to=imp.MAX_HOJAS_LADO, textvariable=self.v["poster_cols"], width=3,
                     command=self._poster_manual).pack(side="left", padx=2)
         ttk.Label(fila, text="Alto:").pack(side="left", padx=(6, 0))
-        ttk.Spinbox(fila, from_=1, to=12, textvariable=self.v["poster_filas"], width=3,
+        ttk.Spinbox(fila, from_=1, to=imp.MAX_HOJAS_LADO, textvariable=self.v["poster_filas"], width=3,
                     command=self._poster_manual).pack(side="left", padx=2)
-        fila = ttk.Frame(self.f_poster)
+        self.f_poster_resto = ttk.Frame(self.f_poster)
+        self.f_poster_resto.pack(fill="x")
+        ttk.Checkbutton(self.f_poster_resto, text="Quitar el margen blanco de la página (el dibujo llena el póster)",
+                        variable=self.v["poster_recortar"]).pack(anchor="w", pady=(4, 0))
+        fila = ttk.Frame(self.f_poster_resto)
         fila.pack(fill="x", pady=(4, 0))
         ttk.Label(fila, text="Traslape para pegar (mm):").pack(side="left")
         ttk.Spinbox(fila, from_=0, to=30, textvariable=self.v["traslape"], width=4).pack(side="left", padx=4)
         ttk.Checkbutton(fila, text="Marcas de corte", variable=self.v["marcas"]).pack(side="left", padx=8)
-        ttk.Checkbutton(self.f_poster, text="Incluir hoja guía (muestra dónde va cada hoja: A1, A2, B1…)",
+        ttk.Checkbutton(self.f_poster_resto, text="Incluir hoja guía (muestra dónde va cada hoja: A1, A2, B1…)",
                         variable=self.v["guia"]).pack(anchor="w", pady=(3, 0))
-        self.lbl_poster = ttk.Label(self.f_poster, foreground=C["goma"], font=F(10, "bold"))
-        self.lbl_poster.pack(anchor="w", pady=(4, 0))
-        ttk.Label(self.f_poster, foreground=C["texto2"], wraplength=440, justify="left",
+        self.lbl_poster = ttk.Label(self.f_poster_resto, foreground=C["goma"], font=F(10, "bold"),
+                                    wraplength=440, justify="left")
+        self.lbl_poster.pack(anchor="w", pady=(6, 0))
+        self.lbl_nitidez = tk.Label(self.f_poster_resto, text="", font=F(9, "bold"), anchor="w", justify="left",
+                                    wraplength=440, bg=C["barra"], fg=C["ok"])
+        self.lbl_nitidez.pack(anchor="w", fill="x", pady=(2, 0))
+        # reimprimir solo algunas hojas: clic en la cuadrícula o escribirlas
+        ttk.Label(self.f_poster_resto, text="¿Se dañó o salió mal una hoja? Reimprime solo esa:",
+                  font=F(9, "bold")).pack(anchor="w", pady=(8, 0))
+        fila = ttk.Frame(self.f_poster_resto)
+        fila.pack(fill="x", pady=(2, 0))
+        self.cv_hojas = tk.Canvas(fila, width=180, height=120, bg=C["barra"], highlightthickness=0, cursor="hand2")
+        self.cv_hojas.pack(side="left")
+        self.cv_hojas.bind("<Button-1>", self._clic_hoja_poster)
+        lado = ttk.Frame(fila)
+        lado.pack(side="left", fill="x", expand=True, padx=(10, 0))
+        ttk.Label(lado, text="Solo estas hojas:").pack(anchor="w")
+        ttk.Entry(lado, textvariable=self.v["poster_hojas"], width=16).pack(anchor="w", pady=(2, 2))
+        ttk.Label(lado, foreground=C["texto2"], wraplength=240, justify="left",
+                  text="Ej.: A2, B1. Vacío = todo el póster. Toca las hojas en el dibujo para elegirlas.").pack(
+            anchor="w")
+        ttk.Button(lado, text="Todas otra vez", command=lambda: self.v["poster_hojas"].set("")).pack(
+            anchor="w", pady=(4, 0))
+        ttk.Label(self.f_poster_resto, foreground=C["texto2"], wraplength=440, justify="left",
                   text="Amplía la página en varias hojas. Elige «Actual» o un rango en Páginas para "
-                       "hacer póster solo de esa hoja.").pack(anchor="w")
+                       "hacer póster solo de esa hoja.").pack(anchor="w", pady=(6, 0))
+        if self.cfg.get("poster_por") in ("medida", "hojas"):          # como lo usaste la última vez
+            self.v["poster_por"].set(self.cfg["poster_por"])
+        if self.cfg.get("poster_medida"):
+            self.v["poster_medida"].set(self.cfg["poster_medida"][0])
+            self.v["poster_ancho"].set(self.cfg["poster_medida"][1])
+            self.v["poster_alto"].set(self.cfg["poster_medida"][2])
+        self.v["poster_por"].trace_add("write", lambda *a: self._mostrar_por_poster())
+        self._mostrar_por_poster()
 
         self.f_nup = ttk.Frame(f)
         ttk.Label(self.f_nup, text="Páginas por hoja:").pack(side="left")
@@ -622,6 +681,67 @@ class VentanaImprimir(tk.Toplevel):
                     pass
             self.lbl_rango_ej.configure(text="Ej.: 4-20, 40-60  ·  1, 3, 5  ·  10- (de la 10 al final)")
 
+    def _recordar_poster(self):
+        """Guarda cómo se hizo el último póster (medida o hojas) para la próxima vez."""
+        if not hasattr(self.master, "guardar_config"):
+            return
+        self.cfg["poster_por"] = self.v["poster_por"].get()
+        self.cfg["poster_medida"] = [self.v["poster_medida"].get(), self.v["poster_ancho"].get(),
+                                     self.v["poster_alto"].get()]
+        try:
+            self.master.guardar_config()
+        except Exception:
+            pass
+
+    def _mostrar_por_poster(self):
+        self.f_poster_cm.pack_forget()
+        self.f_poster_hojas.pack_forget()
+        cual = self.f_poster_cm if self.v["poster_por"].get() == "medida" else self.f_poster_hojas
+        cual.pack(fill="x", pady=(4, 0), before=self.f_poster_resto)
+
+    def _medida_poster(self):
+        import re
+        texto = self.v["poster_medida"].get()
+        nums = re.findall(r"\d+(?:\.\d+)?", texto.split("(")[-1])
+        if len(nums) >= 2:
+            self.v["poster_ancho"].set(nums[-2])
+            self.v["poster_alto"].set(nums[-1])
+
+    def _dibujar_hojas_poster(self, p):
+        """Cuadrícula chiquita del póster: las hojas elegidas para reimprimir van en color."""
+        cv = self.cv_hojas
+        cv.delete("all")
+        self._celdas_poster = []
+        if not p:
+            return
+        cols, filas = p["cols"], p["filas"]
+        W, H = 180, 120
+        lado = min((W - 4) / cols, (H - 4) / filas)
+        x0 = (W - lado * cols) / 2
+        y0 = (H - lado * filas) / 2
+        solo = imp.hojas_elegidas(self.v["poster_hojas"].get()) or set()
+        fuente = F(max(6, min(9, int(lado / 3))), "bold")
+        for f in range(filas):
+            for c in range(cols):
+                e = imp.etiqueta_hoja(f, c)
+                x, y = x0 + c * lado, y0 + f * lado
+                sel = e in solo
+                cv.create_rectangle(x + 1, y + 1, x + lado - 1, y + lado - 1, outline=C["borde"],
+                                    fill=C["goma"] if sel else C["campo"])
+                if lado >= 14:
+                    cv.create_text(x + lado / 2, y + lado / 2, text=e, font=fuente,
+                                   fill="white" if sel else C["texto2"])
+                self._celdas_poster.append((x, y, x + lado, y + lado, e))
+
+    def _clic_hoja_poster(self, ev):
+        for x0, y0, x1, y1, e in getattr(self, "_celdas_poster", []):
+            if x0 <= ev.x <= x1 and y0 <= ev.y <= y1:
+                solo = imp.hojas_elegidas(self.v["poster_hojas"].get()) or set()
+                solo ^= {e}
+                orden = sorted(solo, key=lambda t: (t[0], int(t[1:])))
+                self.v["poster_hojas"].set(", ".join(orden))
+                return
+
     def _preset_poster(self):
         p = self.v["poster_preset"].get()
         if p != "Personalizado":
@@ -688,11 +808,19 @@ class VentanaImprimir(tk.Toplevel):
         op.marcas_corte, op.hoja_guia = v["marcas"].get(), v["guia"].get()
         try:
             op.lomo_mm = max(0, int(v["lomo"].get()))
-            op.poster_cols = min(12, max(1, int(v["poster_cols"].get())))
-            op.poster_filas = min(12, max(1, int(v["poster_filas"].get())))
+            op.poster_cols = min(imp.MAX_HOJAS_LADO, max(1, int(v["poster_cols"].get())))
+            op.poster_filas = min(imp.MAX_HOJAS_LADO, max(1, int(v["poster_filas"].get())))
             op.traslape_mm = max(0, int(v["traslape"].get()))
         except (tk.TclError, ValueError):
             pass
+        op.poster_por = v["poster_por"].get()
+        try:
+            op.poster_ancho_cm = min(500.0, max(10.0, float(str(v["poster_ancho"].get()).replace(",", "."))))
+            op.poster_alto_cm = min(500.0, max(10.0, float(str(v["poster_alto"].get()).replace(",", "."))))
+        except (tk.TclError, ValueError):
+            pass
+        op.poster_recortar = v["poster_recortar"].get()
+        op.poster_hojas = v["poster_hojas"].get()
         op.papel = v["papel"].get()
         op.orientacion = v["orientacion"].get()
         op.escala = v["escala"].get()
@@ -733,9 +861,7 @@ class VentanaImprimir(tk.Toplevel):
                 texto += f"  ×{op.copias} copias"
             self.lbl_resumen.config(text=texto, fg=C["texto"])
             if op.modo == "poster":
-                pl = imp.plan_poster(self.doc[imp.paginas_seleccionadas(self.doc, op)[0]].rect, op)
-                self.lbl_poster.config(text=f"Tamaño final: {pl['ancho_cm']:.0f} × {pl['alto_cm']:.0f} cm aprox. "
-                                            f"({op.poster_cols * op.poster_filas} hojas)")
+                self._info_poster(op)
             self.btn_imprimir.state(["!disabled"])
         except Exception as ex:
             self.trabajo = None
@@ -743,6 +869,34 @@ class VentanaImprimir(tk.Toplevel):
             self.btn_imprimir.state(["disabled"])
         self.vista = 0 if not self.trabajo else min(self.vista, len(self.trabajo) - 1)
         self._dibujar_vista()
+
+    def _info_poster(self, op):
+        """Medida final, hojas y orientación; y si la imagen se verá nítida a ese tamaño."""
+        n = imp.paginas_seleccionadas(self.doc, op)[0]
+        base = imp.base_poster(self.doc, n, op)
+        try:
+            pl = imp.plan_poster(base[0].rect, op)
+            hojas = "horizontales" if pl["orientacion"] == "horizontal" else "verticales"
+            txt = (f"Tamaño final: {pl['ancho_cm']:.0f} × {pl['alto_cm']:.0f} cm · {pl['cols']} × {pl['filas']} = "
+                   f"{pl['cols'] * pl['filas']} hojas {hojas}")
+            if op.poster_por == "medida":
+                if pl.get("demasiado"):
+                    txt += f"\n(se ajustó al máximo de {imp.MAX_HOJAS_LADO} hojas por lado)"
+                elif abs(pl["ancho_cm"] - op.poster_ancho_cm) > 1 or abs(pl["alto_cm"] - op.poster_alto_cm) > 1:
+                    txt += "\n(se respeta la forma de la página para que no se deforme)"
+            self.lbl_poster.config(text=txt)
+            ppp, nivel, aviso = imp.nitidez_poster(base[0], pl)
+            color = {"ok": C["ok"], "suave": C["warn"]}.get(nivel, C["bad"])
+            icono = "✓ " if nivel == "ok" else "⚠ "
+            if nivel in ("borroso", "pixeleado"):
+                maxi = imp.medida_nitida(base[0], pl)
+                if maxi:
+                    aviso += f" Para que se vea nítida, hasta unos {maxi[0]:.0f} × {maxi[1]:.0f} cm."
+            self.lbl_nitidez.config(text=(icono + aviso) if aviso else "", fg=color)
+            self._nitidez = (nivel, aviso)
+            self._dibujar_hojas_poster(pl)
+        finally:
+            base.close()
 
     def _mover_vista(self, paso):
         if self.trabajo:
@@ -771,16 +925,8 @@ class VentanaImprimir(tk.Toplevel):
             lado = "Frente" if self.vista % 2 == 0 else "Reverso"
             self.lbl_vista.config(text=f"Hoja {self.vista // 2 + 1} · {lado}  ({self.vista + 1}/{len(self.trabajo)})")
         elif self.op.modo == "poster":
-            op = self.op
-            por = op.poster_cols * op.poster_filas + (1 if op.hoja_guia else 0)
-            k = self.vista % por
-            if op.hoja_guia:
-                k -= 1
-            if k < 0:
-                txt = "Hoja guía"
-            else:
-                f, c = divmod(k, op.poster_cols)
-                txt = f"Hoja {imp._letra_fila(f)}{c + 1}"
+            etq = getattr(self.op, "_etiquetas", [])
+            txt = etq[self.vista] if self.vista < len(etq) else f"Hoja {self.vista + 1}"
             self.lbl_vista.config(text=f"{txt}  ({self.vista + 1}/{len(self.trabajo)})")
         elif self.op.modo == "libro":
             self.cv.create_line(W // 2, y, W // 2, y + pix.height, fill=C["azul"], dash=(2, 4))
@@ -810,7 +956,8 @@ class VentanaImprimir(tk.Toplevel):
             return
         base = os.path.splitext(self.titulo_doc)[0]
         sufijo = {"folleto": "_folleto", "nup": f"_{self.op.por_hoja}xhoja", "libro": "_libro_2en1",
-                  "poster": f"_poster_{self.op.poster_cols}x{self.op.poster_filas}"}.get(self.op.modo, "_imprimir")
+                  "poster": "_poster" + (f"_{self.op._plan_poster['cols']}x{self.op._plan_poster['filas']}"
+                                         if getattr(self.op, "_plan_poster", None) else "")}.get(self.op.modo, "_imprimir")
         ruta = filedialog.asksaveasfilename(parent=self, defaultextension=".pdf", initialfile=base + sufijo + ".pdf",
                                             filetypes=[("PDF", "*.pdf")])
         if not ruta:
@@ -849,6 +996,12 @@ class VentanaImprimir(tk.Toplevel):
             self.al_elegir(elegido, self._devmode, self._devmode_bn)
             self.destroy()
             return
+        if op.modo == "poster":
+            self._recordar_poster()
+        if op.modo == "poster" and getattr(self, "_nitidez", ("ok", ""))[0] in ("borroso", "pixeleado"):
+            if not messagebox.askyesno(APP, "Antes de imprimir el póster:\n\n" + self._nitidez[1] +
+                                       "\n\n¿Imprimirlo así de todos modos?", icon="warning", parent=self):
+                return
         if op.impresora == SIN_IMPRESORA or not self.directa:
             self._guardar_pdf()
             return

@@ -1,4 +1,18 @@
-LECTOR PDF LA GOMA — versión 7.2.2 (para la papelería)
+LECTOR PDF LA GOMA — versión 7.3 (para la papelería)
+
+NOVEDADES DE LA VERSIÓN 7.3 — póster
+  • Póster por medida en cm: eliges la medida (60 × 90, 50 × 70, 70 × 100, 90 × 120, A2, A1, A0 o la que
+    escribas) y el programa calcula cuántas hojas hacen falta y si conviene ponerlas verticales u
+    horizontales (la que use menos hojas). La página no se deforma: si su forma no coincide con la
+    medida, cabe dentro de ella y te dice la medida exacta que queda. Sigue la opción de elegir por
+    número de hojas. El programa recuerda cuál usaste la última vez.
+  • Aviso de nitidez: dice si a esa medida la imagen se verá nítida, un poco suave, borrosa o
+    pixeleada, y hasta qué medida se vería nítida. Si se va a ver borrosa o pixeleada, pregunta antes
+    de imprimir. El texto y los dibujos del PDF se imprimen nítidos a cualquier tamaño.
+  • Quitar el margen blanco: antes de repartir la página en hojas se recorta el blanco de alrededor,
+    para que el dibujo llene el póster (se puede apagar).
+  • Reimprimir una sola hoja: si una hoja salió mal o se dañó, tócala en la cuadrícula (A1, B2…) o
+    escríbela y se imprime solo esa, sin repetir todo el póster.
 
 NOVEDADES DE LA VERSIÓN 7.2.2
   • Atajo a la página principal: Ctrl+I (o Alt+Inicio, como en el navegador). Si ya estás en la página

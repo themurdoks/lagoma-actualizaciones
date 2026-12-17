@@ -5,6 +5,7 @@ escala de grises, dúplex automático o manual.
 1) armar_trabajo(doc, opciones)  -> PDF nuevo ya "impuesto" (listo para imprimir)
 2) imprimir_windows(trabajo, opciones) -> lo manda a la impresora (Windows, GDI)
 """
+import math
 import os
 import sys
 import pymupdf
@@ -46,6 +47,11 @@ class Opciones:
         self.poster_cols = 2            # póster: hojas a lo ancho (1-12)
         self.poster_filas = 2           # póster: hojas a lo alto (1-12)
         self.traslape_mm = 8            # póster: parte repetida entre hojas para pegarlas
+        self.poster_por = "hojas"       # póster: «hojas» (cuántas a lo ancho/alto) o «medida» (en cm)
+        self.poster_ancho_cm = 60.0     # póster por medida: tamaño que se quiere (cabe dentro, sin deformar)
+        self.poster_alto_cm = 90.0
+        self.poster_recortar = True     # póster: quitar el margen blanco de la página antes de ampliarla
+        self.poster_hojas = ""          # póster: reimprimir solo estas hojas («A2, B1»); vacío = todas
         self.marcas_corte = True
         self.hoja_guia = True
         self.papel = "Carta (21.6 × 27.9 cm)"
@@ -319,57 +325,193 @@ def _armar_base(doc, op):
     return out
 
 
-def _normalizada(src, n):
-    """Copia de la página con su rotación ya aplicada (para recortar el póster en coordenadas simples)."""
+def area_con_contenido(page, umbral=245):
+    """Rectángulo de la página que tiene algo impreso (sin el margen blanco alrededor).
+    Se mira una imagen pequeña de la página: rápido aun en hojas escaneadas."""
+    r = page.rect
+    try:
+        from PIL import Image, ImageOps
+        z = 60 / 72                                         # ~60 ppp alcanza para encontrar la orilla
+        pix = page.get_pixmap(matrix=pymupdf.Matrix(z, z), colorspace=pymupdf.csGRAY, alpha=False)
+        im = Image.frombytes("L", (pix.width, pix.height), pix.samples)
+        # lo que no es casi blanco cuenta como contenido (se ignoran motas sueltas con un filtro mínimo)
+        tinta = ImageOps.invert(im).point(lambda v: 255 if v > 255 - umbral else 0)
+        from PIL import ImageFilter
+        tinta = tinta.filter(ImageFilter.MinFilter(3))
+        caja = tinta.getbbox()
+        if not caja:
+            return r
+        x0, y0, x1, y1 = caja
+        sx, sy = r.width / pix.width, r.height / pix.height
+        holgura = 4                                          # un respiro de ~1.5 mm alrededor
+        recorte = pymupdf.Rect(r.x0 + x0 * sx - holgura, r.y0 + y0 * sy - holgura,
+                               r.x0 + x1 * sx + holgura, r.y0 + y1 * sy + holgura) & r
+        # si casi no cambia (menos de 3 % por lado), no vale la pena recortar
+        if recorte.width > r.width * 0.94 and recorte.height > r.height * 0.94:
+            return r
+        return recorte if recorte.width > 20 and recorte.height > 20 else r
+    except Exception:
+        return r
+
+
+def _normalizada(src, n, recortar=False):
+    """Copia de la página con su rotación ya aplicada (para recortar el póster en coordenadas simples).
+    recortar=True: sin el margen blanco alrededor (así el dibujo llena el póster)."""
     sp = src[n]
+    clip = area_con_contenido(sp) if recortar else sp.rect
     tmp = pymupdf.open()
-    p = tmp.new_page(width=sp.rect.width, height=sp.rect.height)
-    p.show_pdf_page(p.rect, src, n)
+    p = tmp.new_page(width=clip.width, height=clip.height)
+    p.show_pdf_page(p.rect, src, n, clip=clip)
     return tmp
 
 
+MAX_HOJAS_LADO = 15                 # póster: máximo de hojas a lo ancho o a lo alto
+
+
 def plan_poster(rect_pagina, op):
-    """Calcula orientación de hoja, escala y tamaño final del póster."""
-    cols, filas = max(1, op.poster_cols), max(1, op.poster_filas)
+    """Calcula orientación de hoja, escala, cuántas hojas y tamaño final del póster.
+    Por «hojas»: se dan columnas × filas y se calcula la medida.
+    Por «medida»: se dan los cm deseados; la página cabe dentro sin deformarse y se calculan las hojas
+    (y si conviene la hoja vertical u horizontal: la que use menos hojas)."""
     m = _margen(op)
     t = op.traslape_mm * 72 / 25.4
     mejor = None
-    for horiz in (False, True):
-        w, h = _tam_papel(op, rect_pagina, horiz)
-        uw, uh = w - 2 * m, h - 2 * m                       # área imprimible de cada hoja
-        tot_w, tot_h = cols * uw - (cols - 1) * t, filas * uh - (filas - 1) * t
-        esc = min(tot_w / rect_pagina.width, tot_h / rect_pagina.height)
-        if mejor is None or esc > mejor["esc"] * 1.001:
-            mejor = {"horiz": horiz, "w": w, "h": h, "uw": uw, "uh": uh, "esc": esc, "m": m, "t": t}
-    p = mejor
-    p["cols"], p["filas"] = cols, filas
+    orient = getattr(op, "orientacion", "auto")
+    opciones = (False, True) if orient not in ("vertical", "horizontal") else ((orient == "horizontal"),)
+    if getattr(op, "poster_por", "hojas") == "medida":
+        aw = max(5.0, float(op.poster_ancho_cm)) / 2.54 * 72
+        ah = max(5.0, float(op.poster_alto_cm)) / 2.54 * 72
+        esc = min(aw / rect_pagina.width, ah / rect_pagina.height)
+        tot_w, tot_h = rect_pagina.width * esc, rect_pagina.height * esc
+        for horiz in opciones:
+            w, h = _tam_papel(op, rect_pagina, horiz)
+            uw, uh = w - 2 * m, h - 2 * m
+            paso_w, paso_h = max(1.0, uw - t), max(1.0, uh - t)
+            cols = max(1, math.ceil((tot_w - t) / paso_w - 1e-6))
+            filas = max(1, math.ceil((tot_h - t) / paso_h - 1e-6))
+            cand = {"horiz": horiz, "w": w, "h": h, "uw": uw, "uh": uh, "esc": esc, "m": m, "t": t,
+                    "cols": cols, "filas": filas}
+            # menos hojas gana; si empatan, la que desperdicia menos papel
+            clave = (cols * filas, (cols * uw - tot_w) * (filas * uh - tot_h))
+            if mejor is None or clave < mejor["_clave"]:
+                cand["_clave"] = clave
+                mejor = cand
+        p = mejor
+        p["demasiado"] = p["cols"] > MAX_HOJAS_LADO or p["filas"] > MAX_HOJAS_LADO
+        p["cols"], p["filas"] = min(p["cols"], MAX_HOJAS_LADO), min(p["filas"], MAX_HOJAS_LADO)
+        if p["demasiado"]:                                  # se ajusta al máximo de hojas
+            tot_w = p["cols"] * p["uw"] - (p["cols"] - 1) * t
+            tot_h = p["filas"] * p["uh"] - (p["filas"] - 1) * t
+            p["esc"] = min(p["esc"], tot_w / rect_pagina.width, tot_h / rect_pagina.height)
+    else:
+        cols, filas = max(1, op.poster_cols), max(1, op.poster_filas)
+        for horiz in opciones:
+            w, h = _tam_papel(op, rect_pagina, horiz)
+            uw, uh = w - 2 * m, h - 2 * m                       # área imprimible de cada hoja
+            tot_w, tot_h = cols * uw - (cols - 1) * t, filas * uh - (filas - 1) * t
+            esc = min(tot_w / rect_pagina.width, tot_h / rect_pagina.height)
+            if mejor is None or esc > mejor["esc"] * 1.001:
+                mejor = {"horiz": horiz, "w": w, "h": h, "uw": uw, "uh": uh, "esc": esc, "m": m, "t": t}
+        p = mejor
+        p["cols"], p["filas"] = cols, filas
+        p["demasiado"] = False
     p["ancho_cm"] = rect_pagina.width * p["esc"] / 72 * 2.54
     p["alto_cm"] = rect_pagina.height * p["esc"] / 72 * 2.54
+    p["orientacion"] = "horizontal" if p["w"] > p["h"] else "vertical"
     return p
 
 
+# ------------------------------------------------------------ póster: ¿se verá nítido?
+def nitidez_poster(base_page, p):
+    """Resolución que tendrán las imágenes de la página impresas al tamaño del póster.
+    Devuelve (ppp_minimo o None si no hay fotos/escaneos, nivel, texto) — nivel: ok | suave | borroso | pixeleado.
+    El texto y los dibujos del PDF son vectores: se imprimen nítidos a cualquier tamaño."""
+    r = base_page.rect
+    area = abs(r) or 1
+    peor = None
+    try:
+        for info in base_page.get_image_info():
+            caja = pymupdf.Rect(info["bbox"]) & r
+            if caja.is_empty or abs(caja) < area * 0.05:      # iconos o logos chicos no cuentan
+                continue
+            pulgadas = caja.width * p["esc"] / 72
+            if pulgadas <= 0 or not info.get("width"):
+                continue
+            ppp = info["width"] / pulgadas
+            peor = ppp if peor is None else min(peor, ppp)
+    except Exception:
+        return None, "ok", ""
+    if peor is None:
+        return None, "ok", "Solo texto y dibujos: se verá nítido a cualquier tamaño."
+    if peor >= 150:
+        return peor, "ok", f"Se verá nítido ({peor:.0f} ppp)."
+    if peor >= 100:
+        return peor, "suave", f"Se verá bien de lejos, un poco suave de cerca ({peor:.0f} ppp)."
+    if peor >= 60:
+        return peor, "borroso", f"La imagen se verá borrosa a este tamaño ({peor:.0f} ppp)."
+    return peor, "pixeleado", f"La imagen se verá pixeleada (cuadritos) a este tamaño ({peor:.0f} ppp)."
+
+
+def medida_nitida(base_page, p, ppp=150):
+    """Tamaño máximo (ancho, alto en cm) al que la imagen se sigue viendo nítida."""
+    ppp_actual, _, _ = nitidez_poster(base_page, p)
+    if not ppp_actual:
+        return None
+    f = ppp_actual / ppp
+    return p["ancho_cm"] * f, p["alto_cm"] * f
+
+
+def etiqueta_hoja(f, c):
+    return f"{_letra_fila(f)}{c + 1}"
+
+
+def hojas_elegidas(texto):
+    """«A2, b1 c3» → {"A2", "B1", "C3»}. Vacío = todas (None)."""
+    import re
+    elegidas = {m.upper() for m in re.findall(r"[A-Za-z]\d{1,2}", texto or "")}
+    return elegidas or None
+
+
 def _letra_fila(i):
-    return "ABCDEFGHIJKL"[i] if i < 12 else str(i + 1)
+    return "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[i] if i < 26 else str(i + 1)
+
+
+def base_poster(doc, n, op):
+    """La página tal como entra al póster (girada y, si se pidió, sin el margen blanco)."""
+    src = _fuente(doc, op)
+    try:
+        return _normalizada(src, n, getattr(op, "poster_recortar", False))
+    finally:
+        src.close()
 
 
 def _armar_poster(doc, pags, op):
     src = _fuente(doc, op)
     out = pymupdf.open()
     op._mapa = {}
+    op._etiquetas = []                                   # qué hoja es cada una (para la vista previa)
+    op._plan_poster = None
+    solo = hojas_elegidas(getattr(op, "poster_hojas", ""))
     for n in pags:
-        base = _normalizada(src, n)
+        base = _normalizada(src, n, getattr(op, "poster_recortar", False))
         r = base[0].rect
         p = plan_poster(r, op)
         p["marcas"] = op.marcas_corte
+        if op._plan_poster is None:
+            op._plan_poster = p
         cols, filas, esc, uw, uh, t, m = p["cols"], p["filas"], p["esc"], p["uw"], p["uh"], p["t"], p["m"]
         tot_w, tot_h = r.width * esc, r.height * esc
         area_w, area_h = cols * uw - (cols - 1) * t, filas * uh - (filas - 1) * t
         ox, oy = (area_w - tot_w) / 2, (area_h - tot_h) / 2          # centrado dentro del mosaico
-        if op.hoja_guia:
+        if op.hoja_guia and not solo:                    # al reimprimir unas hojas, la guía no hace falta
             _hoja_guia(out, base, p, n, len(pags) > 1)
             _registrar(op, out[len(out) - 1], n)
+            op._etiquetas.append("Hoja guía")
         for f in range(filas):
             for c in range(cols):
+                if solo and etiqueta_hoja(f, c) not in solo:
+                    continue
+                op._etiquetas.append(f"Hoja {etiqueta_hoja(f, c)}" + (f" · pág. {n + 1}" if len(pags) > 1 else ""))
                 hoja = out.new_page(width=p["w"], height=p["h"])
                 _registrar(op, hoja, n)
                 # región del póster (en puntos del póster) que cubre esta hoja
@@ -382,6 +524,8 @@ def _armar_poster(doc, pags, op):
                 _marcas_hoja(hoja, p, f, c, n if len(pags) > 1 else None)
         base.close()
     src.close()
+    if solo and len(out) == 0:
+        raise ValueError("Ninguna de esas hojas existe en este póster (revisa las letras y números).")
     return out
 
 
@@ -472,11 +616,18 @@ def _imposicion_folleto(pags):
 def resumen(doc, op):
     pags = paginas_seleccionadas(doc, op)
     if op.modo == "poster":
-        r = doc[pags[0]].rect
-        p = plan_poster(r, op)
+        base = base_poster(doc, pags[0], op)
+        p = plan_poster(base[0].rect, op)
+        base.close()
+        solo = hojas_elegidas(getattr(op, "poster_hojas", ""))
+        if solo:
+            existen = [etiqueta_hoja(f, c) for f in range(p["filas"]) for c in range(p["cols"])]
+            hojas = [e for e in existen if e in solo]
+            return (f"Reimprimir {len(hojas) * len(pags)} hoja(s) del póster {p['cols']}×{p['filas']}: "
+                    + (", ".join(hojas) or "ninguna"))
         hojas = p["cols"] * p["filas"] * len(pags) + (len(pags) if op.hoja_guia else 0)
-        txt = (f"Póster {p['cols']}×{p['filas']} · {p['ancho_cm']:.0f} × {p['alto_cm']:.0f} cm aprox. · "
-               f"{hojas} hoja(s){' con guía' if op.hoja_guia else ''}")
+        txt = (f"Póster {p['cols']}×{p['filas']} ({'horizontales' if p['orientacion'] == 'horizontal' else 'verticales'})"
+               f" · {p['ancho_cm']:.0f} × {p['alto_cm']:.0f} cm · {hojas} hoja(s){' con guía' if op.hoja_guia else ''}")
         return txt + (f" · {len(pags)} páginas" if len(pags) > 1 else "")
     if op.modo == "libro":
         caras = (len(pags) + (1 if op.libro_portada else 0) + 1) // 2
