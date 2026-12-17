@@ -2910,6 +2910,7 @@ class LectorPDF(Base):
             "varios": self.imprimir_varios,
             "convertir": self.convertir_a_pdf,
             "fotos": self.fotos_a_pdf,
+            "fotosdoc": self.fotos_documentos,
             "juntar": self.unir_desde_inicio,
         }
         con_doc = {
@@ -2960,6 +2961,8 @@ class LectorPDF(Base):
             self.imprimir_varios(rutas)
         elif clave == "fotos":
             self.fotos_a_pdf(rutas)
+        elif clave == "fotosdoc":
+            self.fotos_documentos(rutas)
         elif clave == "convertir":
             self.convertir_a_pdf(rutas)
         elif clave == "juntar":
@@ -3059,6 +3062,11 @@ class LectorPDF(Base):
 
     def fotos_a_pdf(self, rutas=None):
         VentanaFotos(self, rutas, al_crear=self._fotos_listas)
+
+    def fotos_documentos(self, rutas=None):
+        """Fotos infantil, pasaporte o visa — de una o varias personas — listas para recortar."""
+        from fotos_documentos import VentanaFotosDoc
+        VentanaFotosDoc(self, rutas)
 
     def _fotos_listas(self, doc):
         self._cargar_doc(doc, None)

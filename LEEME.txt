@@ -1,4 +1,16 @@
-LECTOR PDF LA GOMA — versión 8.5 (para la papelería)
+LECTOR PDF LA GOMA — versión 8.6 (para la papelería)
+NOVEDADES 8.6 — FOTOS PARA DOCUMENTOS
+  • Inicio → Imprimir → «Fotos para documentos» (o Ctrl+K y escribe «infantil»).
+  • Agrega una o varias personas; a cada una le pones nombre y cuántas fotos quiere.
+  • Encuadre: acomoda la cara dentro de la silueta amarilla (rueda = acercar, arrastrar = mover,
+    «Enderezar» si la foto salió chueca). Ajustes: Más luz, Aclarar fondo (solo paredes claras), B/N.
+  • Tamaños: Infantil 2.5×3, Pasaporte 3.5×4.5, Visa EE. UU. 5×5 u otra medida en mm.
+  • Hoja: Carta, Oficio, A4 o foto 10×15; margen y separación en mm, fotos por fila,
+    empezar en la fila N (para aprovechar hojas ya usadas), cada persona en su fila,
+    nombre en la orilla y guías de corte.
+  • «Imprimir» abre la ventana de impresión ya en TAMAÑO REAL y calidad alta. No cambies a
+    «Ajustar a la hoja» o las fotos saldrán de otra medida.
+
 
 NOVEDADES DE LA VERSIÓN 8.5 — llenar formularios PDF
   • Los PDF con campos (SAT, IMSS, escuelas, solicitudes…) se reconocen solos: al abrirlos avisa

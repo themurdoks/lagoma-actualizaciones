@@ -202,7 +202,8 @@ def acciones_de(app):
     extra = {   # palabras con que la gente lo busca
         "imprimir": "impresora mandar", "varios": "muchos archivos lote", "folleto": "librito revista doblar grapar",
         "poster": "poster cartel grande mosaico lona", "convertir": "docx word imagen foto jpg png crear pdf",
-        "fotos": "celular telefono escanear camara", "aword": "a word editar docx convertir",
+        "fotos": "celular telefono escanear camara",
+        "fotosdoc": "infantil pasaporte visa credencial foto fotografia tamano infantil ninos escuela", "aword": "a word editar docx convertir",
         "juntar": "unir combinar pegar", "separar": "dividir extraer sacar", "tamano": "carta oficio a4 hoja",
         "ligero": "comprimir reducir pesado correo sat", "firmar": "firma sello",
         "proteger": "contrasena password clave", "quitar": "contrasena desbloquear",

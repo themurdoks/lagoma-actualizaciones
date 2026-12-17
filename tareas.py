@@ -40,6 +40,10 @@ TAREAS = [
     Tarea("poster", "imprimir", "ajustar", "exportar", "Imprimir póster", "Una página en varias hojas (2×2 a 12×12)",
           ["Elige el PDF.", "Escoge en cuántas hojas se divide.", "Imprime, recorta y pega las hojas."],
           "Elegir el PDF…", False, T_PDF),
+    Tarea("fotosdoc", "imprimir", "imagen", "exportar", "Fotos para documentos",
+          "Infantil, pasaporte o visa, varias por hoja",
+          ["Elige la foto (o las de varias personas).", "Acomoda cada cara en la silueta y elige tamaño y cuántas.",
+           "Revisa la hoja y presiona «Imprimir»."], "Elegir la foto…", True, T_FOTOS),
     # --- convertir
     Tarea("convertir", "convertir", "word", "organizar", "Word o imágenes a PDF", "Convierte y junta en un solo PDF",
           ["Elige los documentos de Word o las imágenes.", "Ordénalos si hace falta.", "Presiona «Crear PDF»."],
