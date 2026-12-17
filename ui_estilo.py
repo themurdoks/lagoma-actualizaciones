@@ -152,24 +152,101 @@ TEMAS = {
     "uva":       ("Uva", True, "#16121F", "#A685FF", "#ECE6F8"),
     "carbon":    ("Carbón y naranja", True, "#141414", "#FF8A3D", "#EDEDED"),
     "oceano":    ("Océano", True, "#0C1A1F", "#22B8CF", "#E1F2F5"),
+    "contraste":       ("Alto contraste (claro)", False, "#FFFFFF", "#B0003A", "#000000"),
+    "contraste_noche": ("Alto contraste (oscuro)", True, "#000000", "#2E7CF6", "#FFFFFF"),
+}
+# letras y bordes muy marcados: pensados para personas mayores o con poca vista
+_AJUSTE_CONTRASTE = {
+    "contraste": {"app": "#FFFFFF", "barra": "#FFFFFF", "panel": "#FFFFFF", "texto2": "#1A1A1A",
+                  "texto3": "#383838", "borde": "#3C3C3C", "suave": "#EDEDED", "hover": "#E0E0E0",
+                  "azul": "#0040B0", "ok": "#006B3C", "warn": "#8A4B00", "bad": "#B00000",
+                  "campo": "#FFFFFF", "zona": "#FFF2F6", "zona_borde": "#B0003A", "toast": "#000000"},
+    "contraste_noche": {"app": "#000000", "barra": "#000000", "panel": "#000000", "texto2": "#F0F0F0",
+                        "texto3": "#CFCFCF", "borde": "#BDBDBD", "suave": "#1C1C1C", "hover": "#2A2A2A",
+                        "azul": "#7DB4FF", "ok": "#5FE3A1", "warn": "#FFC266", "bad": "#FF8080",
+                        "campo": "#0F0F0F", "zona": "#0A1426", "zona_borde": "#2E7CF6", "toast": "#1C1C1C"},
 }
 
 
-def paleta_de(clave):
-    nombre, oscuro, fondo, acento, tinta = TEMAS.get(clave, TEMAS["claro"])
+# color de acento elegido por el usuario: (nombre, versión para fondo claro, versión para fondo oscuro)
+ACENTOS = {
+    "tema":    ("El del tema", None, None),
+    "rosa":    ("Rosa goma", "#D6406C", "#E5547D"),
+    "azul":    ("Azul", "#2563D9", "#5B8CFF"),
+    "verde":   ("Verde", "#178A5C", "#3CCB8F"),
+    "morado":  ("Morado", "#7048D0", "#A685FF"),
+    "naranja": ("Naranja", "#C8580F", "#FF8A3D"),
+}
+
+
+def _acento_guardado():
+    if os.environ.get("LECTOR_ACENTO"):                                 # para pruebas
+        return os.environ["LECTOR_ACENTO"]
+    try:
+        import config
+        return config.cargar().get("acento", "tema")
+    except Exception:
+        return "tema"
+
+
+ACENTO = _acento_guardado()
+
+
+def con_acento(P, oscuro, clave):
+    """Vuelve a pintar todo lo que usa el color principal (botones, selección, marcas, zona de soltar…)."""
+    if clave not in ACENTOS or clave == "tema":
+        return P
+    acento = ACENTOS[clave][2 if oscuro else 1]
+    blanco, negro = "#FFFFFF", "#000000"
+    fondo, barra = P["app"], P["barra"]
+    if not oscuro:
+        acento = legible(acento)
+    P = dict(P)
+    if oscuro:
+        P.update({"goma": acento, "goma_hover": mezcla(acento, blanco, 0.15),
+                  "goma_press": mezcla(acento, negro, 0.12), "goma2": mezcla(acento, barra, 0.8),
+                  "sel_mini": mezcla(acento, barra, 0.45), "zona": mezcla(acento, fondo, 0.92),
+                  "zona_borde": mezcla(acento, fondo, 0.55), "cuadro": mezcla(fondo, acento, 0.06)})
+    else:
+        P.update({"goma": acento, "goma_hover": mezcla(acento, negro, 0.1),
+                  "goma_press": mezcla(acento, negro, 0.2), "goma2": mezcla(acento, barra, 0.88),
+                  "sel_mini": mezcla(acento, barra, 0.5), "zona": mezcla(acento, barra, 0.95),
+                  "zona_borde": mezcla(acento, barra, 0.55), "cuadro": mezcla(fondo, acento, 0.10)})
+    return P
+
+
+def paleta_de(clave, acento=None):
+    nombre, oscuro, fondo, acento_tema, tinta = TEMAS.get(clave, TEMAS["claro"])
+    acento = ACENTO if acento is None else acento
     if fondo is None:
-        return dict(OSCURO_COMPLETO if oscuro else _CLARO), oscuro
-    return _paleta(oscuro, fondo, acento, tinta), oscuro
+        return con_acento(dict(OSCURO_COMPLETO if oscuro else _CLARO), oscuro, acento), oscuro
+    P = _paleta(oscuro, fondo, acento_tema, tinta)
+    if clave in _AJUSTE_CONTRASTE:
+        P.update(_AJUSTE_CONTRASTE[clave])
+        P["lienzo"] = P["app"]
+    return con_acento(P, oscuro, acento), oscuro
+
+
+def tema_por_hora(cfg, hora=None):
+    """«Según la hora»: el tema de día de 7:00 a 18:59 y el de noche el resto."""
+    import time
+    h = time.localtime().tm_hour if hora is None else hora
+    clave = cfg.get("tema_dia", "claro") if 7 <= h < 19 else cfg.get("tema_noche", "oscuro")
+    return clave if clave in TEMAS else ("claro" if 7 <= h < 19 else "oscuro")
 
 
 def _tema_inicial():
+    cfg = {}
     try:
         import config
-        tema = config.cargar().get("tema", "auto")
+        cfg = config.cargar()
+        tema = cfg.get("tema", "auto")
     except Exception:
         tema = "auto"
     if os.environ.get("LECTOR_TEMA"):                                   # para pruebas
         tema = os.environ["LECTOR_TEMA"]
+    if tema == "hora":
+        return tema_por_hora(cfg)
     if tema == "auto":
         tema = "oscuro" if windows_en_oscuro() else "claro"
     return tema if tema in TEMAS else "claro"
@@ -283,6 +360,11 @@ def icono(nombre):
     return cod if _FUENTE_ICONOS else alt
 
 
+# tamaño de letra: (nombre, escala)
+TAMANOS_TEXTO = {"pequeno": ("Pequeño", 0.9), "normal": ("Normal", 1.0), "grande": ("Grande", 1.15),
+                 "muy_grande": ("Muy grande", 1.3)}
+
+
 def _ajustes_iniciales():
     try:
         import config
@@ -290,10 +372,17 @@ def _ajustes_iniciales():
     except Exception:
         c = {}
     tam = os.environ.get("LECTOR_TEXTO") or c.get("tamano_texto", "normal")
-    return {"normal": 1.0, "grande": 1.15, "muy_grande": 1.3}.get(tam, 1.0), bool(c.get("fondo_cuadricula", False))
+    compacta = os.environ.get("LECTOR_COMPACTA", "") == "1" or bool(c.get("vista_compacta", False))
+    return (TAMANOS_TEXTO.get(tam, (None, 1.0))[1], bool(c.get("fondo_cuadricula", False)),
+            compacta, bool(c.get("animaciones", True)))
 
 
-ESCALA_TEXTO, FONDO_CUADRICULA = _ajustes_iniciales()
+ESCALA_TEXTO, FONDO_CUADRICULA, COMPACTA, ANIMAR = _ajustes_iniciales()
+
+
+def E(n):
+    """Espacio entre elementos: en «vista compacta» se reduce para que quepa más sin desplazar."""
+    return max(0, round(n * 0.62)) if COMPACTA else n
 
 
 def fuente_icono(tam=14):
@@ -422,6 +511,15 @@ def aplicar_tema(raiz):
         st.configure(f"{o}.TScrollbar", background=C["scroll"], troughcolor=C["app"], arrowsize=0,
                      bordercolor=C["app"], relief="flat", gripcount=0, width=10)
         st.map(f"{o}.TScrollbar", background=[("active", C["scroll_hover"])])
+    # tablas (listas de archivos, historial): filas cómodas, encabezado plano, selección rosa goma
+    st.configure("Treeview", background=C["campo"], fieldbackground=C["campo"], foreground=C["texto"],
+                 rowheight=int(F(11)[1] * 2.6), borderwidth=0, relief="flat", font=F(10))
+    st.map("Treeview", background=[("selected", C["goma2"])], foreground=[("selected", C["goma"])])
+    st.configure("Treeview.Heading", background=C["campo"], foreground=C["texto2"], font=F(9, "bold"),
+                 relief="flat", borderwidth=0, padding=(8, 6), lightcolor=C["campo"], darkcolor=C["campo"],
+                 bordercolor=C["borde"])
+    st.map("Treeview.Heading", background=[("active", C["hover"])])
+    st.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
     st.configure("Grande.TRadiobutton", font=F(12))
     st.configure("Grande.TCheckbutton", font=F(12))
     st.configure("Seg.TRadiobutton", font=F(11, "bold"), padding=(16, 8), background=C["suave"],
@@ -430,6 +528,10 @@ def aplicar_tema(raiz):
            foreground=[("selected", C["goma"])])
     st.layout("Seg.TRadiobutton", [("Radiobutton.padding", {"sticky": "nswe", "children": [
         ("Radiobutton.label", {"sticky": "nswe"})]})])
+    try:
+        estilo_redondeado(raiz, st)
+    except Exception:
+        pass                                          # si algo falla, quedan los controles rectos de siempre
     raiz.option_add("*TCombobox*Listbox.font", F(11))
     raiz.option_add("*TCombobox*Listbox.background", C["campo"])
     raiz.option_add("*TCombobox*Listbox.foreground", C["texto"])
@@ -443,6 +545,157 @@ def aplicar_tema(raiz):
     raiz.option_add("*Menu.relief", "flat")
     raiz.option_add("*Menu.borderWidth", 1)
     return st
+
+
+# ------------------------------------------------------------------ controles redondeados (botones, campos, marcos)
+_IMG_TTK = []          # referencias a las imágenes (si no, Tk las borra)
+
+
+def _png_redondeado(ancho, alto, r, relleno, contorno, grosor=1, fondo=None):
+    """PNG con esquinas redondeadas y suavizadas (se dibuja 4 veces más grande y se reduce).
+    Las esquinas se «pintan» ya con el color del fondo (imagen opaca): Tk dibuja muchísimo más rápido
+    una imagen sin transparencias. Se guarda en la caché: la próxima vez se carga directo, sin Pillow."""
+    import hashlib
+    fondo = fondo or C["barra"]
+    clave = hashlib.md5(f"{ancho}x{alto}r{r}{relleno}{contorno}{grosor}{fondo}v2".encode()).hexdigest()[:16]
+    ruta = os.path.join(os.path.expanduser("~"), ".lector_pdf_plus", "cache", "ctl", clave + ".png")
+    if os.path.exists(ruta):
+        return ruta
+    from PIL import Image, ImageDraw
+    k = 4
+    im = Image.new("RGBA", (ancho * k, alto * k), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((0, 0, ancho * k - 1, alto * k - 1), radius=r * k, fill=contorno)
+    g = grosor * k
+    d.rounded_rectangle((g, g, ancho * k - 1 - g, alto * k - 1 - g), radius=max(1, (r - grosor) * k), fill=relleno)
+    im = im.resize((ancho, alto), Image.LANCZOS)
+    base = Image.new("RGB", (ancho, alto), fondo)
+    base.paste(im, (0, 0), im)
+    os.makedirs(os.path.dirname(ruta), exist_ok=True)
+    base.save(ruta)
+    return ruta
+
+
+def _png_flecha(tam, color, arriba=False, fondo=None):
+    """Flechita (chevron) suavizada sobre el color del campo, para listas desplegables y números."""
+    import hashlib
+    fondo = fondo or C["campo"]
+    clave = hashlib.md5(f"flecha{tam}{color}{arriba}{fondo}v2".encode()).hexdigest()[:16]
+    ruta = os.path.join(os.path.expanduser("~"), ".lector_pdf_plus", "cache", "ctl", clave + ".png")
+    if os.path.exists(ruta):
+        return ruta
+    from PIL import Image, ImageDraw
+    k = 4
+    w, h = tam * k, tam * k
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    y1, y2 = (0.62, 0.38) if arriba else (0.38, 0.62)
+    d.line([(w * 0.25, h * y1), (w * 0.5, h * y2), (w * 0.75, h * y1)], fill=color, width=int(1.8 * k),
+           joint="curve")
+    im = im.resize((tam, tam), Image.LANCZOS)
+    base = Image.new("RGB", (tam, tam), fondo)
+    base.paste(im, (0, 0), im)
+    os.makedirs(os.path.dirname(ruta), exist_ok=True)
+    base.save(ruta)
+    return ruta
+
+
+def _foto(raiz, *args, **kw):
+    img = tk.PhotoImage(master=raiz, file=_png_redondeado(*args, **kw))
+    _IMG_TTK.append(img)
+    return img
+
+
+def estilo_redondeado(raiz, st):
+    """Botones, campos de texto, listas desplegables y marcos con esquinas redondeadas en TODAS las ventanas."""
+    esc = max(1.0, raiz.winfo_fpixels("1i") / 96)
+    r = round(8 * esc)
+    n = 2 * r + 6
+    b = r + 2                                         # borde que no se estira (las esquinas)
+
+    # imágenes grandes: el centro se repite poco al estirarse (Tk lo dibuja en mosaico), así es rápido
+    W, H = round(220 * esc), round(52 * esc)
+
+    def imgs(pares, grosor=1, fondo=None):
+        return [_foto(raiz, W, H, r, rel, con, grosor, fondo) for rel, con in pares]
+
+    # --- botones normales y principales
+    normal, activo, presion, apagado = imgs([(C["suave"], C["borde"]), (C["hover"], mezcla(C["borde"], C["texto"], 0.15)),
+                                             (C["borde"], C["borde"]), (C["suave"], C["suave"])])
+    st.element_create("Redondo.border", "image", normal, ("disabled", apagado), ("pressed", presion),
+                      ("active", activo), border=b, sticky="nsew", width=2 * b + 2, height=2 * b + 2, padding=(2, 1))
+    st.layout("TButton", [("Redondo.border", {"sticky": "nsew", "children": [
+        ("Button.padding", {"sticky": "nsew", "children": [("Button.label", {"sticky": "nsew"})]})]})])
+    st.configure("TButton", background=C["barra"])       # color de las esquinas = el de la ventana
+    st.map("TButton", background=[])
+    a_n, a_a, a_p, a_d = imgs([(C["goma"], C["goma"]), (C["goma_hover"], C["goma_hover"]),
+                               (C["goma_press"], C["goma_press"]), (C["zona_borde"], C["zona_borde"])])
+    st.element_create("RedondoAcento.border", "image", a_n, ("disabled", a_d), ("pressed", a_p),
+                      ("active", a_a), border=b, sticky="nsew", width=2 * b + 2, height=2 * b + 2, padding=(2, 1))
+    st.layout("Accent.TButton", [("RedondoAcento.border", {"sticky": "nsew", "children": [
+        ("Button.padding", {"sticky": "nsew", "children": [("Button.label", {"sticky": "nsew"})]})]})])
+    st.configure("Accent.TButton", background=C["barra"])
+    st.map("Accent.TButton", background=[])
+
+    # --- campos: texto, listas desplegables y números
+    f_n, f_f, f_d = imgs([(C["campo"], C["borde"]), (C["campo"], C["goma"]), (C["suave"], C["borde"])])
+    f_f2 = _foto(raiz, W, H, r, C["campo"], C["goma"], 2, None)
+    st.element_create("Campo.field", "image", f_n, ("disabled", f_d), ("focus", f_f2), ("hover", f_f),
+                      border=b, sticky="nsew", width=2 * b + 2, height=2 * b + 2, padding=(r // 2 + 2, 2))
+    st.layout("TEntry", [("Campo.field", {"sticky": "nsew", "children": [
+        ("Entry.padding", {"sticky": "nsew", "children": [("Entry.textarea", {"sticky": "nsew"})]})]})])
+    ft = round(16 * esc)
+    abajo = tk.PhotoImage(master=raiz, file=_png_flecha(ft, C["texto2"]))
+    arriba_ = tk.PhotoImage(master=raiz, file=_png_flecha(round(12 * esc), C["texto2"], arriba=True))
+    abajo_ch = tk.PhotoImage(master=raiz, file=_png_flecha(round(12 * esc), C["texto2"]))
+    _IMG_TTK.extend([abajo, arriba_, abajo_ch])
+    st.element_create("Campo.flecha", "image", abajo, sticky="", padding=(4, 0))
+    st.element_create("Campo.arriba", "image", arriba_, sticky="")
+    st.element_create("Campo.abajo", "image", abajo_ch, sticky="")
+    st.layout("TCombobox", [("Campo.field", {"sticky": "nsew", "children": [
+        ("Campo.flecha", {"side": "right", "sticky": "ns"}),
+        ("Combobox.padding", {"sticky": "nsew", "children": [("Combobox.textarea", {"sticky": "nsew"})]})]})])
+    st.configure("TCombobox", background=C["barra"], padding=(2, 4))
+    st.map("TCombobox", background=[])
+    st.configure("TEntry", padding=(2, 4))
+    st.layout("TSpinbox", [("Campo.field", {"sticky": "nsew", "children": [
+        ("null", {"side": "right", "sticky": "ns", "children": [
+            ("Campo.arriba", {"side": "top", "sticky": "e"}),
+            ("Campo.abajo", {"side": "bottom", "sticky": "e"})]}),
+        ("Spinbox.padding", {"sticky": "nsew", "children": [("Spinbox.textarea", {"sticky": "nsew"})]})]})])
+    st.configure("TSpinbox", background=C["barra"], padding=(2, 4))
+
+    # botones sobre el fondo de la ventana principal (no sobre una tarjeta): esquinas del color del fondo
+    pares_b = [(C["suave"], C["borde"]), (C["hover"], mezcla(C["borde"], C["texto"], 0.15)),
+               (C["borde"], C["borde"]), (C["suave"], C["suave"])]
+    n2, ac2, pr2, ap2 = imgs(pares_b, fondo=C["app"])
+    st.element_create("RedondoApp.border", "image", n2, ("disabled", ap2), ("pressed", pr2), ("active", ac2),
+                      border=b, sticky="nsew", width=2 * b + 2, height=2 * b + 2, padding=(2, 1))
+    st.layout("App.TButton", [("RedondoApp.border", {"sticky": "nsew", "children": [
+        ("Button.padding", {"sticky": "nsew", "children": [("Button.label", {"sticky": "nsew"})]})]})])
+    pares_a = [(C["goma"], C["goma"]), (C["goma_hover"], C["goma_hover"]), (C["goma_press"], C["goma_press"]),
+               (C["zona_borde"], C["zona_borde"])]
+    n3, ac3, pr3, ap3 = imgs(pares_a, fondo=C["app"])
+    st.element_create("RedondoAppAcento.border", "image", n3, ("disabled", ap3), ("pressed", pr3),
+                      ("active", ac3), border=b, sticky="nsew", width=2 * b + 2, height=2 * b + 2, padding=(2, 1))
+    st.layout("App.Accent.TButton", [("RedondoAppAcento.border", {"sticky": "nsew", "children": [
+        ("Button.padding", {"sticky": "nsew", "children": [("Button.label", {"sticky": "nsew"})]})]})])
+    for estilo in ("App.TButton", "App.Accent.TButton"):
+        st.configure(estilo, background=C["app"])
+        st.map(estilo, background=[])
+
+    # --- marcos con título (secciones de la ventana de imprimir, etc.)
+    marco = _foto(raiz, round(420 * esc), round(200 * esc), r + 4, C["barra"], C["borde"])
+    st.element_create("Marco.border", "image", marco, border=r + 6, sticky="nsew", width=2 * r + 14, height=2 * r + 14, padding=(4, 3))
+    st.layout("TLabelframe", [("Marco.border", {"sticky": "nsew"})])
+
+    # --- selector «Sencillo / Todas las opciones»: la opción elegida es una píldora
+    s_n, s_sel, s_hov = imgs([(C["suave"], C["suave"]), (C["barra"], C["borde"]), (C["hover"], C["hover"])],
+                             fondo=C["suave"])
+    st.element_create("Pildora.border", "image", s_n, ("selected", s_sel), ("active", s_hov), border=b,
+                      sticky="nsew", padding=(1, 1), width=2 * b + 2, height=2 * b + 2)
+    st.layout("Seg.TRadiobutton", [("Pildora.border", {"sticky": "nsew", "children": [
+        ("Radiobutton.padding", {"sticky": "nswe", "children": [("Radiobutton.label", {"sticky": "nswe"})]})]})])
 
 
 # ------------------------------------------------------------------ widgets
@@ -642,6 +895,7 @@ class Toast:  # noqa
         self.lbl.configure(text=texto[2:] if texto.startswith("✓ ") else texto)   # el ícono ya es la palomita
         self.frame.configure(bg=self.raiz.cget("bg"))
         self.frame._ultimo = None
+        self.frame.reajustar()                        # que el aviso mida lo que mide el texto nuevo
         if self._anim:
             self.raiz.after_cancel(self._anim)
         self._deslizar(-40, -86)
@@ -651,6 +905,8 @@ class Toast:  # noqa
         self._id = self.raiz.after(ms, self.ocultar)
 
     def _deslizar(self, y, destino, paso=0):
+        if not ANIMAR:
+            y = destino
         self.frame.place(relx=0.5, rely=1.0, y=y, anchor="s")
         if y > destino:
             self._anim = self.raiz.after(14, lambda: self._deslizar(max(destino, y - 9), destino, paso + 1))
@@ -675,6 +931,21 @@ def separador_h(padre, pady=6, padx=0):
 
 
 # ------------------------------------------------------------------ pantalla de inicio (estilo punto de venta)
+def _salir_de(panel, e):
+    """Baja la tarjeta solo si el mouse de verdad salió de ella (no al pasar de un hijo a otro)."""
+    def revisar():
+        try:
+            x, y = panel.winfo_pointerxy()
+            w = panel.winfo_containing(x, y)
+        except (tk.TclError, KeyError):
+            w = None
+        while w is not None and w is not panel:
+            w = getattr(w, "master", None)
+        if w is None:
+            panel.elevar(None)
+    panel.after(10, revisar)
+
+
 class BotonRapido:
     """Botón grande de mostrador: tarjeta redondeada con ícono en círculo, título, descripción y su tecla."""
 
@@ -695,7 +966,7 @@ class BotonRapido:
             k.create_text(20, 10, text=tecla, fill=C["texto2"], font=F(8, "bold"))
         t = tk.Label(c, text=titulo, font=F(11, "bold"), bg=p.bg_panel, fg=C["texto"], anchor="w", width=1,
                      justify="left")
-        t.pack(fill="x", pady=(10, 0))
+        t.pack(fill="x", pady=(E(10), 0))
         t.bind("<Configure>", lambda e: abs(int(t.cget("wraplength") or 0) - (e.width - 4)) > 2 and
                t.configure(wraplength=max(80, e.width - 4)))
         # width=1: la etiqueta no pide ancho propio (evita que el ajuste de renglones cambie el tamaño en bucle)
@@ -706,8 +977,8 @@ class BotonRapido:
                d.configure(wraplength=max(80, e.width - 4)))
         for w in p.partes():
             w.bind("<Button-1>", lambda e: comando())
-            w.bind("<Enter>", lambda e: p.resaltar(fuerte))
-            w.bind("<Leave>", lambda e: p.resaltar(None))
+            w.bind("<Enter>", lambda e: p.elevar(fuerte))
+            w.bind("<Leave>", lambda e: _salir_de(p, e))
         return p
 
 
@@ -716,7 +987,7 @@ class Ticket(tk.Frame):
 
     def __init__(self, padre, ancho=300, **kw):
         super().__init__(padre, bg=padre["bg"], **kw)
-        self.cuerpo = tk.Frame(self, bg=C["campo"], padx=20, pady=16, highlightthickness=0)
+        self.cuerpo = tk.Frame(self, bg=C["campo"], padx=E(20), pady=E(16), highlightthickness=0)
         self.cuerpo.pack(fill="x")
         self.dientes = tk.Canvas(self, height=10, bg=padre["bg"], highlightthickness=0)
         self.dientes.pack(fill="x")
@@ -759,6 +1030,65 @@ class Ticket(tk.Frame):
         tk.Label(self.cuerpo, text=t, bg=C["campo"], fg=color or C["texto2"], font=F(tam), anchor="w",
                  justify="left", wraplength=260).pack(fill="x")
 
+    def numero_grande(self, n, texto):
+        """El dato principal del día, grande, para verlo de lejos."""
+        f = tk.Frame(self.cuerpo, bg=C["campo"])
+        f.pack(fill="x", pady=(4, 2))
+        tk.Label(f, text=f"{n:,}".replace(",", " "), bg=C["campo"], fg=C["goma"], font=F(34, "bold")).pack(
+            side="left")
+        tk.Label(f, text=texto, bg=C["campo"], fg=C["texto2"], font=F(10), justify="left",
+                 wraplength=110).pack(side="left", padx=(10, 0), pady=(12, 0))
+
+    def barra_color(self, color, bn):
+        """Barra partida: cuánto fue a color y cuánto en blanco y negro."""
+        cv = tk.Canvas(self.cuerpo, height=34, bg=C["campo"], highlightthickness=0)
+        cv.pack(fill="x", pady=(2, 4))
+
+        def dibujar(e=None):
+            cv.delete("all")
+            w = max(cv.winfo_width(), 40)
+            total = color + bn
+            rect_redondeado(cv, 0, 4, w, 14, 5, fill=C["suave"], outline="")
+            if total:
+                xc = max(10 if color else 0, w * color / total)
+                if color:
+                    rect_redondeado(cv, 0, 4, max(10, xc), 14, 5, fill=C["goma"], outline="")
+                if bn:
+                    rect_redondeado(cv, min(xc, w - 10), 4, w, 14, 5, fill=C["texto2"], outline="")
+            cv.create_text(0, 26, text=f"● Color {color}", anchor="w", fill=C["goma"], font=F(8, "bold"))
+            cv.create_text(w, 26, text=f"B/N {bn} ●", anchor="e", fill=C["texto2"], font=F(8, "bold"))
+        cv.bind("<Configure>", dibujar)
+
+    def grafica_horas(self, por_hora):
+        """Mini gráfica de hojas por hora (de 8 a 21 h, o las horas en que hubo trabajo)."""
+        datos = {int(h): int(n) for h, n in (por_hora or {}).items() if str(h).isdigit()}
+        horas = list(range(min([8] + list(datos)), max([21] + list(datos)) + 1))
+        cv = tk.Canvas(self.cuerpo, height=74, bg=C["campo"], highlightthickness=0)
+        cv.pack(fill="x", pady=(2, 0))
+        import time as _t
+        ahora = _t.localtime().tm_hour
+
+        def dibujar(e=None):
+            cv.delete("all")
+            w = max(cv.winfo_width(), 60)
+            alto, base = 46, 54
+            maximo = max(datos.values(), default=0) or 1
+            paso = w / len(horas)
+            ancho = max(3, paso * 0.62)
+            for k, h in enumerate(horas):
+                n = datos.get(h, 0)
+                x = k * paso + (paso - ancho) / 2
+                alto_b = max(3, alto * n / maximo) if n else 3
+                col = C["goma"] if h == ahora else (mezcla(C["goma"], C["campo"], 0.45) if n else C["suave"])
+                rect_redondeado(cv, x, base - alto_b, x + ancho, base, min(3, ancho / 2), fill=col, outline="")
+                if h % 3 == 0 or h == ahora:
+                    cv.create_text(x + ancho / 2, base + 10, text=f"{h}", fill=C["goma"] if h == ahora
+                                   else C["texto3"], font=F(7, "bold" if h == ahora else "normal"))
+            if not datos:
+                cv.create_text(w / 2, base - alto / 2, text="Aquí verás tus horas con más trabajo",
+                               fill=C["texto3"], font=F(8))
+        cv.bind("<Configure>", dibujar)
+
     def enlace(self, t, comando):
         l = tk.Label(self.cuerpo, text=t, bg=C["campo"], fg=C["azul"], font=F(9, "bold"), cursor="hand2",
                      anchor="w")
@@ -791,7 +1121,11 @@ class Panel(tk.Canvas):
 
     def __init__(self, padre, bg=None, radio=RADIO, padx=16, pady=14, sombra=True, borde=True, llenar=False,
                  cursor="", **kw):
-        fondo = padre.cget("bg")
+        try:
+            fondo = padre.cget("bg")
+        except tk.TclError:                           # padre ttk (no tiene «bg»): el fondo de las ventanas
+            fondo = C["barra"]
+        padx, pady = E(padx), E(pady)
         g0 = 2 + int(radio * 0.35)
         # tamaño inicial suficiente para que el contenido quede «visible» y Tk le avise su tamaño real
         super().__init__(padre, bg=fondo, highlightthickness=0, bd=0, cursor=cursor, height=2 * g0 + 12,
@@ -808,7 +1142,8 @@ class Panel(tk.Canvas):
                                        anchor="nw")
         self._ultimo = None
         self._ancho_item = None
-        self.bind("<Configure>", self._redibujar)
+        self._id_dib = None
+        self.bind("<Configure>", self._pedir_dibujo)
         self.cuerpo.bind("<Configure>", self._ajustar, add="+")
         self.after_idle(self._ajustar)
 
@@ -825,6 +1160,16 @@ class Panel(tk.Canvas):
         if abs(int(self.cget("width")) - ancho) > 1:    # ancho pedido = lo que mide el contenido
             self.configure(width=ancho)
 
+    def _pedir_dibujo(self, e=None):
+        """Al acomodarse la ventana llegan varios avisos de tamaño seguidos: se dibuja una sola vez,
+        con el tamaño final (antes se dibujaba en cada aviso)."""
+        if self._id_dib is None:
+            self._id_dib = self.after_idle(self._dibujar_pendiente)
+
+    def _dibujar_pendiente(self):
+        self._id_dib = None
+        self._redibujar()
+
     def _redibujar(self, e=None):
         w, h = self.winfo_width(), self.winfo_height()
         if w < 4 or h < 4:
@@ -836,9 +1181,10 @@ class Panel(tk.Canvas):
         self.delete("fondo")
         m, s = self._m, self.sombra
         fondo = self.cget("bg")
-        for i in range(s, 0, -1):                     # sombra suave hacia abajo
+        fuerza = (0.035 if not MODO_OSCURO else 0.12) * (1 + 1.6 * getattr(self, "_elev", 0.0))
+        for i in range(s, 0, -1):                     # sombra suave hacia abajo (más marcada si está «elevada»)
             rect_redondeado(self, m, m + i, w - m, h - s + i - 1, self.radio + 1,
-                            fill=mezcla(fondo, "#000000", 0.035 if not MODO_OSCURO else 0.12), outline="",
+                            fill=mezcla(fondo, "#000000", min(0.5, fuerza * (1.25 if i == 1 else 1))), outline="",
                             tags="fondo")
         rect_redondeado(self, m, m, w - m, h - s - 1, self.radio, fill=self.bg_panel, outline=self.color_borde,
                         width=self.grosor, tags="fondo")
@@ -852,11 +1198,61 @@ class Panel(tk.Canvas):
         if self.llenar:
             self.itemconfigure(self._win, height=max(1, h - s - 2 * g - 1))
 
+    def configure_fondo(self, color):
+        """Cambia el color de la tarjeta (y de lo que está directo adentro con el mismo fondo)."""
+        anterior, self.bg_panel = self.bg_panel, color
+        for w in [self.cuerpo] + list(self.cuerpo.winfo_children()):
+            try:
+                if w.cget("bg") == anterior:
+                    w.configure(bg=color)
+            except tk.TclError:
+                pass
+        if self.borde_base == anterior:
+            self.borde_base = color
+        self._ultimo = None
+        self._redibujar()
+
     def resaltar(self, color=None, grosor=2):
         """Cambia el contorno (por ejemplo al pasar el mouse)."""
         self.color_borde, self.grosor = (color, grosor) if color else (self.borde_base, 1)
         self._ultimo = None
         self._redibujar()
+
+    def elevar(self, color=None):
+        """Al pasar el mouse: la tarjeta «se levanta» (sombra más marcada) y toma el color de su categoría.
+        La animación son 3 cuadros cortos: no le pesa a la computadora."""
+        arriba = color is not None
+        if getattr(self, "_arriba", False) == arriba:
+            return
+        self._arriba = arriba
+        if getattr(self, "_anim_id", None):
+            self.after_cancel(self._anim_id)
+            self._anim_id = None
+        destino = 1.0 if arriba else 0.0
+        if color:
+            self._color_elev = color
+        pasos = [destino] if not ANIMAR else [getattr(self, "_elev", 0.0) + (destino - getattr(self, "_elev", 0.0))
+                                                * k / 3 for k in (1, 2, 3)]
+
+        def paso(i=0):
+            self._elev = pasos[i]
+            col = getattr(self, "_color_elev", C["goma"])
+            self.color_borde = mezcla(self.borde_base, col, self._elev) if self._elev > 0.02 else self.borde_base
+            self.grosor = 2 if self._elev > 0.5 else 1
+            self._ultimo = None
+            self._redibujar()
+            if i + 1 < len(pasos):
+                self._anim_id = self.after(16, lambda: paso(i + 1))
+            else:
+                self._anim_id = None
+        paso()
+
+    def reajustar(self):
+        """Vuelve a medir el contenido (p. ej. si cambió un texto y ahora es más largo)."""
+        self.cuerpo.update_idletasks()
+        self._ancho_item = None
+        self.itemconfigure(self._win, width=self.cuerpo.winfo_reqwidth())
+        self._ajustar()
 
     def partes(self):
         """El panel y todo lo de adentro (para enlazar clics y el mouse)."""
@@ -905,3 +1301,188 @@ def activar_decoracion(raiz):
     raiz.after(10, lambda: decorar_ventana(raiz))
     raiz.bind_class("Toplevel", "<Map>", lambda e: decorar_ventana(e.widget) if isinstance(e.widget, tk.Toplevel)
                     else None, add="+")
+
+
+# ------------------------------------------------------------------ barras de progreso que avanzan suave
+def progreso_suave(barra, valor, pasos=5):
+    """En lugar de saltar, la barra llega al nuevo valor en unos cuantos cuadros (≈80 ms)."""
+    try:
+        actual = float(barra["value"])
+    except (tk.TclError, ValueError):
+        actual = 0.0
+    if getattr(barra, "_anim_prog", None):
+        barra.after_cancel(barra._anim_prog)
+        barra._anim_prog = None
+    if not ANIMAR or valor <= actual:
+        barra["value"] = valor
+        return
+
+    def paso(k=1):
+        try:
+            barra["value"] = actual + (valor - actual) * (1 - (1 - k / pasos) ** 2)
+        except tk.TclError:
+            return
+        barra._anim_prog = barra.after(16, lambda: paso(k + 1)) if k < pasos else None
+    paso()
+
+
+# ------------------------------------------------------------------ dibujos para pantallas vacías
+def ilustracion(padre, tipo, titulo, texto="", bg=None, ancho=200, alto=120):
+    """Dibujo sencillo + mensaje amable, para cuando una lista está vacía (en lugar de un hueco en blanco)."""
+    bg = bg or padre.cget("bg")
+    f = tk.Frame(padre, bg=bg)
+    cv = tk.Canvas(f, width=ancho, height=alto, bg=bg, highlightthickness=0)
+    cv.pack(pady=(E(10), 4))
+    cx, cy = ancho / 2, alto / 2
+    hoja, linea, acento = C["campo"], C["borde"], C["goma"]
+    suave = mezcla(acento, bg, 0.82)
+    cv.create_oval(cx - 78, cy - 52, cx + 78, cy + 56, fill=suave, outline="")        # mancha de fondo
+    if tipo == "recientes":                         # hojas apiladas y una goma
+        for dx, dy, ang in ((-18, 6, 0), (-6, -2, 0), (8, -10, 0)):
+            rect_redondeado(cv, cx - 34 + dx, cy - 40 + dy, cx + 26 + dx, cy + 34 + dy, 6, fill=hoja,
+                            outline=linea)
+        for i in range(5):
+            cv.create_line(cx - 18, cy - 20 + i * 10, cx + 22 - (i % 2) * 14, cy - 20 + i * 10, fill=linea,
+                           width=3, capstyle="round")
+        rect_redondeado(cv, cx + 18, cy + 14, cx + 62, cy + 36, 7, fill="#E5547D", outline="")   # goma
+        rect_redondeado(cv, cx + 44, cy + 14, cx + 62, cy + 36, 7, fill="#2F5BD3", outline="")
+    elif tipo == "historial":                       # ticket con reloj
+        rect_redondeado(cv, cx - 30, cy - 44, cx + 30, cy + 40, 6, fill=hoja, outline=linea)
+        for i in range(4):
+            cv.create_line(cx - 18, cy - 26 + i * 12, cx + 18 - (i % 2) * 10, cy - 26 + i * 12, fill=linea,
+                           width=3, capstyle="round")
+        cv.create_oval(cx + 12, cy + 6, cx + 52, cy + 46, fill=acento, outline="")
+        cv.create_line(cx + 32, cy + 26, cx + 32, cy + 14, fill="white", width=3, capstyle="round")
+        cv.create_line(cx + 32, cy + 26, cx + 42, cy + 30, fill="white", width=3, capstyle="round")
+    elif tipo == "busqueda":                        # lupa sobre una hoja
+        rect_redondeado(cv, cx - 40, cy - 42, cx + 20, cy + 40, 6, fill=hoja, outline=linea)
+        for i in range(4):
+            cv.create_line(cx - 28, cy - 24 + i * 12, cx + 6, cy - 24 + i * 12, fill=linea, width=3,
+                           capstyle="round")
+        cv.create_oval(cx - 4, cy - 10, cx + 40, cy + 34, outline=acento, width=6, fill=suave)
+        cv.create_line(cx + 34, cy + 28, cx + 54, cy + 48, fill=acento, width=8, capstyle="round")
+    else:                                           # «lista»: carpeta con flecha que entra
+        rect_redondeado(cv, cx - 50, cy - 24, cx - 8, cy - 8, 5, fill=mezcla(acento, hoja, 0.4), outline="")
+        rect_redondeado(cv, cx - 50, cy - 16, cx + 50, cy + 40, 8, fill=mezcla(acento, hoja, 0.25), outline="")
+        cv.create_line(cx, cy - 50, cx, cy + 10, fill=acento, width=6, capstyle="round")
+        cv.create_line(cx - 14, cy - 4, cx, cy + 12, cx + 14, cy - 4, fill=acento, width=6, capstyle="round",
+                       joinstyle="round")
+    tk.Label(f, text=titulo, bg=bg, fg=C["texto"], font=F(12, "bold")).pack()
+    if texto:
+        tk.Label(f, text=texto, bg=bg, fg=C["texto2"], font=F(10), justify="center", wraplength=360).pack(
+            pady=(2, E(12)))
+    return f
+
+
+# ------------------------------------------------------------------ «imprimiendo…»: hojita que sale de la impresora
+class AnimacionImpresion(Panel):
+    """Tarjeta redondeada que se pone encima de la ventana mientras se manda el trabajo: una impresora
+    dibujada de la que va saliendo una hoja. Ligera: un solo lienzo y ~30 cuadros por segundo."""
+
+    def __init__(self, padre, titulo="Mandando a la impresora…"):
+        # «velo» que tapa la ventana mientras se manda (así no se cambian opciones a medio envío)
+        self.velo = tk.Frame(padre, bg=C["app"])
+        self.velo.place(x=0, y=0, relwidth=1, relheight=1)
+        super().__init__(self.velo, bg=C["barra"], radio=26, padx=40, pady=22)
+        c = self.cuerpo
+        self.cv = tk.Canvas(c, width=220, height=170, bg=C["barra"], highlightthickness=0)
+        self.cv.pack(pady=(0, 6))
+        self.lbl = tk.Label(c, text=titulo, bg=C["barra"], fg=C["texto"], font=F(13, "bold"))
+        self.lbl.pack()
+        self.sub = tk.Label(c, text="", bg=C["barra"], fg=C["texto2"], font=F(10), width=34)
+        self.sub.pack(pady=(2, 0))
+        self._t = 0
+        self._id = None
+        self._listo = False
+        self._dibujar_impresora()
+        self.place(relx=0.5, rely=0.5, anchor="center")
+        self.velo.lift()
+        self._cuadro()
+
+    def _dibujar_impresora(self):
+        cv = self.cv
+        cuerpo = mezcla(C["texto2"], C["barra"], 0.55)
+        oscuro = mezcla(C["texto"], C["barra"], 0.25)
+        rect_redondeado(cv, 60, 18, 160, 56, 8, fill=C["campo"], outline=C["borde"], tags="bandeja")   # hojas arriba
+        rect_redondeado(cv, 30, 50, 190, 112, 16, fill=cuerpo, outline="", tags="cuerpo")
+        cv.create_rectangle(58, 100, 162, 108, fill=oscuro, outline="", tags="ranura")
+        cv.create_oval(160, 64, 170, 74, fill="#4FD197", outline="", tags="luz")
+        rect_redondeado(cv, 46, 108, 174, 120, 6, fill=mezcla(cuerpo, "#000000", 0.15), outline="", tags="base")
+
+    def progreso(self, texto):
+        self.sub.configure(text=texto)
+
+    def _cuadro(self):
+        if not self.winfo_exists():
+            return
+        cv = self.cv
+        cv.delete("hoja")
+        dur = 34                                        # cuadros que tarda en salir una hoja
+        k = (self._t % dur) / dur if not self._listo else 1.0
+        y0 = 104
+        largo = 60 * k                                  # cuánto ha salido
+        if largo > 1:
+            cv.create_rectangle(66, y0, 154, y0 + largo, fill=C["campo"], outline=C["borde"], tags="hoja")
+            for i in range(int(largo // 10)):
+                cv.create_line(76, y0 + 8 + i * 10, 144 - (i % 2) * 22, y0 + 8 + i * 10, fill=C["goma"]
+                               if i == 0 else C["borde"], width=3, capstyle="round", tags="hoja")
+        cv.tag_raise("ranura")
+        cv.tag_raise("base")
+        cv.itemconfigure("luz", fill="#4FD197" if (self._t // 8) % 2 == 0 or self._listo else C["borde"])
+        self._t += 1
+        if not self._listo:
+            self._id = self.after(30, self._cuadro)
+
+    def terminar(self, texto="¡Listo!", al_final=None, ms=650):
+        """Muestra la palomita y, tras un instante, llama a al_final (p. ej. cerrar la ventana)."""
+        self._listo = True
+        if self._id:
+            self.after_cancel(self._id)
+        self._cuadro()
+        cv = self.cv
+        cv.create_oval(150, 118, 194, 162, fill=C["ok"], outline=C["barra"], width=3)
+        cv.create_line(162, 140, 170, 148, 184, 130, fill="white", width=4, capstyle="round", joinstyle="round")
+        self.lbl.configure(text=texto)
+        if al_final:
+            self.after(ms if ANIMAR else 0, al_final)
+
+    def quitar(self):
+        if self._id:
+            self.after_cancel(self._id)
+        try:
+            self.velo.destroy()
+        except tk.TclError:
+            pass
+
+
+def sonido_listo():
+    """Aviso corto de Windows (el de «información»). No hace esperar: suena en segundo plano."""
+    if sys.platform.startswith("win"):
+        try:
+            import winsound
+            winsound.MessageBeep(0x40)
+        except Exception:
+            pass
+    else:
+        try:
+            tk._default_root.bell()
+        except Exception:
+            pass
+
+
+# ------------------------------------------------------------------ hoja con sombra (visor y vista previa)
+def sombra_hoja(cv, x, y, w, h, fondo=None, capas=6):
+    """Sombra suave y difusa debajo de una página, como una hoja real sobre la mesa."""
+    fondo = fondo or cv.cget("bg")
+    base = 0.05 if not MODO_OSCURO else 0.22
+    for i in range(capas, 0, -1):
+        t = base * (capas - i + 1) / capas
+        cv.create_rectangle(x - i + 1, y - i + 3, x + w + i - 1, y + h + i + 2,
+                            fill=mezcla(fondo, "#000000", t), outline="")
+    cv.create_rectangle(x - 1, y - 1, x + w, y + h, outline=mezcla(fondo, "#000000", base * 1.6))
+
+
+def marco_tabla(padre, bg_padre=None):
+    """Caja redondeada para una tabla (Treeview + barra de desplazamiento). Devuelve (panel, interior)."""
+    p = Panel(padre, bg=C["campo"], padx=6, pady=6, radio=16, llenar=True)
+    return p, p.cuerpo

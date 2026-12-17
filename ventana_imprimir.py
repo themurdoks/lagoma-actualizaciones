@@ -67,8 +67,10 @@ class VentanaImprimir(tk.Toplevel):
         izq = ttk.Frame(self.cv_op, padding=(18, 14, 14, 14))
         self.cv_op.create_window(0, 0, window=izq, anchor="nw")
 
+        raiz_op = izq                         # (ojo: más abajo «izq» pasa a ser otra cosa)
+
         def ajustar(_=None):
-            self.cv_op.configure(scrollregion=self.cv_op.bbox("all"), width=izq.winfo_reqwidth())
+            self.cv_op.configure(scrollregion=self.cv_op.bbox("all"), width=raiz_op.winfo_reqwidth())
         izq.bind("<Configure>", ajustar)
 
         def rueda(e):
@@ -81,8 +83,9 @@ class VentanaImprimir(tk.Toplevel):
         # selector «Sencillo / Todas las opciones»
         self.v_vista = tk.StringVar(value="sencillo" if self._cfg_inicial().get("imprimir_sencillo", True)
                                     else "completo")
-        seg = tk.Frame(izq, bg=C["suave"], padx=3, pady=3)
-        seg.pack(anchor="w", pady=(0, 12))
+        p_seg = ui.Panel(izq, bg=C["suave"], padx=3, pady=3, radio=16, sombra=False, borde=False)
+        p_seg.pack(anchor="w", pady=(0, 12))
+        seg = p_seg.cuerpo
         for val, txt in (("sencillo", "Sencillo"), ("completo", "Todas las opciones")):
             ttk.Radiobutton(seg, text=txt, value=val, variable=self.v_vista, style="Seg.TRadiobutton",
                             command=self._cambiar_vista).pack(side="left")
@@ -324,13 +327,17 @@ class VentanaImprimir(tk.Toplevel):
         cab = tk.Frame(der, bg=C["app"])
         cab.pack(fill="x")
         tk.Label(cab, text="Vista previa", bg=C["app"], fg=C["texto"], font=F(12, "bold")).pack(side="left")
-        ttk.Button(cab, text="▶", width=3, command=lambda: self._mover_vista(1)).pack(side="right")
+        ttk.Button(cab, text="▶", width=3, style="App.TButton", command=lambda: self._mover_vista(1)).pack(
+            side="right")
         self.lbl_vista = tk.Label(cab, text="", width=34, anchor="center", bg=C["app"], fg=C["texto2"],
                                   font=F(9))
         self.lbl_vista.pack(side="right")
-        ttk.Button(cab, text="◀", width=3, command=lambda: self._mover_vista(-1)).pack(side="right")
-        self.cv = tk.Canvas(der, bg=C["app"], highlightthickness=1, highlightbackground=C["borde"])
-        self.cv.pack(fill="both", expand=True, pady=8)
+        ttk.Button(cab, text="◀", width=3, style="App.TButton", command=lambda: self._mover_vista(-1)).pack(
+            side="right")
+        marco = ui.Panel(der, bg=C["lienzo"], padx=0, pady=0, radio=18, llenar=True)    # vista previa redondeada
+        marco.pack(fill="both", expand=True, pady=8)
+        self.cv = tk.Canvas(marco.cuerpo, bg=C["lienzo"], highlightthickness=0)
+        self.cv.pack(fill="both", expand=True)
         self.cv.bind("<Configure>", lambda e: self._dibujar_vista())
         self.cv.bind("<MouseWheel>", lambda e: self._mover_vista(-1 if e.delta > 0 else 1))
         self.lbl_resumen = tk.Label(der, text="", font=F(11, "bold"), bg=C["app"], fg=C["texto"])
@@ -338,13 +345,16 @@ class VentanaImprimir(tk.Toplevel):
 
         pie = tk.Frame(der, bg=C["app"])
         pie.pack(fill="x", pady=(8, 0))
-        ttk.Button(pie, text="Cancelar", command=self.destroy).pack(side="right")
+        ttk.Button(pie, text="Cancelar", style="App.TButton", command=self.destroy).pack(side="right")
         self.btn_imprimir = ttk.Button(pie, text="Usar estas opciones" if self.al_elegir else "Imprimir",
-                                       style="Accent.TButton", command=self._imprimir)
+                                       style="App.Accent.TButton", command=self._imprimir)
         self.btn_imprimir.pack(side="right", padx=6)
         if not self.al_elegir:
-            ttk.Button(pie, text="Guardar como PDF…", command=self._guardar_pdf).pack(side="right")
-            ttk.Button(pie, text="Guía para juntar", command=self.ver_guia).pack(side="right", padx=(0, 6))
+            ttk.Button(pie, text="Guardar como PDF…", style="App.TButton", command=self._guardar_pdf).pack(
+                side="right")
+            b_guia = ttk.Button(pie, text="Guía", style="App.TButton", command=self.ver_guia)
+            b_guia.pack(side="right", padx=(0, 6))
+            ui.Tooltip(b_guia, "Guía para juntar las hojas en orden")
         self.lbl_prog = tk.Label(pie, text="", bg=C["app"], fg=C["texto2"])
         self.lbl_prog.pack(side="left")
 
@@ -753,9 +763,7 @@ class VentanaImprimir(tk.Toplevel):
         pix = page.get_pixmap(matrix=pymupdf.Matrix(z, z), colorspace=cs, alpha=False)
         self._img = tk.PhotoImage(data=pix.tobytes("ppm"))
         x, y = (W - pix.width) // 2, (H - pix.height) // 2
-        for d, col in ((4, C["sombra2"]), (2, C["sombra3"])):
-            self.cv.create_rectangle(x - d + 1, y - d + 3, x + pix.width + d - 1, y + pix.height + d + 2,
-                                     fill=col, outline="")
+        ui.sombra_hoja(self.cv, x, y, pix.width, pix.height)
         self.cv.create_image(x, y, image=self._img, anchor="nw")
         if self.op.modo == "folleto":
             self.cv.create_line(W // 2, y, W // 2, y + pix.height, fill=C["goma"], dash=(5, 4))
@@ -877,14 +885,21 @@ class VentanaImprimir(tk.Toplevel):
         op = self.op
         trabajo_bytes = self.trabajo.tobytes()
         res = {}
+        self._anim = ui.AnimacionImpresion(self, "Mandando a la impresora…" if etiqueta != "reversos"
+                                           else "Mandando los reversos…")
+        self._anim.progreso(f"{len(paginas)} hoja(s) · {op.impresora}")
+
+        def avance(i, tot):
+            self.lbl_prog.config(text=f"Enviando {i}/{tot}…")
+            if getattr(self, "_anim", None) is not None and self._anim.winfo_exists():
+                self._anim.progreso(f"Hoja {i} de {tot} · {op.impresora}")
 
         def tarea():
             try:
                 with pymupdf.open("pdf", trabajo_bytes) as t:
                     imp.imprimir_windows(t, op, titulo=f"{self.titulo_doc} {etiqueta}".strip(),
                                          paginas=paginas, devmode_base=self._devmode, devmode_bn=self._devmode_bn,
-                                         progreso=lambda i, tot: self.after(
-                                             0, self.lbl_prog.config, {"text": f"Enviando {i}/{tot}…"}))
+                                         progreso=lambda i, tot: self.after(0, avance, i, tot))
             except Exception as ex:
                 res["error"] = ex
             self.after(0, fin)
@@ -892,12 +907,21 @@ class VentanaImprimir(tk.Toplevel):
         def fin():
             self.lbl_prog.config(text="")
             self.btn_imprimir.state(["!disabled"])
+            anim, self._anim = getattr(self, "_anim", None), None
             if "error" in res:
+                if anim is not None:
+                    anim.quitar()
                 messagebox.showerror(APP, f"No se pudo imprimir:\n{res['error']}\n\n"
                                           "Alternativa: «Guardar como PDF…» y imprímelo desde otro programa.",
                                      parent=self)
                 return
-            luego()
+            if anim is not None and anim.winfo_exists():
+                if self.cfg.get("sonido_imprimir", True) and etiqueta != "frentes":
+                    ui.sonido_listo()
+                anim.terminar("¡Listo! Ya va saliendo" if etiqueta != "frentes" else "Frentes enviados",
+                              al_final=lambda: (anim.quitar() if anim.winfo_exists() else None, luego()))
+            else:
+                luego()
 
         threading.Thread(target=tarea, daemon=True).start()
 

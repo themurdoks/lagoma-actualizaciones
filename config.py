@@ -7,12 +7,18 @@ RUTA = os.path.join(CARPETA, "config.json")
 
 DEFECTO = {
     # general
-    "tema": "auto",                     # auto o una clave de ui_estilo.TEMAS
+    "tema": "auto",                     # auto | hora | una clave de ui_estilo.TEMAS
+    "acento": "tema",                   # color principal: tema | rosa | azul | verde | morado | naranja
+    "tema_dia": "claro",                # con «según la hora»: tema de 7:00 a 19:00
+    "tema_noche": "oscuro",             # … y el resto del día
+    "vista_compacta": False,            # menos espacio entre elementos (laptops y pantallas chicas)
+    "animaciones": True,                # movimientos suaves (se pueden apagar en equipos muy lentos)
+    "pantalla_bienvenida": True,        # logo mientras abre
     "abrir_maximizado": True,
     "asistente_al_iniciar": False,
     "modo_facil": False,                # inicio con tarjetas grandes de todas las tareas (sin ticket)
     "acciones_rapidas": [],             # [] = automático (las más usadas)      # mostrar «¿Qué quieres hacer?» al abrir el programa
-    "tamano_texto": "normal",           # normal | grande | muy_grande
+    "tamano_texto": "normal",           # pequeno | normal | grande | muy_grande
     "fondo_cuadricula": False,          # hoja cuadriculada de fondo (estilo cuaderno)
     "imprimir_sencillo": True,          # la ventana de imprimir abre en la vista «Sencillo»
     "zoom_inicial": "ancho",            # ancho | pagina | 100
@@ -31,6 +37,10 @@ DEFECTO = {
     "intercalar_pred": True,
     "sensibilidad_color": "detalles",   # cualquiera | detalles
     "cerrar_al_imprimir": True,
+    "sonido_imprimir": True,            # sonido corto al terminar de mandar a la impresora
+    "residente": False,                 # dejar listo al prender Windows (abre al instante; queda escondido)
+    "imprimir_paralelo": True,          # preparar las hojas en varios núcleos mientras se imprimen
+    "calidad_justa": True,              # hojas escaneadas: no convertirlas a más resolución de la que tienen
     "impresoras_solo_bn": [],           # impresoras de color que se usan siempre en blanco y negro
     "impresoras_reparto": [],           # impresoras que se usan al repartir varios archivos
     # OCR

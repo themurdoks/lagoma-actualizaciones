@@ -1,4 +1,86 @@
-LECTOR PDF LA GOMA — versión 6.7.1 (para la papelería)
+LECTOR PDF LA GOMA — versión 7.2.2 (para la papelería)
+
+NOVEDADES DE LA VERSIÓN 7.2.2
+  • Atajo a la página principal: Ctrl+I (o Alt+Inicio, como en el navegador). Si ya estás en la página
+    principal, Ctrl+I te regresa al PDF que tenías abierto.
+  • La pestaña «Inicio» ahora se ve junto a las de los documentos, y un clic en el logo también lleva
+    a la página principal. También está en el menú: «Página principal».
+
+NOVEDADES DE LA VERSIÓN 7.2.1
+  • En el panel «Todas las herramientas», Imprimir va primero: un botón grande «Imprimir  Ctrl+P»
+    arriba de todo y, debajo, la sección IMPRIMIR (varios archivos, historial, folleto, varias por
+    hoja, libro y póster) antes que las demás.
+
+NOVEDADES DE LA VERSIÓN 7.2
+  • Dejar listo al prender Windows (Configuración › Rendimiento › Abrir al instante): el programa
+    arranca escondido al prender la computadora y, al abrirlo (acceso directo o doble clic en un PDF),
+    aparece al instante. Al cerrarlo con la ✕ se vuelve a esconder: cierra los documentos (pregunta
+    antes si hay cambios sin guardar) y le devuelve a Windows la memoria que no usa. Para cerrarlo de
+    verdad: Menú › «Salir del todo». No pide permiso de administrador.
+  • Pestaña «✓ Impreso»: el documento que ya se mandó a imprimir hoy lleva una marca verde en su
+    pestaña («✓ Impreso», o «✓ Impreso ×2» si se imprimió dos veces); al pasar el mouse dice a qué hora.
+    Si vuelves a abrir ese archivo el mismo día, la marca sigue ahí.
+  • Con muchos documentos abiertos, Deshacer, Guardar, Imprimir, Abrir y Configuración siempre se ven:
+    las pestañas se acortan solas y, si aun así no caben, aparece un botón «+N» con el resto.
+  • Si el programa ya está abierto, abrirlo otra vez (o abrir un PDF con doble clic) es casi inmediato:
+    se le avisa a la ventana abierta sin cargar nada más.
+
+NOVEDADES DE LA VERSIÓN 7.1 — ajustes con lo medido en la papelería
+  • Abre más ligero: la parte del visor de documentos (unos 300 controles) ya no se arma antes de
+    mostrar la ventana; se arma un instante después, cuando ya estás viendo el inicio.
+  • Las tarjetas redondeadas se dibujan una sola vez al abrir (antes se redibujaban varias veces
+    mientras la ventana se acomodaba).
+  • Varios núcleos al imprimir solo en trabajos de 30 hojas o más, y con menos procesos de ayuda
+    (cuida la memoria cuando hay poca libre). La «calidad justa» sigue siempre activa.
+  • La prueba de velocidad y «Acerca de» ya no cuentan los arranques en que se instaló o actualizó
+    el programa (antes inflaban el promedio a 3 s); ahora muestran lo que tarda normalmente.
+  • El registro de arranque anota más pasos, para seguir afinando.
+
+NOVEDADES DE LA VERSIÓN 7.0 — rendimiento
+  • Prueba de velocidad (Configuración › Rendimiento › «Medir ahora»): con un PDF de prueba que siempre
+    es el mismo mide abrir el programa, abrir un PDF, cambiar de página, preparar 24 hojas para imprimir
+    (como antes y como ahora) y la velocidad del disco. Dice «Bien / Regular / Lento», compara con la
+    medición anterior y guarda todo en prueba_velocidad.txt (en la carpeta de configuración).
+  • Imprimir más rápido:
+      – Las hojas se preparan en varios núcleos del procesador mientras las anteriores se mandan a la
+        impresora (antes era una por una: preparar, mandar, preparar, mandar…). Se usa en trabajos de
+        6 hojas o más; si algo falla, sigue sola como antes, en un núcleo.
+      – «Calidad justa»: una hoja escaneada a 200 ppp se manda a 200 ppp, no a 300. Sale igual, pesa
+        menos y llega antes a la impresora. Las hojas con texto no cambian.
+      – Ambas cosas se pueden apagar en Configuración › Rendimiento.
+  • Los procesos de ayuda (imprimir y reconocer texto) arrancan más rápido: ya no cargan la ventana.
+
+NOVEDADES DE LA VERSIÓN 6.9 — a tu gusto
+  • Nueva sección Configuración › Apariencia, con todo lo que cambia cómo se ve el programa.
+  • Color principal a elegir: rosa goma, azul, verde, morado o naranja (o «el del tema»). Pinta
+    botones, selecciones, marcas, la zona para soltar archivos, la barra del logo y el ticket del día,
+    en modo claro y en modo oscuro (se ajusta solo para que siempre se lea bien).
+  • Tamaño de letra: Pequeño, Normal, Grande o Muy grande, con una muestra «Aa» de cada uno para ver
+    la diferencia antes de elegir. Grande y Muy grande sirven para leer a distancia del mostrador;
+    Pequeño, para pantallas chicas.
+  • Los cambios se guardan al momento; con «Reiniciar ahora» se ven en todas las pantallas.
+
+NOVEDADES DE LA VERSIÓN 6.8 – 6.8.2 — más bonito, igual de rápido
+  • Todas las ventanas con el mismo estilo: botones, campos, listas desplegables, marcos y tablas con
+    esquinas redondeadas (Imprimir, Imprimir varios, Historial, Convertir, Configuración…).
+  • Movimientos suaves: las tarjetas se «levantan» al pasar el mouse, el cambio entre el inicio y el
+    documento se desliza, los avisos aparecen deslizándose y las barras de progreso avanzan suave.
+    Se pueden apagar en Configuración › General › Movimientos suaves.
+  • Pantalla de bienvenida: el logo de la goma aparece al instante mientras termina de abrir.
+  • Visor: las páginas tienen sombra suave como una hoja real; las miniaturas tienen esquinas redondeadas,
+    el número de página en una «píldora» y la página actual marcada en rosa.
+  • Imprimiendo: una impresora dibujada de la que sale una hojita mientras se manda el trabajo, palomita
+    al terminar y un sonido corto (se puede apagar en Configuración › Impresión).
+  • Ticket del día más visual: hojas impresas en grande, barra de color contra B/N y una mini gráfica de
+    hojas por hora para ver tus horas fuertes.
+  • Pantallas vacías con dibujo y mensaje (recientes, historial, listas de archivos).
+  • Temas nuevos: «Según la hora» (claro de día, oscuro de noche; eliges cuál de cada uno) y
+    «Alto contraste» claro y oscuro, con letras y bordes muy marcados para leer mejor.
+  • Vista compacta (Configuración › General) para laptops o pantallas chicas.
+  • Más rápido al cambiar de página en PDF de cientos de páginas (las miniaturas ya no se repasan todas).
+  • Pesa menos: se quitaron partes de Python y de Tcl/Tk que el programa nunca usa.
+  • Corregido: en la ventana de imprimir (Todas las opciones) los recuadros se cortaban a la derecha.
+  • Corregido: los avisos largos se cortaban; y de madrugada ya saluda con «¡Buenas noches!».
 
 NOVEDADES DE LA VERSIÓN 6.7 / 6.7.1 — abre más rápido
   • La ventana aparece hasta 1–2 segundos antes: antes, al abrir, el programa le preguntaba a

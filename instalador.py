@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = "6.7.1"
+VERSION = "7.2.2"
 NOMBRE = "Lector PDF La Goma"
 EXE = f"{NOMBRE}.exe"
 APP_ID = "LectorPDFLaGoma"
@@ -198,7 +198,8 @@ def desinstalar():
     for ruta in (rf"Software\Classes\{PROGID}", rf"Software\Classes\Applications\{EXE}",
                  r"Software\LaGoma\LectorPDF", CLAVE_DESINST):
         borrar_arbol(ruta)
-    for ruta, valor in ((r"Software\Classes\.pdf\OpenWithProgids", PROGID), (r"Software\RegisteredApplications", NOMBRE)):
+    for ruta, valor in ((r"Software\Classes\.pdf\OpenWithProgids", PROGID), (r"Software\RegisteredApplications", NOMBRE),
+                        (r"Software\Microsoft\Windows\CurrentVersion\Run", APP_ID)):
         try:
             with R.OpenKey(R.HKEY_CURRENT_USER, ruta, 0, R.KEY_SET_VALUE) as k:
                 R.DeleteValue(k, valor)
@@ -238,3 +239,38 @@ def lanzar(args):
 
 def lanzar_instalado(args):
     lanzar([DESTINO] + list(args))
+
+
+# ---------------------------------------------------------------- dejar listo al prender Windows
+_CLAVE_RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+def exe_para_inicio():
+    """El .exe que debe arrancar con Windows: el instalado (o este mismo si no está instalado)."""
+    instalado = os.path.join(CARPETA, EXE)
+    if os.path.exists(instalado):
+        return instalado
+    return sys.executable if es_exe() else None
+
+
+def inicio_con_windows(activar):
+    """Agrega o quita el programa de los que arrancan al prender Windows (solo para este usuario,
+    no pide permiso de administrador). Devuelve True si quedó como se pidió."""
+    if not es_windows():
+        return False
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _CLAVE_RUN, 0, winreg.KEY_SET_VALUE) as k:
+            if activar:
+                exe = exe_para_inicio()
+                if not exe:
+                    return False
+                winreg.SetValueEx(k, APP_ID, 0, winreg.REG_SZ, f'"{exe}" --segundo-plano')
+            else:
+                try:
+                    winreg.DeleteValue(k, APP_ID)
+                except FileNotFoundError:
+                    pass
+        return True
+    except Exception:
+        return False

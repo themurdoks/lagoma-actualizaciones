@@ -7,7 +7,7 @@ from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 datas = [("icono.ico", "."), ("fuentes", "fuentes"), ("tessdata", "tessdata")]
 binaries = []
-hidden = ["win32print", "win32gui", "pywintypes", "papeleria", "convertir", "pdf_a_word", "ventana_config", "estadisticas", "asistente", "tareas"]
+hidden = ["win32print", "win32gui", "pywintypes", "papeleria", "convertir", "pdf_a_word", "ventana_config", "estadisticas", "asistente", "tareas", "render_paralelo", "prueba_velocidad"]
 
 d, b, h = collect_all("tkinterdnd2")
 datas += d; binaries += b; hidden += h
@@ -20,6 +20,10 @@ EXCLUIR = [
     "numpy", "cv2", "scipy", "pandas", "matplotlib", "onnxruntime", "IPython", "jupyter",
     "pymupdf.layout", "pymupdf4llm", "fitz_new", "unittest", "pydoc_data", "test", "tkinter.test",
     "lib2to3", "win32ui", "pythonwin", "setuptools", "pkg_resources", "distutils", "xmlrpc", "email.test",
+    # partes de Python que el programa nunca usa (menos peso, abre más rápido)
+    "pydoc", "doctest", "pdb", "ftplib", "turtle", "turtledemo", "tkinter.tix", "curses", "idlelib",
+    "ensurepip", "venv", "sqlite3", "asyncio", "http.server", "wsgiref", "pyexpat.tests",
+    "PIL.ImageQt", "PyQt5", "PyQt6", "PySide2", "PySide6", "IPython", "matplotlib",
 ]
 
 a = Analysis(
@@ -39,7 +43,11 @@ def _sobra(ruta):
     return ("pymupdf/layout/" in r or "pymupdf/mupdf-devel" in r or "/tests/" in r
             or "opencv" in r or r.startswith("cv2/") or r.startswith("numpy")
             # arrastrar y soltar: solo hace falta la versión de Windows de 64 bits
-            or ("tkinterdnd2/tkdnd/" in r and "/win-x64" not in r))
+            or ("tkinterdnd2/tkdnd/" in r and "/win-x64" not in r)
+            # Tcl/Tk: zonas horarias, traducciones del reloj y demos que nunca se usan (~2 MB)
+            or "_tcl_data/tzdata/" in r or "_tcl_data/msgs/" in r or "_tk_data/demos/" in r
+            or "_tk_data/images/" in r or "_tk_data/msgs/" in r
+            or "tcl/tzdata/" in r or "tk/demos/" in r)
 
 
 a.datas = [x for x in a.datas if not _sobra(x[0])]

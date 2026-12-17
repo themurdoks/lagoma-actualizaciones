@@ -4,7 +4,14 @@ Lector PDF La Goma — visor y editor de PDF con la identidad del Punto de Venta
 Inicio con recientes · pestañas · barra de herramientas rápidas · panel «Todas las herramientas»
 Buscar y resaltar · organizar páginas · extraer texto/tablas · anotar y firmar · OCR · imprimir/folleto
 """
+if __name__ == "__main__":
+    # Los procesos de ayuda (imprimir y OCR en varios núcleos) arrancan este mismo .exe: aquí se
+    # desvían a su tarea ANTES de cargar la ventana y todo lo demás, así empiezan a trabajar mucho antes.
+    import multiprocessing
+    multiprocessing.freeze_support()
 import arranque                    # primero que todo: mide cuánto tarda en abrir
+if __name__ == "__main__":
+    arranque.preparar()            # «ventana única» + logo de bienvenida mientras carga lo demás
 import json
 import os
 import sys
@@ -28,6 +35,7 @@ from ventanas_papeleria import (VentanaFotos, VentanaComprimir, VentanaTemas, Ve
 from ventana_config import PanelConfig
 
 arranque.marcar("modulos_cargados")
+arranque.avanzar_bienvenida(0.55)
 
 try:                                    # arrastrar y soltar archivos (opcional)
     from tkinterdnd2 import TkinterDnD, DND_FILES
@@ -97,6 +105,10 @@ class Documento:
         self.cifrado = None         # contraseña con que estaba protegido (se conserva al guardar)
 
 
+_TRAZA_VISOR = None       # (pruebas) qué atributo provocó armar el visor
+SEGUNDO_PLANO = False     # arrancó con Windows («--segundo-plano»): la ventana empieza escondida
+
+
 class LectorPDF(Base):
     def __init__(self, ruta_inicial=None):
         super().__init__()
@@ -114,8 +126,10 @@ class LectorPDF(Base):
                 pass
         else:
             self.geometry("1320x840")
+        arranque.marcar("ventana_base")
         ui.iniciar_fuentes(self)
         ui.aplicar_tema(self)
+        arranque.marcar("tema")
         try:
             ico = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), "icono.ico")
             if sys.platform.startswith("win") and os.path.exists(ico):
@@ -132,32 +146,60 @@ class LectorPDF(Base):
         self._origen = (0, 0)
         self._tam_pix = (0, 0)
         self.vista_actual = None
+        self.f_config = None
 
         self._barra_superior()
         self.contenedor = tk.Frame(self, bg=C["app"])
         self.contenedor.pack(fill="both", expand=True)
+        arranque.marcar("barra")
         self._construir_inicio()
-        self._construir_visor()
+        arranque.marcar("inicio")
+        # el visor (≈300 controles) se arma después de que la ventana ya se ve, o en cuanto se necesite
+        self._visor_listo = False
         self._construir_menu()
         self.toast = ui.Toast(self)
+        estadisticas.AL_IMPRIMIR.append(self._al_imprimir)       # pestaña «✓ Impreso»
         self._atajos()
         self._activar_soltar()
         self.protocol("WM_DELETE_WINDOW", self.salir)
-        if not self.cfg.get("mostrar_miniaturas", True):
-            self.alternar_miniaturas()
-        if not self.cfg.get("mostrar_herramientas", True):
-            self.alternar_herramientas()
         self.bind("<Control-comma>", lambda e: self.configuracion())
         self.bind("<Control-h>", lambda e: self.historial())
         self.mostrar("inicio")
-        if self.cfg.get("asistente_al_iniciar", False):
+        self._en_reposo = False
+        self._dia_inicio = time.strftime("%Y-%m-%d")
+        if self.cfg.get("asistente_al_iniciar", False) and not SEGUNDO_PLANO:
             self.after(600, self.asistente)
         if ruta_inicial:
             self.after(150, lambda: self.abrir(ruta_inicial))
 
+    # ================================================================ visor «a pedido»
+    def _asegurar_visor(self):
+        if self.__dict__.get("_visor_listo", True) or self.__dict__.get("_armando_visor"):
+            return
+        self._armando_visor = True
+        try:
+            self._construir_visor()
+            if not self.cfg.get("mostrar_miniaturas", True):
+                self.alternar_miniaturas()
+            if not self.cfg.get("mostrar_herramientas", True):
+                self.alternar_herramientas()
+        finally:
+            self._armando_visor = False
+            self._visor_listo = True
+
+    def __getattr__(self, nombre):
+        # Si algo pide una parte del visor antes de que exista, se arma en ese momento.
+        d = self.__dict__
+        if not nombre.startswith("__") and not d.get("_visor_listo", True) and not d.get("_armando_visor"):
+            if _TRAZA_VISOR is not None:
+                _TRAZA_VISOR.append(nombre)
+            self._asegurar_visor()
+            return getattr(self, nombre)
+        return super().__getattr__(nombre)
+
     # ================================================================ barra superior y pestañas
     def _barra_superior(self):
-        b = tk.Frame(self, bg=C["barra"], height=int(58 * ui.ESCALA_TEXTO))
+        b = tk.Frame(self, bg=C["barra"], height=int((48 if ui.COMPACTA else 58) * ui.ESCALA_TEXTO))
         b.pack(side="top", fill="x")
         b.pack_propagate(False)
         tk.Frame(self, bg=C["borde"], height=1).pack(side="top", fill="x")
@@ -173,16 +215,24 @@ class LectorPDF(Base):
             tk.Label(logo, text="  ", bg=C["goma"]).pack(side="left", padx=(0, 9))
         marca = tk.Frame(logo, bg=C["barra"])
         marca.pack(side="left")
+        logo.configure(cursor="hand2")
         tk.Label(marca, text="La Goma", bg=C["barra"], fg=C["texto"], font=F(13, "bold")).pack(anchor="w")
         tk.Label(marca, text=f"Lector PDF · v{VERSION}", bg=C["barra"], fg=C["texto2"], font=F(8)).pack(anchor="w")
+        for w in [logo, marca] + list(logo.winfo_children()) + list(marca.winfo_children()):
+            w.bind("<Button-1>", lambda e: self.mostrar("inicio"))      # clic en el logo = página principal
 
-        self.pestanas = tk.Frame(b, bg=C["barra"])
-        self.pestanas.pack(side="left", fill="y")
-        self.tab_inicio = self._pestana("inicio", "Inicio", lambda: self.mostrar("inicio"))
-        self.tabs_docs = []
-
+        # los botones de la derecha se acomodan PRIMERO: así siempre se ven, aunque haya muchas pestañas
         der = tk.Frame(b, bg=C["barra"])
         der.pack(side="right", padx=8)
+        self.pestanas = tk.Frame(b, bg=C["barra"])
+        self.pestanas.pack(side="left", fill="both", expand=True)
+        self.tab_inicio = self._pestana("inicio", "Inicio", self.ir_inicio)
+        self.tab_inicio.pack(side="left", fill="y")
+        ui.Tooltip(self.tab_inicio.partes[1], "Página principal  (Ctrl+I  o  Alt+Inicio)")
+        self.tabs_docs = []
+        self._id_tabs = None
+        self._ancho_tabs = 0
+        self.pestanas.bind("<Configure>", self._al_cambiar_ancho_tabs)
         self.tab_config = self._pestana("config", "Configuración", self.configuracion, padre=der)
         self.tab_config.pack(side="right", fill="y", padx=(6, 0))
         tk.Frame(der, bg=C["borde"], width=1, height=22).pack(side="right", padx=6, pady=8)
@@ -197,9 +247,9 @@ class LectorPDF(Base):
         ui.BotonIcono(der, "abrir", self.abrir, tip="Abrir archivo  (Ctrl+O)", texto="Abrir",
                       bg=C["barra"]).pack(side="left")
 
-    def _pestana(self, ico, texto, cmd, al_cerrar=None, padre=None):
+    def _pestana(self, ico, texto, cmd, al_cerrar=None, padre=None, marca=None, padx=12):
         f = tk.Frame(padre or self.pestanas, bg=C["barra"], cursor="hand2", padx=2)
-        cuerpo = tk.Frame(f, bg=C["barra"], padx=12)
+        cuerpo = tk.Frame(f, bg=C["barra"], padx=padx)
         cuerpo.pack(fill="x", expand=True, pady=8)
         i = tk.Label(cuerpo, text=icono(ico), font=fuente_icono(11), bg=C["barra"], fg=C["texto2"])
         i.pack(side="left", pady=6)
@@ -208,6 +258,12 @@ class LectorPDF(Base):
         linea = tk.Frame(f, bg=C["barra"], height=3)
         linea.pack(side="bottom", fill="x")
         partes = [f, cuerpo, i, t]
+        f.marca = None
+        if marca:                                  # «✓ Impreso»: ya salió por la impresora
+            m = tk.Label(cuerpo, text=marca, font=F(8, "bold"), bg=C["ok2"], fg=C["ok"], padx=6, pady=1)
+            m.pack(side="left", padx=(8, 0))
+            m.bind("<Button-1>", lambda e: cmd())
+            f.marca = m
         if al_cerrar:
             x = tk.Label(cuerpo, text=icono("cerrar"), font=fuente_icono(8), bg=C["barra"], fg=C["texto3"],
                          padx=4, cursor="hand2")
@@ -221,30 +277,127 @@ class LectorPDF(Base):
         f.partes, f.linea, f.lbl = partes, linea, t
         return f
 
+    # ---------------------------------------------------------------- pestañas de documentos
+    def _nombre_doc(self, d):
+        return os.path.basename(d.ruta) if d.ruta else f"{getattr(d, 'sugerido', None) or 'Sin título'}.pdf"
+
+    def _marca_impreso(self, d, corta=False):
+        info = estadisticas.impresos_hoy().get(self._nombre_doc(d)) if estadisticas else None
+        if not info:
+            return None, None
+        veces, hora = int(info[0]), info[1]
+        if corta:
+            texto = "✓" if veces == 1 else f"✓{veces}"
+        else:
+            texto = "✓ Impreso" if veces == 1 else f"✓ Impreso ×{veces}"
+        return texto, f"Impreso hoy a las {hora}" + (f" ({veces} veces)" if veces > 1 else "")
+
+    def _al_cambiar_ancho_tabs(self, e):
+        if abs(e.width - self._ancho_tabs) < 8:
+            return
+        self._ancho_tabs = e.width
+        if self._id_tabs is None:
+            self._id_tabs = self.after_idle(self._marcar_pestanas)
+
+    def _medir_pestana(self, texto, marca, fuente):
+        """Ancho aproximado de una pestaña (sin crearla): margen + ícono + texto + marca + tache."""
+        ancho = 2 * 2 + 2 * self._pad_tab + 22 + 6 + fuente.measure(texto) + 28
+        if marca:
+            ancho += 8 + 12 + fuente.measure(marca) * 0.85
+        return ancho
+
     def _marcar_pestanas(self):
+        """Pestañas de los documentos abiertos. Si no caben todas, se acortan los nombres y, si aún no
+        caben, se muestran las más cercanas a la actual y un botón «+N» con el resto."""
+        self._id_tabs = None
         for t in self.tabs_docs:
             t.destroy()
         self.tabs_docs = []
-        for d in self.docs:
-            nombre = os.path.basename(d.ruta) if d.ruta else f"{getattr(d, 'sugerido', None) or 'Sin título'}.pdf"
-            if len(nombre) > 24:
-                nombre = nombre[:21] + "…"
-            t = self._pestana("pagina", ("● " if d.modificado else "") + nombre,
-                              lambda d=d: self.activar(d), al_cerrar=lambda d=d: self.cerrar_documento(d))
+        if getattr(self, "btn_mas_tabs", None) is not None:
+            self.btn_mas_tabs.destroy()
+            self.btn_mas_tabs = None
+        import tkinter.font as tkfont
+        fuente = tkfont.Font(font=F(10, "bold"))
+        disponible = self.pestanas.winfo_width()
+        if disponible <= 1:
+            disponible = max(400, self.winfo_width() - 900)
+        disponible -= self.tab_inicio.winfo_reqwidth() + 70        # Inicio + lugar para «+N»
+        docs = list(self.docs)
+        elegido = None
+        for largo, pad, corta in ((24, 12, False), (16, 9, False), (11, 6, True)):
+            self._pad_tab = pad
+            textos = []
+            for d in docs:
+                nombre = self._nombre_doc(d)
+                if len(nombre) > largo:
+                    nombre = nombre[:largo - 1] + "…"
+                marca, tip = self._marca_impreso(d, corta)
+                textos.append((("● " if d.modificado else "") + nombre, marca, tip))
+            anchos = [self._medir_pestana(t, m, fuente) for t, m, _ in textos]
+            elegido = (largo, pad, corta, textos, anchos)
+            if sum(anchos) <= disponible + 60:
+                break
+        largo, pad, corta, textos, anchos = elegido
+        visibles = list(range(len(docs)))
+        if sum(anchos) > disponible + 60 and docs:
+            # caben solo algunas: la actual y las de alrededor
+            act = docs.index(self.actual) if self.actual in docs else 0
+            visibles, total = [act], anchos[act]
+            izq, der = act - 1, act + 1
+            while izq >= 0 or der < len(docs):
+                for k in (der, izq):
+                    if 0 <= k < len(docs) and k not in visibles and total + anchos[k] <= disponible:
+                        visibles.append(k)
+                        total += anchos[k]
+                if (izq < 0 or anchos[izq] + total > disponible) and (der >= len(docs) or anchos[der] + total > disponible):
+                    break
+                izq, der = izq - 1, der + 1
+            visibles.sort()
+        for k in visibles:
+            d = docs[k]
+            texto, marca, tip = textos[k]
+            t = self._pestana("pagina", texto, lambda d=d: self.activar(d),
+                              al_cerrar=lambda d=d: self.cerrar_documento(d), marca=marca, padx=pad)
             t.pack(side="left", fill="y")
-            ui.Tooltip(t.partes[1], d.ruta or "Documento sin guardar")
+            ui.Tooltip(t.partes[1], (d.ruta or "Documento sin guardar") + (f"\n✓ {tip}" if tip else ""))
             t.doc_ref = d
             self.tabs_docs.append(t)
+        ocultas = [docs[k] for k in range(len(docs)) if k not in visibles]
+        if ocultas:
+            self.btn_mas_tabs = tk.Label(self.pestanas, text=f"+{len(ocultas)} ▾", font=F(10, "bold"),
+                                         bg=C["suave"], fg=C["texto"], padx=10, pady=4, cursor="hand2")
+            self.btn_mas_tabs.pack(side="left", padx=(6, 0), pady=14)
+            self.btn_mas_tabs.bind("<Button-1>", lambda e: self._menu_mas_tabs(ocultas))
+            ui.Tooltip(self.btn_mas_tabs, "Más documentos abiertos")
         pares = [(self.tab_inicio, self.vista_actual == "inicio"),
                  (self.tab_config, self.vista_actual == "config")] + \
                 [(t, self.vista_actual == "visor" and t.doc_ref is self.actual) for t in self.tabs_docs]
         for tab, activa in pares:
             for w in tab.partes[1:]:
-                w.configure(bg=C["goma2"] if activa else C["barra"])
+                if w is not tab.marca:
+                    w.configure(bg=C["goma2"] if activa else C["barra"])
             for w in tab.partes[2:4]:
                 w.configure(fg=C["goma"] if activa else C["texto2"])
         for bt in self.btns_doc:
             bt.set_habilitado(bool(self.doc))
+
+    def _menu_mas_tabs(self, ocultas):
+        m = tk.Menu(self, tearoff=0)
+        for d in ocultas:
+            marca, _ = self._marca_impreso(d, corta=True)
+            m.add_command(label=("● " if d.modificado else "") + self._nombre_doc(d) + (f"   {marca} impreso" if marca
+                                                                                        else ""),
+                          command=lambda d=d: self.activar(d))
+        b = self.btn_mas_tabs
+        try:
+            m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+        finally:
+            m.grab_release()
+
+    def _al_imprimir(self, nombre):
+        """Se acaba de imprimir un archivo: su pestaña muestra «✓ Impreso»."""
+        if any(self._nombre_doc(d) == nombre for d in self.docs):
+            self.after(0, self._marcar_pestanas)
 
     def activar(self, d, nuevo=False):
         if self.actual is not None and self.actual is not d and self._img_pagina is not None:
@@ -270,6 +423,15 @@ class LectorPDF(Base):
         self._busq_vis = False
         self.lbl_busq.configure(text="")
 
+    def ir_inicio(self):
+        """Ir a la página principal; si ya estás ahí y hay un PDF abierto, regresar a él."""
+        if self.vista_actual == "inicio" and self.actual is not None and self.actual in self.docs:
+            self.activar(self.actual)
+        else:
+            if self.vista_actual == "config":
+                self.cerrar_configuracion()
+            self.mostrar("inicio")
+
     def siguiente_pestana(self, paso=1):
         if not self.docs:
             return
@@ -282,22 +444,41 @@ class LectorPDF(Base):
     def mostrar(self, vista):
         if vista == "visor" and not self.doc:
             vista = "inicio"
-        self.vista_actual = vista
-        self.f_inicio.pack_forget()
-        self.f_visor.pack_forget()
+        anterior, self.vista_actual = self.vista_actual, vista
+        self.f_inicio.place_forget()
+        if self.__dict__.get("f_visor") is not None:
+            self.f_visor.place_forget()
         if getattr(self, "f_config", None) is not None:
             self.f_config.destroy()
             self.f_config = None
         if vista == "inicio":
             self._llenar_recientes()
-            self.f_inicio.pack(fill="both", expand=True)
+            nuevo = self.f_inicio
         elif vista == "config":
-            self.f_config = PanelConfig(self.contenedor, self)
-            self.f_config.pack(fill="both", expand=True)
+            nuevo = self.f_config = PanelConfig(self.contenedor, self)
         else:
-            self.f_visor.pack(fill="both", expand=True)
+            nuevo = self.f_visor
+        nuevo.place(x=0, y=0, relwidth=1, relheight=1)
+        if anterior is not None and anterior != vista:
+            self._transicion(nuevo)
         self._marcar_pestanas()
         self._titulo()
+
+    def _transicion(self, vista, paso=0):
+        """La pantalla nueva entra deslizándose un poco hacia arriba (≈100 ms). Solo se mueve la ventana
+        ya dibujada: no se vuelve a acomodar nada, así que no le pesa a la computadora."""
+        if getattr(self, "_id_trans", None):
+            self.after_cancel(self._id_trans)
+            self._id_trans = None
+        if not ui.ANIMAR:
+            return
+        desplaz = [22, 12, 6, 2, 0]
+        try:
+            vista.place_configure(y=desplaz[paso])
+        except tk.TclError:
+            return
+        if paso + 1 < len(desplaz):
+            self._id_trans = self.after(16, lambda: self._transicion(vista, paso + 1))
 
     # ================================================================ menú (hamburguesa)
     def _construir_menu(self):
@@ -307,6 +488,7 @@ class LectorPDF(Base):
         m.add_cascade(label="Abrir reciente", menu=self.menu_rec)
         m.add_command(label="Guardar", accelerator="Ctrl+S", command=self.guardar)
         m.add_command(label="Guardar como…", accelerator="Ctrl+Mayús+S", command=self.guardar_como)
+        m.add_command(label="Página principal", accelerator="Ctrl+I", command=self.ir_inicio)
         m.add_command(label="Imprimir…", accelerator="Ctrl+P", command=self.atajo_imprimir)
         m.add_command(label="Cerrar documento", accelerator="Ctrl+W", command=self.cerrar_documento)
         m.add_separator()
@@ -365,9 +547,16 @@ class LectorPDF(Base):
                 m.add_command(label="Instalar en este equipo…", command=self.instalar)
         m.add_command(label="Guía rápida", accelerator="F1", command=self.ayuda)
         m.add_command(label="Salir", command=self.salir)
+        m.add_command(label="Salir del todo (no dejar listo)", command=lambda: self.salir(del_todo=True))
+        self._idx_salir_todo = m.index("end")
         self.menu = m
 
     def _abrir_menu(self):
+        try:                                          # «Salir del todo» solo tiene sentido si queda listo
+            self.menu.entryconfigure(self._idx_salir_todo,
+                                     state="normal" if self.cfg.get("residente", False) else "disabled")
+        except tk.TclError:
+            pass
         self.menu_rec.delete(0, "end")
         rec = self._recientes()
         if not rec:
@@ -429,7 +618,7 @@ class LectorPDF(Base):
         angosta = self.winfo_screenwidth() < 1600 or ui.ESCALA_TEXTO > 1.05
         if angosta:                                   # pantallas chicas o letra grande: botones abajo
             caja_btn = tk.Frame(hero, bg=C["vidrio"])
-            caja_btn.pack(fill="x", pady=(14, 0))
+            caja_btn.pack(fill="x", pady=(ui.E(14), 0))
             lado = "left"
         else:
             caja_btn, lado = fila, "right"
@@ -438,8 +627,8 @@ class LectorPDF(Base):
             ui.BotonPrimario(caja_btn, texto, cmd, secundario=sec, tam=11, padx=22 if not sec else 20,
                              pady=10).pack(side=lado, padx=(0, 10) if lado == "left" or sec else 0)
 
-        self.zona = tk.Canvas(hero, bg=C["vidrio"], highlightthickness=0, height=86, cursor="hand2")
-        self.zona.pack(fill="x", pady=(18, 0))
+        self.zona = tk.Canvas(hero, bg=C["vidrio"], highlightthickness=0, height=max(60, ui.E(86)), cursor="hand2")
+        self.zona.pack(fill="x", pady=(ui.E(18), 0))
         dentro = tk.Frame(self.zona, bg=C["zona"])
         self._zona_win = self.zona.create_window(0, 0, window=dentro, anchor="center")
         tk.Label(dentro, text=icono("abrir"), font=fuente_icono(22), bg=C["zona"], fg=C["goma"]).pack(side="left",
@@ -464,7 +653,7 @@ class LectorPDF(Base):
             self.rejilla_acc = None
         else:
             cab_acc = tk.Frame(centro, bg=C["app"])
-            cab_acc.pack(fill="x", pady=(20, 6))
+            cab_acc.pack(fill="x", pady=(ui.E(20), 6))
             tk.Label(cab_acc, text="ACCIONES RÁPIDAS", bg=C["app"], fg=C["texto2"], font=F(9, "bold"),
                      anchor="w").pack(side="left")
             pers = tk.Label(cab_acc, text="✎ Personalizar", bg=C["app"], fg=C["azul"], font=F(9, "bold"),
@@ -481,7 +670,7 @@ class LectorPDF(Base):
 
         # --- 3. recientes (con miniatura) + ticket del día
         abajo = tk.Frame(centro, bg=C["app"])
-        abajo.pack(fill="x", pady=(14, 0))
+        abajo.pack(fill="x", pady=(ui.E(14), 0))
         abajo.grid_columnconfigure(0, weight=1)
         panel_rec = ui.Panel(abajo, bg=C["vidrio"], padx=20, pady=16, radio=24)
         panel_rec.grid(row=0, column=0, sticky="new")
@@ -526,7 +715,8 @@ class LectorPDF(Base):
             tecla = tareas.TECLAS[i]
             b = ui.BotonRapido(rej, t.icono, t.nombre, t.desc, ui.CAT[t.color],
                                lambda c=clave: self.ejecutar_tarea(c), tecla)
-            b.grid(row=i // por_fila, column=i % por_fila, padx=(0 if i % por_fila == 0 else 10, 0), pady=(0, 10),
+            b.grid(row=i // por_fila, column=i % por_fila, padx=(0 if i % por_fila == 0 else ui.E(10), 0),
+                   pady=(0, ui.E(10)),
                    sticky="nsew")
             self.bind(f"<{tecla}>", lambda e, c=clave: self.ejecutar_tarea(c))
         for c in range(por_fila):
@@ -549,7 +739,8 @@ class LectorPDF(Base):
 
     def _saludar(self):
         h = time.localtime()
-        saludo = "¡Buenos días!" if h.tm_hour < 12 else "¡Buenas tardes!" if h.tm_hour < 19 else "¡Buenas noches!"
+        saludo = ("¡Buenas noches!" if h.tm_hour < 5 or h.tm_hour >= 19 else
+                  "¡Buenos días!" if h.tm_hour < 12 else "¡Buenas tardes!")
         dias = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
         meses = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
                  "noviembre", "diciembre"]
@@ -580,13 +771,14 @@ class LectorPDF(Base):
         tk_.pack(fill="x")
         tk_.titulo("HOY EN EL MOSTRADOR", time.strftime("%d/%m/%Y"))
         tk_.linea()
-        tk_.renglon("Archivos abiertos", str(hoy.get("abiertos", 0)))
-        tk_.renglon("Hojas a color", str(hoy.get("hojas_color", 0)), color=C["goma"])
-        tk_.renglon("Hojas en blanco y negro", str(hoy.get("hojas_bn", 0)))
-        tk_.renglon("Convertidos", str(hoy.get("convertidos", 0)))
-        tk_.linea()
         total = int(hoy.get("hojas_color", 0)) + int(hoy.get("hojas_bn", 0))
-        tk_.renglon("HOJAS IMPRESAS", str(total), fuerte=True)
+        tk_.numero_grande(total, "hojas impresas hoy")
+        tk_.barra_color(int(hoy.get("hojas_color", 0)), int(hoy.get("hojas_bn", 0)))
+        tk_.grafica_horas(hoy.get("por_hora", {}))
+        tk_.linea()
+        tk_.renglon("Archivos abiertos", str(hoy.get("abiertos", 0)))
+        tk_.renglon("Trabajos mandados", str(hoy.get("trabajos", 0)))
+        tk_.renglon("Convertidos", str(hoy.get("convertidos", 0)))
         tk_.enlace("Ver historial de impresiones →", self.historial)
         tk_.linea()
         imp_c = self.cfg.get("impresora_pred") or "La de Windows"
@@ -608,8 +800,9 @@ class LectorPDF(Base):
             w.destroy()
         rec = [r for r in self._recientes()][:10]
         if not rec:
-            tk.Label(lr, text="Aún no has abierto archivos.\nLos que abras aparecerán aquí con su vista previa.",
-                     bg=C["vidrio"], fg=C["texto2"], font=F(10), pady=30).pack(fill="x")
+            ui.ilustracion(lr, "recientes", "Aún no has abierto archivos",
+                           "Los que abras aparecerán aquí con su vista previa.\n"
+                           "Arrastra un archivo a la zona de arriba para empezar.", bg=C["vidrio"]).pack(fill="x")
             return
         self._img_rec = {}
         self._tarjetas_rec = [self._tarjeta_reciente(lr, r) for r in rec]
@@ -649,8 +842,8 @@ class LectorPDF(Base):
             ui.Tooltip(panel, r["ruta"])
             for w in panel.partes():
                 w.bind("<Button-1>", lambda e, p=r["ruta"]: self.abrir(p))
-                w.bind("<Enter>", lambda e: panel.resaltar(C["goma"]))
-                w.bind("<Leave>", lambda e: panel.resaltar(None))
+                w.bind("<Enter>", lambda e: panel.elevar(C["goma"]))
+                w.bind("<Leave>", lambda e: ui._salir_de(panel, e))
         for w in panel.partes():
             w.bind("<MouseWheel>", self._rueda_inicio, add="+")
         self._img_rec[r["ruta"]] = panel
@@ -904,7 +1097,20 @@ class LectorPDF(Base):
             arriba = getattr(e, "delta", 0) > 0 or getattr(e, "num", 0) == 4
             cv.yview_scroll(-2 if arriba else 2, "units")
 
+        # Imprimir va primero: es lo que más se usa en el mostrador
+        principal = ui.BotonPrimario(lista, "Imprimir   Ctrl+P", self.imprimir, tam=12, padx=26, pady=10)
+        principal.pack(anchor="w", padx=16, pady=(10, 2))
+        ui.Tooltip(principal, "Imprimir el documento abierto, con vista previa y opciones")
         secciones = [
+            ("IMPRIMIR", ui.CAT["imprimir"], [
+                ("imprimir", "Imprimir", "Con vista previa y opciones", self.imprimir),
+                ("copiar", "Imprimir varios archivos", "PDF, Word e imágenes de una vez", self.imprimir_varios),
+                ("lista", "Historial de impresiones", "Qué se imprimió, cuándo y cuántas hojas", self.historial),
+                ("folleto", "Imprimir folleto", "Doblar a la mitad y grapar", lambda: self.imprimir(modo="folleto")),
+                ("paginas", "Varias por hoja", "2, 4, 6, 9 o 16 páginas", lambda: self.imprimir(modo="nup")),
+                ("texto_ext", "Libro 2 en 1", "Dos páginas por hoja, como libro abierto", lambda: self.imprimir(modo="libro")),
+                ("ajustar", "Póster", "Amplía una página de 2×2 hasta 12×12 hojas", lambda: self.imprimir(modo="poster")),
+            ]),
             ("PAPELERÍA", ui.CAT["firmar"], [
                 ("word", "Word e imágenes a PDF", "Convierte .docx, fotos e imágenes", self.convertir_a_pdf),
                 ("word", "PDF a Word", "Para editar el documento en Word", self.a_word),
@@ -945,15 +1151,6 @@ class LectorPDF(Base):
             ("RECONOCER TEXTO (OCR)", ui.CAT["ocr"], [
                 ("ocr", "Hacer PDF buscable", "Para documentos escaneados", self.ocr_documento),
                 ("buscar", "Leer esta página", "Muestra el texto reconocido", self.ocr_pagina),
-            ]),
-            ("IMPRIMIR", ui.CAT["imprimir"], [
-                ("imprimir", "Imprimir", "Con vista previa y opciones", self.imprimir),
-                ("copiar", "Imprimir varios archivos", "PDF, Word e imágenes de una vez", self.imprimir_varios),
-                ("lista", "Historial de impresiones", "Qué se imprimió, cuándo y cuántas hojas", self.historial),
-                ("folleto", "Imprimir folleto", "Doblar a la mitad y grapar", lambda: self.imprimir(modo="folleto")),
-                ("paginas", "Varias por hoja", "2, 4, 6, 9 o 16 páginas", lambda: self.imprimir(modo="nup")),
-                ("texto_ext", "Libro 2 en 1", "Dos páginas por hoja, como libro abierto", lambda: self.imprimir(modo="libro")),
-                ("ajustar", "Póster", "Amplía una página de 2×2 hasta 12×12 hojas", lambda: self.imprimir(modo="poster")),
             ]),
         ]
         for titulo, color, filas in secciones:
@@ -1159,6 +1356,9 @@ class LectorPDF(Base):
             if secuencia.startswith("<Control-") and len(secuencia) == 11 and secuencia[9].islower():
                 self.bind(secuencia[:9] + secuencia[9].upper() + ">", accion)
         b("<Control-o>", lambda e: self.abrir())
+        # página principal: Ctrl+I (de «Inicio») o Alt+Inicio, como en el navegador; otra vez = volver al PDF
+        b("<Control-i>", lambda e: (self.ir_inicio(), "break")[1])
+        self.bind("<Alt-Home>", lambda e: (self.ir_inicio(), "break")[1])
         # Ctrl+S guarda; Ctrl+Shift+S «Guardar como» (con Bloq Mayús, Ctrl+S sigue siendo Guardar)
         self.bind("<Control-s>", lambda e: self.guardar())
         self.bind("<Control-S>", lambda e: self.guardar_como() if e.state & 0x1 else self.guardar())
@@ -1215,8 +1415,12 @@ class LectorPDF(Base):
 
     def recibir_rutas(self, rutas):
         """Archivos enviados desde otra ventana (doble clic en un PDF con el programa abierto)."""
+        t0 = getattr(getattr(self, "servidor", None), "ultimo_t0", None)
+
         def hacer():
             try:
+                if self._en_reposo:
+                    self._despertar(t0)
                 self.deiconify()
                 self.lift()
                 self.focus_force()
@@ -1395,7 +1599,15 @@ class LectorPDF(Base):
     def _ventana_lista(self):
         """La ventana ya se ve: anota el tiempo de arranque y prepara en segundo plano lo demás."""
         arranque.marcar("ventana_visible")
-        self.tiempo_arranque = arranque.guardar(VERSION)
+        arranque.cerrar_bienvenida()
+        if not SEGUNDO_PLANO:                         # escondido al prender Windows: no es «abrir»
+            self.tiempo_arranque = arranque.guardar(VERSION)
+        else:
+            self.tiempo_arranque = None
+            self.after(3000, self._liberar_memoria)
+        self.after(120, self._asegurar_visor)        # el visor se arma ya con la ventana a la vista
+        if self.cfg.get("residente", False):          # por si se movió el programa: que siga en el inicio
+            self.after(2500, lambda: instalador.inicio_con_windows(True))
         import pdf_impresion as _imp
 
         def impresoras():                      # corre en el hilo de precalentado
@@ -1404,15 +1616,80 @@ class LectorPDF(Base):
         self.after(400, lambda: arranque.precalentar(
             ["PIL.Image", "papeleria", "asistente", "tareas", "convertir", "pdf_a_word"], [impresoras]))
 
-    def salir(self):
+    def salir(self, del_todo=False):
         for d in list(self.docs):
             if d.modificado:
                 self.activar(d)
                 if not self._confirmar_cambios():
                     return
+        if self.cfg.get("residente", False) and not del_todo and getattr(self, "servidor", None) \
+                and self.servidor.activo():
+            self._a_reposo()
+            return
         if getattr(self, "servidor", None):
             self.servidor.cerrar()
         self.destroy()
+
+    # ---------------------------------------------------------------- «listo en segundo plano»
+    def _a_reposo(self):
+        """En lugar de cerrar: se esconde, cierra los documentos y suelta memoria. La próxima vez que
+        se abra (acceso directo o doble clic en un PDF) aparece al instante."""
+        for d in list(self.docs):
+            d.modificado = False                     # ya se preguntó qué hacer con los cambios
+            self.cerrar_documento(d)
+        for w in self.winfo_children():              # ventanas sueltas (imprimir, historial…)
+            if isinstance(w, tk.Toplevel):
+                try:
+                    w.destroy()
+                except tk.TclError:
+                    pass
+        self.withdraw()
+        self._en_reposo = True
+        self.after(1500, self._liberar_memoria)
+
+    def _liberar_memoria(self):
+        if not self._en_reposo:
+            return
+        import gc
+        try:
+            pymupdf.TOOLS.store_shrink(100)
+        except Exception:
+            pass
+        gc.collect()
+        if sys.platform.startswith("win"):            # devolverle a Windows la memoria que no se usa
+            try:
+                import ctypes
+                k = ctypes.windll.kernel32
+                k.SetProcessWorkingSetSize(k.GetCurrentProcess(), ctypes.c_size_t(-1), ctypes.c_size_t(-1))
+            except Exception:
+                pass
+
+    def _despertar(self, t0=None):
+        """Volver a mostrarse: al día (recientes, ticket y saludo) y maximizada si así se usa."""
+        self._en_reposo = False
+        hoy = time.strftime("%Y-%m-%d")
+        if self._dia_inicio != hoy:
+            self.reconstruir_inicio()                # otro día: saludo, fecha y ticket nuevos
+        else:
+            self.mostrar("inicio")
+            try:
+                self._saludar()
+                self._llenar_ticket()
+            except Exception:
+                pass
+        self._dia_inicio = hoy
+        if self.cfg.get("abrir_maximizado", True) and self.winfo_screenwidth() >= 1366:
+            try:
+                self.state("zoomed")
+            except tk.TclError:
+                pass
+        if t0:                                       # cuánto tardó desde el doble clic
+            def medir():
+                total = time.time() - float(t0)
+                if 0 < total < 30:
+                    arranque.guardar(VERSION, total, "desde «listo en segundo plano»")
+                    self.tiempo_arranque = total
+            self.after_idle(lambda: self.after(0, medir))
 
     # ================================================================ deshacer
     def _instantanea(self):
@@ -1500,9 +1777,7 @@ class LectorPDF(Base):
         ancho_cv = max(self.cv.winfo_width(), w + 2 * MARGEN)
         x0 = (ancho_cv - w) // 2
         self._origen = (x0, MARGEN)
-        for d, col in ((6, C["sombra1"]), (4, C["sombra2"]), (2, C["sombra3"])):     # sombra suave sobre papel
-            self.cv.create_rectangle(x0 - d + 1, MARGEN - d + 3, x0 + w + d - 1, MARGEN + h + d + 2,
-                                     fill=col, outline="")
+        ui.sombra_hoja(self.cv, x0, MARGEN, w, h, capas=8)          # como una hoja real sobre la mesa
         self.cv.create_image(x0, MARGEN, image=self._img_pagina, anchor="nw")
         alto_total = max(h + 2 * MARGEN + 64, self.cv.winfo_height())
         self.cv.configure(scrollregion=(0, 0, ancho_cv, alto_total))
@@ -1551,6 +1826,7 @@ class LectorPDF(Base):
         """Dibuja el panel de miniaturas al instante con marcos vacíos y las va llenando poco a poco,
         empezando por las cercanas a la página actual (así un PDF grande abre sin esperar)."""
         self.cv_mini.delete("all")
+        self._mini_marcada = None
         n = len(self.doc)
         cache = self.actual.mini if (usar_cache and self.actual and self.actual.mini
                                      and len(self.actual.mini) == n) else None
@@ -1566,20 +1842,29 @@ class LectorPDF(Base):
                 self._pos_mini.append((y, y + 24))
                 y += 28
         else:
+            cv = self.cv_mini
+            sombra = ui.mezcla(C["panel"], "#000000", 0.07 if not ui.MODO_OSCURO else 0.3)
+            fuente_num = F(8, "bold")
             for i in range(n):
                 _, tw, th = self._tam_mini(i)
                 x = (AN - tw) // 2
-                self.cv_mini.create_rectangle(x - 5, y - 5, x + tw + 5, y + th + 5,
-                                              outline="", fill=C["panel"], tags=(f"borde{i}",))
-                self.cv_mini.create_rectangle(x - 1, y - 1, x + tw + 1, y + th + 1, outline="#D0D0D0",
-                                              fill="white", tags=(f"marco{i}",))
-                self.cv_mini.create_image(x, y, anchor="nw", tags=(f"im{i}",))
+                # fondo de selección redondeado (invisible hasta que la página es la actual)
+                ui.rect_redondeado(cv, x - 8, y - 8, x + tw + 8, y + th + 30, 12, outline="", fill=C["panel"],
+                                   tags=(f"borde{i}",))
+                cv.create_rectangle(x, y + 2, x + tw + 2, y + th + 3, fill=sombra, outline="",
+                                    tags=(f"sombra{i}",))
+                cv.create_rectangle(x - 1, y - 1, x + tw, y + th, outline=ui.mezcla(C["panel"], "#000000", 0.12),
+                                    fill="white", tags=(f"marco{i}",))
+                cv.create_image(x, y, anchor="nw", tags=(f"im{i}",))
                 if imgs[i] is not None:
-                    self.cv_mini.itemconfigure(f"im{i}", image=imgs[i])
-                self.cv_mini.create_text(CX, y + th + 14, text=str(i + 1), font=F(9),
-                                         fill=C["texto2"], tags=(f"num{i}",))
-                self._pos_mini.append((y - 5, y + th + 24))
-                y += th + 34
+                    cv.itemconfigure(f"im{i}", image=imgs[i])
+                ancho_p = 12 + 7 * len(str(i + 1))                    # número de página en una «píldora»
+                ui.rect_redondeado(cv, CX - ancho_p / 2, y + th + 8, CX + ancho_p / 2, y + th + 24, 8,
+                                   fill=C["suave"], outline="", tags=(f"pill{i}",))
+                cv.create_text(CX, y + th + 16, text=str(i + 1), font=fuente_num,
+                               fill=C["texto2"], tags=(f"num{i}",))
+                self._pos_mini.append((y - 8, y + th + 30))
+                y += th + 42
         self.cv_mini.configure(scrollregion=(0, 0, AN, y))
         if self.actual is not None:
             self.actual.mini = imgs
@@ -1617,11 +1902,18 @@ class LectorPDF(Base):
     def _marcar_miniatura(self):
         if not self._pos_mini:
             return
-        for i in range(len(self._pos_mini)):
-            self.cv_mini.itemconfigure(f"borde{i}", fill=C["panel"])
-            self.cv_mini.itemconfigure(f"num{i}", fill=C["texto2"])
-        self.cv_mini.itemconfigure(f"borde{self.pagina}", fill=C["sel_mini"])
-        self.cv_mini.itemconfigure(f"num{self.pagina}", fill=C["goma"])
+        cv = self.cv_mini
+        previa = getattr(self, "_mini_marcada", None)
+        # solo se desmarca la anterior (antes se recorrían TODAS: lento en PDF de cientos de páginas)
+        for i in ({previa} if previa is not None and previa < len(self._pos_mini) else range(len(self._pos_mini))):
+            cv.itemconfigure(f"borde{i}", fill=C["panel"], outline="", width=1)
+            cv.itemconfigure(f"pill{i}", fill=C["suave"])
+            cv.itemconfigure(f"num{i}", fill=C["texto2"])
+        p = self.pagina
+        cv.itemconfigure(f"borde{p}", fill=ui.mezcla(C["goma"], C["panel"], 0.86), outline=C["goma"], width=2)
+        cv.itemconfigure(f"pill{p}", fill=C["goma"])
+        cv.itemconfigure(f"num{p}", fill="white" if cv.find_withtag(f"pill{p}") else C["goma"])
+        self._mini_marcada = p
         y0, y1 = self._pos_mini[self.pagina]
         total = float(self.cv_mini.cget("scrollregion").split()[3] or 1)
         vis0, vis1 = self.cv_mini.yview()
@@ -2359,6 +2651,9 @@ class LectorPDF(Base):
         pdf_impresion.SOLO_BN.update(self.cfg.get("impresoras_solo_bn", []))
         core.AJUSTES_OCR.update(dpi=int(self.cfg.get("ocr_dpi", 300)), idioma=self.cfg.get("ocr_idioma", "spa+eng"),
                                 nucleos=int(self.cfg.get("ocr_nucleos", 0) or 0))
+        import render_paralelo
+        render_paralelo.AJUSTES.update(paralelo=bool(self.cfg.get("imprimir_paralelo", True)),
+                                       justo=bool(self.cfg.get("calidad_justa", True)))
 
     def apariencia(self):
         VentanaTemas(self, self.cfg.get("tema", "auto"), self._cambiar_tema)
@@ -2553,7 +2848,7 @@ class VentanaProgreso(tk.Toplevel):
         self.grab_set()
 
     def avanzar(self, i):
-        self.barra["value"] = i
+        ui.progreso_suave(self.barra, i)
         self.lbl.config(text=f"Página {i} de {self.total} · puede tardar unos segundos por página")
 
 
@@ -2593,6 +2888,7 @@ TECLAS RÁPIDAS (pantalla de inicio)
 
 PESTAÑAS
 • Cada PDF se abre en su pestaña. Ctrl+Tab cambia de pestaña · Ctrl+W cierra la actual.
+• Página principal: Ctrl+I (o Alt+Inicio), la pestaña «Inicio» o clic en el logo. Ctrl+I otra vez regresa al PDF.
 • Si das doble clic en un PDF con el programa abierto, se agrega como pestaña.
 
 INICIO
@@ -2728,11 +3024,13 @@ def main():
         raiz.destroy()
         return
     rutas = [os.path.abspath(a) for a in sys.argv[1:] if os.path.isfile(a)]
-    puerto = instancia.reservar()                 # instantáneo: si se pudo, no hay otra ventana abierta
+    # instantáneo: si se pudo reservar, no hay otra ventana abierta (se intenta antes, en arranque.preparar)
+    puerto = arranque.PUERTO if arranque.PREPARADO else instancia.reservar()
     abierta = None if puerto is not None else instancia.version_abierta()
     if abierta == VERSION and instancia.enviar_a_existente(rutas, VERSION):
         return                                    # ya estaba abierto: los archivos se abren allá
     if abierta is not None and abierta != VERSION:
+        arranque.cerrar_bienvenida()
         # hay abierta OTRA versión (la vieja): si no se cierra, Windows seguiría usando esa
         raiz = tk.Tk()
         raiz.withdraw()
@@ -2745,12 +3043,21 @@ def main():
             return
         instalador.cerrar_otras_ventanas()
     arranque.marcar("antes_de_ventana")
+    import tkinter
+    tkinter._default_root = None                  # la ventana principal es la «raíz», no la del logo
+    global SEGUNDO_PLANO
+    SEGUNDO_PLANO = "--segundo-plano" in sys.argv
     app = LectorPDF()
+    if SEGUNDO_PLANO:
+        app.withdraw()                            # al prender Windows: lista, pero escondida
+        app._en_reposo = True
     arranque.marcar("ventana_construida")
+    arranque.avanzar_bienvenida(1.0)
     app.servidor = instancia.Servidor(app.recibir_rutas, VERSION, sock=puerto)
     if rutas:
         app.after_idle(lambda: app._abrir_varios(rutas))     # en cuanto se vea la ventana
-    app.after(800, lambda: _ofrecer_instalacion(app))
+    if not SEGUNDO_PLANO:
+        app.after(800, lambda: _ofrecer_instalacion(app))
     app.after_idle(lambda: app.after(0, app._ventana_lista))
     app.mainloop()
 
@@ -2759,6 +3066,7 @@ def _arrancar():
     try:
         main()
     except Exception:
+        arranque.cerrar_bienvenida()
         import traceback
         detalle = traceback.format_exc()
         try:

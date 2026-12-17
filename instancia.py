@@ -36,14 +36,15 @@ def version_abierta():
         return None
 
 
-def enviar_a_existente(rutas, version=None):
-    """Si ya hay una ventana abierta (de la misma versión), le manda los archivos y devuelve True."""
+def enviar_a_existente(rutas, version=None, t0=None):
+    """Si ya hay una ventana abierta (de la misma versión), le manda los archivos y devuelve True.
+    t0: hora en que se dio doble clic (para medir cuánto tardó en aparecer la ventana)."""
     abierta = version_abierta()
     if abierta is None or (version and abierta != version):
         return False
     try:
         with socket.create_connection(("127.0.0.1", PUERTO), timeout=1.5) as s:
-            s.sendall(json.dumps({"app": "LectorPDFLaGoma", "rutas": rutas}).encode("utf-8") + b"\n")
+            s.sendall(json.dumps({"app": "LectorPDFLaGoma", "rutas": rutas, "t0": t0}).encode("utf-8") + b"\n")
             s.settimeout(2)
             return s.recv(16).startswith(b"ok")
     except OSError:
@@ -85,6 +86,7 @@ class Servidor:
                         con.sendall(f"ok {self.version}".encode("utf-8"))
                         continue
                     con.sendall(b"ok")
+                    self.ultimo_t0 = msg.get("t0")
                     self.al_recibir(msg.get("rutas") or [])
             except Exception:
                 pass

@@ -416,9 +416,9 @@ class VentanaTemas(_Base):
         self.update_idletasks()
         cols = max(3, (self.winfo_width() - 60) // (self.AN + 16 + 4))
         claros = [k for k, t in ui.TEMAS.items() if not t[1]]
-        oscuros = [k for k, t in ui.TEMAS.items() if t[1]] + ["auto"]
+        oscuros = [k for k, t in ui.TEMAS.items() if t[1]]
         fila = 0
-        for titulo, claves in (("CLAROS", claros), ("OSCUROS  ·  AUTOMÁTICO", oscuros)):
+        for titulo, claves in (("AUTOMÁTICOS", ["auto", "hora"]), ("CLAROS", claros), ("OSCUROS", oscuros)):
             tk.Label(cuerpo, text=titulo, bg=C["barra"], fg=C["texto3"], font=F(9, "bold"),
                      anchor="w").grid(row=fila, column=0, columnspan=cols, sticky="w", pady=(8, 2))
             fila += 1
@@ -431,6 +431,8 @@ class VentanaTemas(_Base):
         self.grab_set()
 
     def _tarjeta(self, padre, clave):
+        if clave == "hora":
+            return self._tarjeta_hora(padre)
         if clave == "auto":
             nombre = "Como Windows (claro u oscuro)"
             P = ui.paleta_de("oscuro" if ui.windows_en_oscuro() else "claro")[0]
@@ -470,12 +472,43 @@ class VentanaTemas(_Base):
         self._tarjetas = getattr(self, "_tarjetas", []) + [f]
         return f
 
+    def _tarjeta_hora(self, padre):
+        """Vista previa partida: mitad de día (sol) y mitad de noche (luna)."""
+        cfg = getattr(self.master, "cfg", {}) or {}
+        dia = ui.paleta_de(cfg.get("tema_dia", "claro"))[0]
+        noche = ui.paleta_de(cfg.get("tema_noche", "oscuro"))[0]
+        f = tk.Frame(padre, bg=C["barra"])
+        a, h = self.AN, self.AL
+        cv = tk.Canvas(f, width=a, height=h, highlightthickness=2, bd=0, cursor="hand2", bg=dia["app"],
+                       highlightbackground=C["borde"])
+        cv.pack()
+        cv.create_polygon(a * 0.55, 0, a, 0, a, h, a * 0.35, h, fill=noche["app"], outline="")
+        cv.create_oval(22, 20, 52, 50, fill="#FFC53D", outline="")                       # sol
+        for x, y in ((37, 10), (37, 60), (12, 35), (62, 35)):
+            cv.create_line(37, 35, x, y, fill="#FFC53D", width=2)
+        cv.create_oval(22, 20, 52, 50, fill="#FFC53D", outline="")
+        cv.create_oval(a - 60, 22, a - 30, 52, fill="#E8ECF7", outline="")            # luna
+        cv.create_oval(a - 50, 16, a - 22, 46, fill=noche["app"], outline="")
+        cv.create_rectangle(14, h - 34, a * 0.42, h - 12, fill=dia["goma"], outline="")
+        cv.create_rectangle(a * 0.6, h - 34, a - 14, h - 12, fill=noche["goma"], outline="")
+        tk.Label(f, text="Según la hora (día / noche)", bg=C["barra"], fg=C["texto"], font=F(10),
+                 wraplength=a, justify="left").pack(anchor="w", pady=(4, 0))
+        tk.Label(f, text="Claro de 7 a 19 h, oscuro de noche", bg=C["barra"], fg=C["texto2"],
+                 font=F(9), wraplength=a, justify="left").pack(anchor="w")
+        for w in (cv, f):
+            w.bind("<Button-1>", lambda e: self.elegido.set("hora"))
+        cv.bind("<Double-Button-1>", lambda e: (self.elegido.set("hora"), self._aplicar()))
+        f._cv, f._clave = cv, "hora"
+        self._tarjetas = getattr(self, "_tarjetas", []) + [f]
+        return f
+
     def _marcar(self):
         for f in self._tarjetas:
             sel = f._clave == self.elegido.get()
             f._cv.configure(highlightbackground=C["goma"] if sel else C["borde"], highlightthickness=3 if sel else 2)
         k = self.elegido.get()
-        self.lbl.config(text="Elegido: " + ("Como Windows" if k == "auto" else ui.TEMAS[k][0]))
+        nombre = {"auto": "Como Windows", "hora": "Según la hora"}.get(k) or ui.TEMAS.get(k, ("?",))[0]
+        self.lbl.config(text="Elegido: " + nombre)
 
     def _aplicar(self):
         clave = self.elegido.get()
@@ -505,8 +538,10 @@ class VentanaConvertir(_Base):
                            ("Quitar", self._quitar), ("Ordenar por nombre", self._ordenar)):
             ttk.Button(barra, text=texto, command=cmd).pack(side="left", padx=(8, 0))
 
-        cuerpo = tk.Frame(self, bg=C["barra"], padx=22)
-        cuerpo.pack(fill="both", expand=True)
+        fuera = tk.Frame(self, bg=C["barra"], padx=22)
+        fuera.pack(fill="both", expand=True)
+        marco, cuerpo = ui.marco_tabla(fuera)
+        marco.pack(fill="both", expand=True)
         cols = ("tipo", "nombre", "carpeta")
         self.lista = ttk.Treeview(cuerpo, columns=cols, show="headings", selectmode="extended")
         for c, t, w in (("tipo", "Tipo", 90), ("nombre", "Archivo", 340), ("carpeta", "Carpeta", 300)):
@@ -517,9 +552,9 @@ class VentanaConvertir(_Base):
         sb.pack(side="right", fill="y")
         self.lista.pack(fill="both", expand=True)
         self.lista.bind("<Delete>", lambda e: self._quitar())
-        self.vacio = tk.Label(cuerpo, text="Agrega archivos con el botón de arriba\n"
-                                           "(Word .docx/.doc/.rtf, fotos .jpg/.png/.heic, PDF…)",
-                              bg=C["campo"], fg=C["texto3"], font=F(11))
+        self.vacio = ui.ilustracion(cuerpo, "lista", "Agrega archivos con el botón de arriba",
+                                    "Word (.docx, .doc, .rtf), fotos (.jpg, .png, .heic) o PDF.\n"
+                                    "También puedes arrastrarlos aquí.", bg=C["campo"])
 
         op = tk.Frame(self, bg=C["barra"], padx=22, pady=8)
         op.pack(fill="x")
@@ -671,8 +706,8 @@ class _ListaArchivos(tk.Frame):
         for texto, cmd in (("▲ Subir", lambda: self._mover(-1)), ("▼ Bajar", lambda: self._mover(1)),
                            ("Quitar", self._quitar), ("Ordenar por nombre", self._ordenar)):
             ttk.Button(barra, text=texto, command=cmd).pack(side="left", padx=(8, 0))
-        caja = tk.Frame(self, bg=C["barra"])
-        caja.pack(fill="both", expand=True)
+        marco, caja = ui.marco_tabla(self)
+        marco.pack(fill="both", expand=True)
         self.lista = ttk.Treeview(caja, columns=("n", "tipo", "nombre", "carpeta"), show="headings",
                                   selectmode="extended")
         for c, t, w in (("n", "#", 40), ("tipo", "Tipo", 80), ("nombre", "Archivo", 320), ("carpeta", "Carpeta", 300)):
@@ -683,8 +718,8 @@ class _ListaArchivos(tk.Frame):
         sb.pack(side="right", fill="y")
         self.lista.pack(fill="both", expand=True)
         self.lista.bind("<Delete>", lambda e: self._quitar())
-        self.vacio = tk.Label(caja, text="Agrega archivos con el botón de arriba\n(PDF, Word y fotos o imágenes)",
-                              bg=C["campo"], fg=C["texto3"], font=F(11))
+        self.vacio = ui.ilustracion(caja, "lista", "Agrega archivos con el botón de arriba",
+                                    "PDF, Word y fotos o imágenes, en el orden que quieras.", bg=C["campo"])
         if rutas:
             self.agregar_rutas(rutas)
         self._refrescar()
@@ -893,7 +928,14 @@ class VentanaLote(_Base):
             self.destroy()
 
     def _aviso(self, texto):
-        self.after(0, lambda: self.winfo_exists() and self.lbl.config(text=texto))
+        def poner():
+            if not self.winfo_exists():
+                return
+            self.lbl.config(text=texto)
+            anim = getattr(self, "_anim", None)
+            if anim is not None and anim.winfo_exists():
+                anim.progreso(texto if len(texto) < 60 else texto[:58] + "…")
+        self.after(0, poner)
 
     # ------------------------------------------------------------------ imprimir
     def imprimir(self):
@@ -971,6 +1013,7 @@ class VentanaLote(_Base):
         sens = "cualquiera" if self.cfg.get("sensibilidad_color") == "cualquiera" else "detalles"
         errores, hechos, hojas = [], [0], {"hojas_color": 0, "hojas_bn": 0}
         guia = getattr(self, "_guia", None)
+        self._anim = ui.AnimacionImpresion(self, f"Mandando {len(envios)} archivo(s)…")
 
         def tarea():
             for paso, (impresora, es_bn, k) in enumerate(envios):
@@ -1025,18 +1068,35 @@ class VentanaLote(_Base):
                 return
             self.config(cursor="")
             texto = f"✓ Enviados a la impresora: {hechos[0]} de {len(envios)} archivo(s)"
-            if errores:
-                messagebox.showwarning(APP, texto + "\n\nNo se imprimieron:\n" + "\n".join(errores), parent=self)
+            anim, self._anim = getattr(self, "_anim", None), None
+            if errores or self._cancelado:
+                if anim is not None and anim.winfo_exists():
+                    anim.quitar()
+                if errores:
+                    messagebox.showwarning(APP, texto + "\n\nNo se imprimieron:\n" + "\n".join(errores),
+                                           parent=self)
                 self.lbl.config(text=texto)
                 return
-            try:
-                self.master.aviso(texto)
-            except Exception:
-                pass
-            if self.cfg.get("cerrar_al_imprimir", True):
-                self.destroy()
+
+            def cerrar():
+                if anim is not None and anim.winfo_exists():
+                    anim.quitar()
+                try:
+                    self.master.aviso(texto)
+                except Exception:
+                    pass
+                if not self.winfo_exists():
+                    return
+                if self.cfg.get("cerrar_al_imprimir", True):
+                    self.destroy()
+                else:
+                    self.lbl.config(text=texto)
+            if self.cfg.get("sonido_imprimir", True):
+                ui.sonido_listo()
+            if anim is not None and anim.winfo_exists():
+                anim.terminar(f"¡Listo! {hechos[0]} archivo(s) enviados", al_final=cerrar)
             else:
-                self.lbl.config(text=texto)
+                cerrar()
 
         threading.Thread(target=tarea, daemon=True).start()
 
@@ -1334,8 +1394,9 @@ class VentanaHistorial(_Base):
         ttk.Button(barra, text="Exportar a Excel…", command=self._exportar).pack(side="right", padx=8)
 
         # totales (tipo ticket, en una franja)
-        tot = tk.Frame(self, bg=C["suave"], padx=22, pady=10)
-        tot.pack(fill="x", padx=22, pady=(4, 8))
+        p_tot = ui.Panel(self, bg=C["suave"], padx=22, pady=10, radio=18, sombra=False, borde=False)
+        p_tot.pack(fill="x", padx=22, pady=(4, 8))
+        tot = p_tot.cuerpo
         self.lbl_tot = {}
         for clave, texto, color in (("trabajos", "Trabajos", C["texto"]), ("color", "Hojas a color", C["goma"]),
                                     ("bn", "Hojas en B/N", C["texto"]), ("total", "Total de hojas", C["texto"])):
@@ -1346,8 +1407,10 @@ class VentanaHistorial(_Base):
             tk.Label(f, text=texto, bg=C["suave"], fg=C["texto2"], font=F(10)).pack()
             self.lbl_tot[clave] = v
 
-        cuerpo = tk.Frame(self, bg=C["barra"], padx=22)
-        cuerpo.pack(fill="both", expand=True)
+        fuera = tk.Frame(self, bg=C["barra"], padx=22)
+        fuera.pack(fill="both", expand=True)
+        marco, cuerpo = ui.marco_tabla(fuera)
+        marco.pack(fill="both", expand=True)
         cols = ("fecha", "hora", "archivo", "impresora", "color", "bn", "forma")
         self.tabla = ttk.Treeview(cuerpo, columns=cols, show="headings")
         for c, t, w, an in (("fecha", "Fecha", 95, "w"), ("hora", "Hora", 60, "w"), ("archivo", "Archivo", 260, "w"),
@@ -1359,8 +1422,8 @@ class VentanaHistorial(_Base):
         self.tabla.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
         self.tabla.pack(fill="both", expand=True)
-        self.vacio = tk.Label(cuerpo, text="No hay impresiones en este periodo.", bg=C["campo"], fg=C["texto3"],
-                              font=F(11))
+        self.vacio = ui.ilustracion(cuerpo, "historial", "No hay impresiones en este periodo",
+                                    "Cuando mandes algo a imprimir, aparecerá aquí con sus hojas.", bg=C["campo"])
         pie = tk.Frame(self, bg=C["barra"], padx=22, pady=12)
         pie.pack(fill="x")
         tk.Label(pie, text="Se guarda en tu equipo; nadie más lo ve.", bg=C["barra"], fg=C["texto3"],

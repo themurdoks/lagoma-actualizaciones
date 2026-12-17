@@ -15,6 +15,7 @@ NINGUNA = "(ninguna — la elijo al imprimir)"
 
 SECCIONES = [
     ("general", "General", "inicio"),
+    ("apariencia", "Apariencia", "imagen"),
     ("imprimir", "Impresión", "imprimir"),
     ("ocr", "Reconocer texto (OCR)", "ocr"),
     ("convertir", "Word e imágenes a PDF", "word"),
@@ -215,17 +216,8 @@ class PanelConfig(tk.Frame):
 
     # ------------------------------------------------------------------ secciones
     def _sec_general(self):
-        self._titulo("General", "Cómo se ve y cómo abre el programa.")
-        self._grupo("Apariencia")
-        tema = self.cfg.get("tema", "auto")
-        nombre = "Como Windows (claro u oscuro)" if tema == "auto" else ui.TEMAS.get(tema, ("?",))[0]
-        self._boton("Colores del programa", f"Tema actual: {nombre}", "Elegir colores…", self.app.apariencia)
-        self._lista("tamano_texto", "Tamaño del texto", [("normal", "Normal"), ("grande", "Grande"),
-                                                         ("muy_grande", "Muy grande")], defecto="normal",
-                    ayuda="Letras más grandes en todo el programa. Se aplica al reiniciar.")
-        self._si_no("fondo_cuadricula", "Fondo cuadriculado (estilo cuaderno)", "Se aplica al reiniciar.", False)
-        self._boton("Aplicar cambios de apariencia", "Reinicia el programa para ver el nuevo tamaño de texto "
-                    "o el fondo.", "Reiniciar ahora", self.app.reiniciar)
+        self._titulo("General", "Cómo abre el programa y qué muestra el inicio.")
+        self._grupo("Inicio")
         self._si_no("modo_facil", "Modo fácil", "El inicio muestra todas las tareas con tarjetas grandes y "
                     "explicaciones, en lugar de Acciones rápidas y el ticket del día.", False,
                     al_cambiar=lambda v: self.app.reconstruir_inicio())
@@ -247,6 +239,141 @@ class PanelConfig(tk.Frame):
         self._grupo("Archivos recientes")
         self._boton("Borrar la lista de recientes", "Solo se quita de la lista; los archivos no se tocan.",
                     "Borrar lista", self._borrar_recientes)
+
+    def _sec_apariencia(self):
+        self._titulo("Apariencia", "Colores, tamaño de letra y cómo se ve el programa.")
+        self._grupo("Colores")
+        tema = self.cfg.get("tema", "auto")
+        nombre = {"auto": "Como Windows (claro u oscuro)", "hora": "Según la hora (claro de día, oscuro de noche)"
+                  }.get(tema) or ui.TEMAS.get(tema, ("?",))[0]
+        self._boton("Tema (fondo claro u oscuro)", f"Tema actual: {nombre}", "Elegir tema…", self.app.apariencia)
+        if tema == "hora":
+            temas = [(k, t[0]) for k, t in ui.TEMAS.items()]
+            self._lista("tema_dia", "Tema de día (7:00 a 19:00)", [(k, n) for k, n in temas if not ui.TEMAS[k][1]],
+                        defecto="claro", ayuda="Se aplica al reiniciar.")
+            self._lista("tema_noche", "Tema de noche", [(k, n) for k, n in temas if ui.TEMAS[k][1]],
+                        defecto="oscuro", ayuda="Se aplica al reiniciar.")
+        self._acentos()
+        self._grupo("Letra")
+        self._tamanos_letra()
+        self._grupo("Espacio y movimiento")
+        self._si_no("vista_compacta", "Vista compacta", "Menos espacio entre elementos para que quepa más "
+                    "en laptops o pantallas chicas. Se aplica al reiniciar.", False)
+        self._si_no("fondo_cuadricula", "Fondo cuadriculado (estilo cuaderno)", "Se aplica al reiniciar.", False)
+        self._si_no("animaciones", "Movimientos suaves", "Tarjetas que se elevan, cambios de pantalla y "
+                    "avisos con animación. Apágalo si la computadora es muy lenta.", True,
+                    al_cambiar=lambda v: setattr(ui, "ANIMAR", bool(v)))
+        self._si_no("pantalla_bienvenida", "Mostrar el logo mientras abre", "Pantalla de bienvenida de un "
+                    "instante al abrir el programa.", True)
+        self._aviso_reinicio = None
+        self._boton("Aplicar cambios de apariencia", "Reinicia el programa para ver el color, el tamaño de letra, "
+                    "la vista compacta o el fondo en todas las pantallas.", "Reiniciar ahora", self.app.reiniciar,
+                    secundario=False)
+
+    def _pendiente(self, texto):
+        """Avisa que el cambio se ve completo al reiniciar."""
+        self.lbl_guardado.config(text="✓ Guardado · " + texto)
+
+    def _acentos(self):
+        """Fila de círculos de color: el que elijas pinta botones, marcas y selecciones (claro y oscuro)."""
+        f = tk.Frame(self.contenido, bg=C["barra"], highlightthickness=1, highlightbackground=C["borde"],
+                     padx=16, pady=12)
+        f.pack(fill="x", pady=3)
+        tk.Label(f, text="Color principal", bg=C["barra"], fg=C["texto"], font=F(10, "bold"),
+                 anchor="w").pack(fill="x")
+        tk.Label(f, text="Pinta botones, selecciones y marcas en todo el programa, también en modo oscuro. "
+                         "Se ve completo al reiniciar.", bg=C["barra"], fg=C["texto2"], font=F(9), anchor="w",
+                 justify="left", wraplength=560).pack(fill="x")
+        fila = tk.Frame(f, bg=C["barra"])
+        fila.pack(anchor="w", pady=(10, 0))
+        actual = self.cfg.get("acento", "tema")
+        d = int(46 * ui.ESCALA_TEXTO)
+        self._circulos = {}
+        for clave, (nombre, claro, oscuro) in ui.ACENTOS.items():
+            caja = tk.Frame(fila, bg=C["barra"], cursor="hand2")
+            caja.pack(side="left", padx=(0, 14))
+            cv = tk.Canvas(caja, width=d + 8, height=d + 8, bg=C["barra"], highlightthickness=0, cursor="hand2")
+            cv.pack()
+            if clave == "tema":
+                col = ui.paleta_de(ui.TEMA_ACTUAL, acento="tema")[0]["goma"]
+            else:
+                col = oscuro if ui.MODO_OSCURO else claro
+            lbl = tk.Label(caja, text=nombre, bg=C["barra"], fg=C["texto2"], font=F(9), cursor="hand2")
+            lbl.pack(pady=(2, 0))
+            self._circulos[clave] = (cv, col, lbl)
+            for w in (caja, cv, lbl):
+                w.bind("<Button-1>", lambda e, k=clave: self._elegir_acento(k))
+        self._pintar_acentos(actual)
+
+    def _pintar_acentos(self, elegido):
+        d = int(46 * ui.ESCALA_TEXTO)
+        for clave, (cv, col, lbl) in self._circulos.items():
+            cv.delete("all")
+            sel = clave == elegido
+            if sel:
+                cv.create_oval(1, 1, d + 7, d + 7, outline=col, width=3)
+            if clave == "tema":                      # medio y medio: «el que trae el tema»
+                cv.create_arc(5, 5, d + 3, d + 3, start=90, extent=180, fill=col, outline="")
+                cv.create_arc(5, 5, d + 3, d + 3, start=270, extent=180, fill=C["suave"], outline="")
+                cv.create_oval(5, 5, d + 3, d + 3, outline=C["borde"])
+            else:
+                cv.create_oval(5, 5, d + 3, d + 3, fill=col, outline="")
+            if sel:
+                c = (d + 8) / 2
+                cv.create_line(c - 9, c, c - 2, c + 7, c + 10, c - 7, fill="white" if clave != "tema" else C["texto"],
+                               width=3, capstyle="round", joinstyle="round")
+            lbl.configure(fg=C["texto"] if sel else C["texto2"], font=F(9, "bold" if sel else "normal"))
+
+    def _elegir_acento(self, clave):
+        if clave == self.cfg.get("acento", "tema"):
+            return
+        self._poner("acento", clave)
+        self._pintar_acentos(clave)
+        self._pendiente("reinicia para ver el color nuevo")
+
+    def _tamanos_letra(self):
+        """Cuatro botones con «Aa» del tamaño real: se ve la diferencia antes de elegir."""
+        f = tk.Frame(self.contenido, bg=C["barra"], highlightthickness=1, highlightbackground=C["borde"],
+                     padx=16, pady=12)
+        f.pack(fill="x", pady=3)
+        tk.Label(f, text="Tamaño de la letra", bg=C["barra"], fg=C["texto"], font=F(10, "bold"),
+                 anchor="w").pack(fill="x")
+        tk.Label(f, text="Más grande para leer a distancia del mostrador; más pequeña si la pantalla es chica. "
+                         "Se aplica al reiniciar.", bg=C["barra"], fg=C["texto2"], font=F(9), anchor="w",
+                 justify="left", wraplength=560).pack(fill="x")
+        fila = tk.Frame(f, bg=C["barra"])
+        fila.pack(anchor="w", pady=(10, 0))
+        self._botones_letra = {}
+        base = ui._FAMILIA
+        for clave, (nombre, escala) in ui.TAMANOS_TEXTO.items():
+            p = ui.Panel(fila, bg=C["campo"], padx=16, pady=8, radio=14, sombra=False, cursor="hand2")
+            p.pack(side="left", padx=(0, 10))
+            muestra = tk.Label(p.cuerpo, text="Aa", bg=C["campo"], fg=C["texto"],
+                               font=(base, round(15 * escala), "bold"), cursor="hand2")
+            muestra.pack()
+            t = tk.Label(p.cuerpo, text=nombre, bg=C["campo"], fg=C["texto2"], font=(base, round(9 * escala)),
+                         cursor="hand2")
+            t.pack()
+            self._botones_letra[clave] = (p, muestra, t)
+            for w in p.partes():
+                w.bind("<Button-1>", lambda e, k=clave: self._elegir_letra(k))
+        self._pintar_letra(self.cfg.get("tamano_texto", "normal"))
+
+    def _pintar_letra(self, elegido):
+        for clave, (p, muestra, t) in self._botones_letra.items():
+            sel = clave == elegido
+            fondo = C["goma2"] if sel else C["campo"]
+            p.configure_fondo(fondo)
+            p.resaltar(C["goma"] if sel else None)
+            for w in (muestra, t):
+                w.configure(fg=C["goma"] if sel else (C["texto"] if w is muestra else C["texto2"]))
+
+    def _elegir_letra(self, clave):
+        if clave == self.cfg.get("tamano_texto", "normal"):
+            return
+        self._poner("tamano_texto", clave)
+        self._pintar_letra(clave)
+        self._pendiente("reinicia para ver la letra nueva")
 
     def _panel(self, cual, visible):
         panel = self.app.panel_pags if cual == "pags" else self.app.panel_her
@@ -311,6 +438,8 @@ class PanelConfig(tk.Frame):
         self._grupo("Al terminar")
         self._si_no("cerrar_al_imprimir", "Cerrar la ventana de imprimir al terminar",
                     "Muestra un aviso «Enviado a la impresora» que se quita solo.", True)
+        self._si_no("sonido_imprimir", "Sonido al terminar de mandar a imprimir",
+                    "Un aviso corto de Windows para saber que ya salió, aunque estés atendiendo.", True)
 
     def _fila_impresora(self, nombre):
         ctrl = self._fila(nombre)
@@ -359,11 +488,142 @@ class PanelConfig(tk.Frame):
                      fg=C["texto2"], font=F(9), anchor="w").pack(fill="x", pady=(4, 0))
 
     def _sec_rendimiento(self):
-        self._titulo("Rendimiento", "Cuánta memoria usa el programa. Valores pensados para equipos de 8 GB.")
+        self._titulo("Rendimiento", "Qué tan rápido va el programa en esta computadora y cómo aprovecharla.")
+        self._grupo("Prueba de velocidad")
+        self._prueba_velocidad()
+        self._grupo("Abrir al instante")
+        self._si_no("residente", "Dejar listo al prender Windows",
+                    "El programa arranca escondido al prender la computadora y, al abrirlo, aparece al "
+                    "instante. Al cerrarlo con la ✕ se vuelve a esconder (los documentos se cierran). Usa unos "
+                    "100–150 MB de memoria todo el día. Para cerrarlo de verdad: Menú › Salir del todo.", False,
+                    al_cambiar=self._cambiar_residente)
+        self._grupo("Imprimir más rápido")
+        import render_paralelo
+        n = render_paralelo.nucleos()
+        self._si_no("imprimir_paralelo", "Preparar las hojas en varios núcleos",
+                    f"Mientras una hoja se manda a la impresora, las siguientes se van preparando en "
+                    f"{n} núcleo(s) del procesador. Se nota en trabajos de 6 hojas o más.", True,
+                    al_cambiar=lambda v: render_paralelo.AJUSTES.update(paralelo=bool(v)))
+        self._si_no("calidad_justa", "Calidad justa en hojas escaneadas",
+                    "Una hoja escaneada a 200 ppp se manda a 200 ppp, no a 300: sale igual y llega antes "
+                    "a la impresora. No cambia nada en hojas con texto.", True,
+                    al_cambiar=lambda v: render_paralelo.AJUSTES.update(justo=bool(v)))
+        self._grupo("Memoria")
         self._numero("mem_deshacer_mb", "Memoria para «Deshacer»", 50, 1000, 50, defecto=200, sufijo="MB",
                      ayuda="Más memoria permite deshacer más cambios en PDF grandes.")
         self._numero("cache_paginas_mb", "Páginas guardadas en memoria", 40, 600, 20, defecto=120, sufijo="MB",
                      ayuda="Hace más rápido regresar a páginas ya vistas.")
+
+    def _cambiar_residente(self, activar):
+        import instalador
+        ok = instalador.inicio_con_windows(bool(activar))
+        if activar and not ok and instalador.es_windows():
+            messagebox.showwarning(APP, "No se pudo agregar al inicio de Windows. El programa igual se "
+                                        "quedará listo al cerrarlo con la ✕ mientras la computadora esté prendida.",
+                                   parent=self)
+        self._pendiente("listo al prender Windows" if activar else "ya no se queda en segundo plano")
+
+    def _prueba_velocidad(self):
+        """Tarjeta con el botón para medir y, si ya se midió antes, los últimos resultados."""
+        import prueba_velocidad as pv
+        f = tk.Frame(self.contenido, bg=C["barra"], highlightthickness=1, highlightbackground=C["borde"],
+                     padx=16, pady=12)
+        f.pack(fill="x", pady=3)
+        cab = tk.Frame(f, bg=C["barra"])
+        cab.pack(fill="x")
+        txt = tk.Frame(cab, bg=C["barra"])
+        txt.pack(side="left", fill="x", expand=True)
+        tk.Label(txt, text="Medir la velocidad de esta computadora", bg=C["barra"], fg=C["texto"],
+                 font=F(10, "bold"), anchor="w").pack(fill="x")
+        tk.Label(txt, text="Abre un PDF de prueba, cambia de página, prepara 24 hojas para imprimir (como antes "
+                           "y como ahora) y mide el disco. Tarda menos de un minuto; no imprime nada.",
+                 bg=C["barra"], fg=C["texto2"], font=F(9), anchor="w", justify="left",
+                 wraplength=520).pack(fill="x")
+        self._btn_prueba = ui.BotonPrimario(cab, "Medir ahora", self._correr_prueba)
+        self._btn_prueba.pack(side="right")
+        self._caja_prueba = tk.Frame(f, bg=C["barra"])
+        self._caja_prueba.pack(fill="x", pady=(8, 0))
+        prev = pv.anterior()
+        if prev:
+            self._mostrar_resultados([(k, v, None, "") for k, v in prev.items()], previo=None,
+                                     titulo="Última medición")
+
+    def _correr_prueba(self):
+        import threading
+        import prueba_velocidad as pv
+        if getattr(self, "_midiendo", False):
+            return
+        self._midiendo = True
+        previo = pv.anterior()
+        for w in self._caja_prueba.winfo_children():
+            w.destroy()
+        lbl = tk.Label(self._caja_prueba, text="Midiendo…", bg=C["barra"], fg=C["texto2"], font=F(10), anchor="w")
+        lbl.pack(fill="x")
+        barra = ttk.Progressbar(self._caja_prueba, maximum=1.0, mode="determinate")
+        barra.pack(fill="x", pady=(4, 0))
+        res = {}
+
+        def avisar(texto, fr):
+            self.after(0, lambda: lbl.winfo_exists() and (lbl.config(text=texto), ui.progreso_suave(barra, fr)))
+
+        def trabajo():
+            try:
+                res["r"] = pv.correr(avisar)
+            except Exception as ex:
+                res["error"] = ex
+            self.after(0, fin)
+
+        def fin():
+            self._midiendo = False
+            if not self._caja_prueba.winfo_exists():
+                return
+            for w in self._caja_prueba.winfo_children():
+                w.destroy()
+            if "error" in res:
+                tk.Label(self._caja_prueba, text=f"No se pudo terminar la prueba: {res['error']}", bg=C["barra"],
+                         fg=C["bad"], font=F(10), anchor="w", wraplength=600, justify="left").pack(fill="x")
+                return
+            import instalador
+            pv.guardar(res["r"], instalador.VERSION)
+            self._mostrar_resultados(res["r"], previo, "Resultado de hoy")
+        threading.Thread(target=trabajo, daemon=True).start()
+
+    def _mostrar_resultados(self, resultados, previo, titulo):
+        import prueba_velocidad as pv
+        caja = self._caja_prueba
+        tk.Label(caja, text=titulo.upper(), bg=C["barra"], fg=C["texto3"], font=F(8, "bold"), anchor="w").pack(
+            fill="x", pady=(2, 4))
+        tabla = tk.Frame(caja, bg=C["barra"])
+        tabla.pack(fill="x")
+        colores = {"Bien": C["ok"], "Regular": C["warn"], "Lento": C["bad"], "Igual": C["texto2"]}
+        unidades = {"cambiar_pagina": "ms", "disco": "MB/s", "mejora_imprimir": "x"}
+        for fila, (clave, valor, unidad, nota) in enumerate(resultados):
+            unidad = unidad or unidades.get(clave, "s")
+            cal = pv.calificar(clave, valor)
+            tk.Label(tabla, text=pv.NOMBRES.get(clave, clave), bg=C["barra"], fg=C["texto"], font=F(10),
+                     anchor="w").grid(row=fila, column=0, sticky="w", pady=1)
+            tk.Label(tabla, text=pv.formato(valor, unidad), bg=C["barra"], fg=C["texto"], font=F(10, "bold"),
+                     anchor="e", width=10).grid(row=fila, column=1, sticky="e", padx=(12, 8))
+            tk.Label(tabla, text=cal, bg=C["barra"], fg=colores.get(cal, C["texto2"]), font=F(9, "bold"),
+                     anchor="w", width=8).grid(row=fila, column=2, sticky="w")
+            extra = nota
+            if previo and clave in previo and previo[clave]:
+                antes = previo[clave]
+                mejor_si_baja = clave not in ("disco", "mejora_imprimir")
+                cambio = (antes - valor) / antes if mejor_si_baja else (valor - antes) / antes
+                minimo = {"cambiar_pagina": 5, "disco": 20, "mejora_imprimir": 0.2}.get(clave, 0.1)
+                if abs(cambio) >= 0.05 and abs(valor - antes) >= minimo:      # sin contar diferencias mínimas
+                    extra = (f"{abs(cambio) * 100:.0f} % {'mejor' if cambio > 0 else 'peor'} que la vez pasada"
+                             + (f" · {nota}" if nota else ""))
+            tk.Label(tabla, text=extra, bg=C["barra"], fg=C["texto2"], font=F(9), anchor="w", justify="left",
+                     wraplength=330).grid(row=fila, column=3, sticky="w")
+        tabla.grid_columnconfigure(3, weight=1)
+        pie = tk.Frame(caja, bg=C["barra"])
+        pie.pack(fill="x", pady=(6, 0))
+        enlace = tk.Label(pie, text="Ver todas las mediciones →", bg=C["barra"], fg=C["azul"], font=F(9, "bold"),
+                          cursor="hand2", anchor="w")
+        enlace.pack(side="left")
+        enlace.bind("<Button-1>", lambda e: self._abrir(pv.RUTA_REPORTE))
 
     def _sec_acerca(self):
         import instalador
@@ -377,9 +637,9 @@ class PanelConfig(tk.Frame):
             tiempos = []
         if tiempos:
             ultimo = tiempos[-1][1]
-            prom = sum(t for _, t in tiempos) / len(tiempos)
+            prom = arranque.tipico(5)
             texto = (f"Esta vez tardó {ultimo:.1f} s en abrir"
-                     + (f" · promedio de las últimas {len(tiempos)}: {prom:.1f} s" if len(tiempos) > 1 else ""))
+                     + (f" · lo normal: {prom:.1f} s" if len(tiempos) > 1 and prom else ""))
             self._boton("Velocidad de arranque", texto, "Ver detalle",
                         lambda: self._abrir(arranque.RUTA_LOG))
         log = os.path.join(carpeta, "error.log")

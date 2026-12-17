@@ -813,16 +813,24 @@ def imprimir_windows(trabajo, op, titulo="Documento", paginas=None, progreso=Non
         if progreso:
             progreso(hechas[0], total)
 
-    for k, (impresora, gris, hojas) in enumerate(trabajos):
-        if duplex and len(hojas) % 2 and len(trabajos) > 1:
-            hojas = hojas + [None]          # cada trabajo empieza en hoja nueva al imprimir a doble cara
-        etiqueta = titulo if len(trabajos) == 1 else f"{titulo} ({k + 1}/{len(trabajos)} · {'B/N' if gris else 'color'})"
-        base = devmode_bn if (gris and dos_impresoras(op)) else devmode_base
-        gris = gris or solo_bn(impresora)      # impresora de color usada como blanco y negro
-        _imprimir_tramo(trabajo, op, hojas, gris, etiqueta, base, avance, impresora)
+    import render_paralelo
+    # las hojas se van preparando en varios núcleos mientras las anteriores se mandan a la impresora
+    with render_paralelo.Preparador(trabajo, total) as prep:
+        for k, (impresora, gris, hojas) in enumerate(trabajos):
+            if duplex and len(hojas) % 2 and len(trabajos) > 1:
+                hojas = hojas + [None]          # cada trabajo empieza en hoja nueva al imprimir a doble cara
+            etiqueta = titulo if len(trabajos) == 1 else f"{titulo} ({k + 1}/{len(trabajos)} · {'B/N' if gris else 'color'})"
+            base = devmode_bn if (gris and dos_impresoras(op)) else devmode_base
+            gris = gris or solo_bn(impresora)      # impresora de color usada como blanco y negro
+            _imprimir_tramo(trabajo, op, hojas, gris, etiqueta, base, avance, impresora, prep)
 
 
-def _imprimir_tramo(trabajo, op, hojas, gris, titulo, devmode_base, avance, impresora=None):
+def _girar_para(rect, fis_w, fis_h):
+    """¿Hay que girar la hoja 90° para que quepa derecha en el papel de la impresora?"""
+    return (rect.width > rect.height) != (fis_w > fis_h) and abs(rect.width - rect.height) > 1
+
+
+def _imprimir_tramo(trabajo, op, hojas, gris, titulo, devmode_base, avance, impresora=None, prep=None):
     import win32gui
     import win32print
     from PIL import Image, ImageWin
@@ -841,16 +849,18 @@ def _imprimir_tramo(trabajo, op, hojas, gris, titulo, devmode_base, avance, impr
         dpi_imp = win32print.GetDeviceCaps(hdc, LOGPIXELSX)
         dpi = min(op.dpi, dpi_imp or op.dpi)
         win32print.StartDoc(hdc, (titulo, None, None, 0))
+        if prep is None:
+            import render_paralelo
+            prep = render_paralelo.Preparador(trabajo, 0, forzar=False)
+        reales = [p for p in hojas if p is not None]
+        listas = prep.hojas([(p, dpi, gris, _girar_para(trabajo[p].rect, fis_w, fis_h)) for p in reales])
         try:
             for p in hojas:
                 win32print.StartPage(hdc)
                 if p is not None:
-                    cs = pymupdf.csGRAY if gris else pymupdf.csRGB
-                    pix = trabajo[p].get_pixmap(dpi=dpi, colorspace=cs, alpha=False)
-                    img = Image.frombytes("L" if gris else "RGB", (pix.width, pix.height), pix.samples)
-                    del pix
-                    if (img.width > img.height) != (fis_w > fis_h) and abs(img.width - img.height) > 2:
-                        img = img.rotate(90, expand=True)
+                    _, ancho, alto, modo, datos = next(listas)
+                    img = Image.frombuffer(modo, (ancho, alto), datos, "raw", modo, 0, 1)
+                    del datos
                     esc = min(fis_w / img.width, fis_h / img.height)
                     w, h = int(img.width * esc), int(img.height * esc)
                     x0 = (fis_w - w) // 2 - off_x
@@ -865,6 +875,8 @@ def _imprimir_tramo(trabajo, op, hojas, gris, titulo, devmode_base, avance, impr
             except Exception:
                 pass
             raise
+        finally:
+            listas.close()
         win32print.EndDoc(hdc)
     finally:
         win32gui.DeleteDC(hdc)

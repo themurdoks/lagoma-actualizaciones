@@ -23,10 +23,28 @@ def leer():
     return {"fecha": _hoy(), **{k: 0 for k in CLAVES}}
 
 
-def sumar(**cuentas):
+AL_IMPRIMIR = []          # funciones que se llaman con (nombre_de_archivo) al terminar de imprimir
+
+
+def impresos_hoy():
+    """{nombre de archivo: [veces, «HH:MM» de la última vez]} de lo impreso hoy."""
+    return leer().get("impresos", {})
+
+
+def sumar(por_hora=0, impreso=None, **cuentas):
+    """Suma al contador del día. por_hora: hojas que se anotan en la hora actual (gráfica del ticket).
+    impreso: nombre del archivo que se acaba de imprimir (para marcar su pestaña «✓ Impreso»)."""
     datos = leer()
     for k, n in cuentas.items():
         datos[k] = int(datos.get(k, 0)) + int(n)
+    if por_hora:
+        horas = datos.setdefault("por_hora", {})
+        h = str(time.localtime().tm_hour)
+        horas[h] = int(horas.get(h, 0)) + int(por_hora)
+    if impreso:
+        imp = datos.setdefault("impresos", {})
+        veces = int(imp.get(impreso, [0])[0]) + 1
+        imp[impreso] = [veces, time.strftime("%H:%M")]
     try:
         os.makedirs(CARPETA, exist_ok=True)
         tmp = RUTA + ".tmp"
@@ -47,7 +65,14 @@ MAX_RENGLONES = 100_000           # ~5 años de uso intenso; los más viejos se 
 
 def registrar_impresion(archivo, impresora, hojas_color, hojas_bn, copias=1, forma="Normal"):
     """Anota un trabajo en el historial y lo suma al contador del día."""
-    sumar(hojas_color=hojas_color, hojas_bn=hojas_bn, trabajos=1)
+    nombre = os.path.basename(archivo or "Documento")
+    sumar(hojas_color=hojas_color, hojas_bn=hojas_bn, trabajos=1, por_hora=int(hojas_color) + int(hojas_bn),
+          impreso=nombre)
+    for f in list(AL_IMPRIMIR):
+        try:
+            f(nombre)
+        except Exception:
+            pass
     renglon = [time.strftime("%Y-%m-%d"), time.strftime("%H:%M"), os.path.basename(archivo or "Documento"),
                impresora or "", int(hojas_color), int(hojas_bn), int(copias), forma]
     try:
