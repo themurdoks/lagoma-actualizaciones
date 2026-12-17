@@ -1,15 +1,20 @@
 # Compila «Lector PDF La Goma.exe» en una PC con Windows de GitHub y lo publica como versión (Release).
-# Se dispara al subir una etiqueta vX.Y (por ejemplo v9.0). El programa instalado revisa estas
-# versiones y se actualiza solo.
+# Se dispara cuando llega a «main» un cambio de versión (VERSION en instalador.py). Si esa versión ya
+# está publicada no vuelve a publicar. El programa instalado revisa estas versiones y se actualiza solo.
 name: Compilar y publicar
 
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+    paths: ["instalador.py", ".github/workflows/compilar.yml"]
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: publicar
+  cancel-in-progress: false
 
 jobs:
   compilar:
@@ -22,14 +27,20 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Revisar que la etiqueta coincida con la versión del programa
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Leer la versión
+        id: v
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(python -c "import re;print(re.search(r'VERSION = \"([^\"]+)\"', open('instalador.py', encoding='utf-8').read()).group(1))")
-          TAG="${GITHUB_REF_NAME#v}"
-          echo "Programa: $VERSION · etiqueta: $TAG"
-          test "$VERSION" = "$TAG"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "La versión v$VERSION ya está publicada: solo se compila para revisar."
+            echo "publicar=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "publicar=si" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Instalar lo necesario
         run: |
@@ -43,19 +54,22 @@ jobs:
         shell: bash
         run: |
           cp "dist/Lector PDF La Goma.exe" "Lector-PDF-La-Goma.exe"
-          python herramientas/notas_version.py "${GITHUB_REF_NAME#v}" > notas.md
+          python herramientas/notas_version.py "${{ steps.v.outputs.version }}" > notas.md
           cat notas.md
 
-      - name: Guardar el .exe (también en compilaciones manuales)
+      - name: Guardar el .exe en la ejecución
         uses: actions/upload-artifact@v4
         with:
-          name: Lector-PDF-La-Goma
+          name: Lector-PDF-La-Goma-${{ steps.v.outputs.version }}
           path: Lector-PDF-La-Goma.exe
 
       - name: Publicar la versión
-        if: startsWith(github.ref, 'refs/tags/')
+        if: steps.v.outputs.publicar == 'si'
         uses: softprops/action-gh-release@v2
         with:
-          name: Lector PDF La Goma ${{ github.ref_name }}
+          tag_name: v${{ steps.v.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: Lector PDF La Goma ${{ steps.v.outputs.version }}
           body_path: notas.md
           files: Lector-PDF-La-Goma.exe
+          make_latest: true

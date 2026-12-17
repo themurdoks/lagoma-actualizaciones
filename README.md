@@ -23,8 +23,9 @@ abrir, imprimir y arreglar los archivos que traen los clientes, rápido y sin co
 Desde la versión 9.0 el programa revisa este repositorio al abrir. Cuando hay una versión publicada más
 nueva muestra **«Qué trae»** y la instala con un clic (la configuración y las impresoras no se tocan).
 
-Cada versión se compila sola en GitHub: al subir una etiqueta `vX.Y` el flujo
-[`compilar.yml`](.github/workflows/compilar.yml) arma el `.exe` en Windows y lo publica en
+Cada versión se compila sola en GitHub: cuando llega a `main` un cambio de versión (`VERSION` en
+`instalador.py`), el flujo [`compilar.yml`](.github/workflows/compilar.yml) arma el `.exe` en Windows y lo
+publica (etiqueta `vX.Y`) en
 [Releases](https://github.com/themurdoks/lagoma-actualizaciones/releases) con las novedades del
 [`LEEME.txt`](LEEME.txt).
 
