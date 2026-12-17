@@ -30,6 +30,7 @@ import config
 import instalador
 import instancia
 import estadisticas
+import formularios
 from ventanas_papeleria import (VentanaFotos, VentanaComprimir, VentanaTemas, VentanaConvertir, VentanaLote,
                                  VentanaTamano, VentanaContrasena, VentanaAWord)
 from ventana_config import PanelConfig
@@ -146,6 +147,7 @@ class LectorPDF(Base):
         self._migrar_firma()
         self._ruta_firma = RUTA_FIRMA if os.path.exists(RUTA_FIRMA) else None
         self._firma_permitida = set()          # documentos donde ya confirmaste poner tu firma guardada
+        self.form = formularios.Formularios(self)   # llenar formularios PDF (campos azules)
         self._origen = (0, 0)
         self._tam_pix = (0, 0)
         self.vista_actual = None
@@ -490,6 +492,11 @@ class LectorPDF(Base):
         if nuevo:
             self._ajustar_inicial()
             self._refrescar(miniaturas=True)
+            n = formularios.contar(self.doc)
+            if n:
+                self.after(400, lambda: self.aviso(
+                    f"Este PDF es un formulario ({n} campos): haz clic en los recuadros azules para "
+                    "llenarlo. Tab pasa al siguiente."))
         else:
             self._refrescar()
             self._crear_miniaturas(usar_cache=True)
@@ -1360,6 +1367,7 @@ class LectorPDF(Base):
         self.cv.bind("<Button-4>", lambda e: self._rueda(e, 120))
         self.cv.bind("<Button-5>", lambda e: self._rueda(e, -120))
         self.cv.bind("<Button-3>", self._menu_lienzo)
+        self.cv.bind("<Motion>", self._sobre_lienzo)
         self.cv.bind("<Configure>", lambda e: self._recentrar())
 
         self._pastilla()
@@ -1679,7 +1687,7 @@ class LectorPDF(Base):
             b("<Control-ISO_Left_Tab>", lambda e: self.siguiente_pestana(-1))
         except tk.TclError:
             pass
-        b("<Control-z>", lambda e: self.deshacer_accion())
+        b("<Control-z>", lambda e: None if self._escribiendo() else self.deshacer_accion())
         b("<Control-f>", lambda e: self.abrir_busqueda())
         b("<Control-r>", lambda e: self.rotar(90))
         b("<Control-plus>", lambda e: self.set_zoom(self.zoom * 1.2))
@@ -2086,6 +2094,8 @@ class LectorPDF(Base):
         self.var_pag.set(str(self.pagina + 1))
         self.lbl_total.config(text=f"/ {len(self.doc)}")
         self.lbl_zoom.config(text=f"{round(self.zoom * 100)}%")
+        if self.form.editor is not None:                 # cambió la página o el zoom: se guarda lo escrito
+            self.form.cerrar_editor(guardar=True)
         antes = (self._tam_pix, self.cv.winfo_width()) if self._img_pagina is not None else None
         self._img_pagina, self._tam_pix = self._render(self.pagina)
         hoja = self.cv.find_withtag("hoja_img")
@@ -2095,6 +2105,7 @@ class LectorPDF(Base):
             self.cv.itemconfigure(hoja[0], image=self._img_pagina)
             self.cv.delete("res")
             self._dibujar_resultados()
+            self.form.dibujar()
         else:
             self.cv.delete("all")
             self._dibujar_pagina()
@@ -2145,6 +2156,7 @@ class LectorPDF(Base):
         self.cv.configure(scrollregion=(0, 0, ancho_cv, alto_total))
         ui.cuadricula(self.cv, ancho_cv, alto_total)
         self._dibujar_resultados()
+        self.form.dibujar()
 
     def _recentrar(self):
         if self.doc and self._img_pagina is not None and self.vista_actual == "visor":
@@ -2367,6 +2379,27 @@ class LectorPDF(Base):
         m.add_command(label="Eliminar página", command=self.eliminar)
         m.tk_popup(e.x_root, e.y_root)
 
+    def _sobre_lienzo(self, e):
+        """Cursor de texto o de mano al pasar sobre un campo de formulario (con «Mover»)."""
+        if not self.doc or self.modo.get() != "ver" or self._arrastre or not formularios.contar(self.doc):
+            return
+        c = self.form.bajo(self.cv.canvasx(e.x), self.cv.canvasy(e.y))
+        cursor = "" if c is None else ("xterm" if c.tipo == formularios.TEXTO else "hand2")
+        if self.cv.cget("cursor") != cursor:
+            self.cv.configure(cursor=cursor)
+
+    def llenar_formulario(self):
+        if self._necesita_doc():
+            self.form.llenar()
+
+    def borrar_formulario(self):
+        if self._necesita_doc():
+            self.form.borrar_todo()
+
+    def aplanar_formulario(self):
+        if self._necesita_doc():
+            self.form.aplanar()
+
     def _menu_lienzo(self, e):
         if not self.doc:
             return
@@ -2377,6 +2410,11 @@ class LectorPDF(Base):
         m.add_command(label="Resaltar", command=lambda: self.set_modo("resaltar"))
         m.add_command(label="Agregar comentario", command=lambda: self.set_modo("nota"))
         m.add_command(label="Firmar", command=lambda: self.set_modo("firma"))
+        if formularios.contar(self.doc):
+            m.add_separator()
+            m.add_command(label="Llenar formulario", command=self.llenar_formulario)
+            m.add_command(label="Borrar lo escrito en el formulario", command=self.borrar_formulario)
+            m.add_command(label="Fijar formulario (ya no editable)", command=self.aplanar_formulario)
         m.add_separator()
         m.add_command(label="Rotar página", accelerator="Ctrl+R", command=lambda: self.rotar(90))
         m.add_command(label="Imprimir…", accelerator="Ctrl+P", command=self.atajo_imprimir)
@@ -2664,6 +2702,8 @@ class LectorPDF(Base):
         self.cv.focus_set()
         x, y = self.cv.canvasx(e.x), self.cv.canvasy(e.y)
         m = self.modo.get()
+        if m == "ver" and self.form.clic(x, y):          # clic en un campo de formulario: llenarlo
+            return
         if m == "ver":
             self.cv.scan_mark(e.x, e.y)
             self._arrastre = ("ver",)

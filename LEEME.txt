@@ -1,4 +1,19 @@
-LECTOR PDF LA GOMA — versión 8.4 (para la papelería)
+LECTOR PDF LA GOMA — versión 8.5 (para la papelería)
+
+NOVEDADES DE LA VERSIÓN 8.5 — llenar formularios PDF
+  • Los PDF con campos (SAT, IMSS, escuelas, solicitudes…) se reconocen solos: al abrirlos avisa
+    «Este PDF es un formulario (N campos)» y los campos se ven con un recuadro azul.
+  • Con la herramienta Mover:
+      – Clic en un campo de texto: escribe ahí mismo. Enter o Tab = siguiente campo (también en la
+        página siguiente), Mayús+Tab = anterior, Esc = cancelar. En los de varios renglones,
+        Ctrl+Enter para terminar.
+      – Clic en una casilla: la marca o desmarca. En una opción redonda: la elige.
+      – Clic en una lista: muestra sus opciones.
+  • «Llenar formulario» (Ctrl+K o clic derecho) te lleva al primer campo vacío.
+  • «Borrar lo escrito en el formulario» y «Fijar formulario» (lo escrito queda fijo en la hoja y ya
+    no se puede cambiar: útil para mandarlo).
+  • Lo escrito se guarda dentro del PDF (Acrobat y otros programas lo ven igual), se imprime y se
+    deshace con Ctrl+Z.
 
 NOVEDADES DE LA VERSIÓN 8.4 — seguridad
   • Word sin macros: al convertir Word ↔ PDF, Word se abre con TODAS las macros desactivadas. Un

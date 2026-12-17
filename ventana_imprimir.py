@@ -434,7 +434,7 @@ class VentanaImprimir(tk.Toplevel):
         ttk.Label(fila, text="Calidad:").pack(side="left")
         ttk.Combobox(fila, textvariable=self.v["calidad"], state="readonly", width=18,
                      values=["Borrador (150 ppp)", "Normal (300 ppp)", "Alta (600 ppp)"]).pack(side="left", padx=4)
-        ttk.Checkbutton(c, text="Incluir anotaciones (resaltados, notas, firmas)",
+        ttk.Checkbutton(c, text="Incluir anotaciones y formularios (resaltados, firmas, campos llenados)",
                         variable=self.v["anotaciones"]).pack(anchor="w", pady=(4, 0))
         ttk.Checkbutton(c, text="Numerar hojas en la esquina (para juntarlas en orden)",
                         variable=self.v["numerar"]).pack(anchor="w", pady=(3, 0))
