@@ -1,4 +1,27 @@
-LECTOR PDF LA GOMA — versión 8.8 (para la papelería)
+LECTOR PDF LA GOMA — versión 8.9.1 (para la papelería)
+NOVEDADES 8.9.1
+  • Acciones rápidas: si eliges más de 4, las demás aparecen en un segundo renglón (antes no se veían).
+  • «Personalizar acciones rápidas»: la lista se recorre con la rueda y los botones Guardar/Cancelar
+    siempre se ven, aunque la ventana sea chica.
+
+NOVEDADES 8.9
+  • AVISO DE TINTA: al imprimir, si una hoja gasta mucha tinta (fondos oscuros, fotos de orilla a
+    orilla) sale una tarjeta amarilla con el % de la hoja cubierta y a cuántas hojas de texto equivale.
+    «Ahorrar tinta (fondo claro)» imprime el mismo diseño con fondo blanco y letras oscuras (los colores
+    vivos se quedan igual). Revisa la vista previa: las fotos dentro de un fondo oscuro pueden verse raras.
+  • CREDENCIAL POR LOS DOS LADOS (Inicio → Imprimir, o Ctrl+K «INE»): eliges la foto del frente y la de
+    la vuelta; se enderezan y recortan solas (tómalas sobre una mesa de otro color). Sale a tamaño real
+    (8.6 × 5.4 cm u otra medida), lado a lado o por los dos lados de la hoja, con guías de corte.
+    Si no encuentra la orilla usa la foto completa; «↻ Girar» si quedó de cabeza.
+  • HOJAS EN BLANCO: al abrir un PDF, si trae hojas vacías (o «esta página se dejó en blanco»)
+    aparece una tarjeta para quitarlas. También con clic derecho → «Buscar hojas en blanco».
+  • RECORTAR A LO ÚTIL (clic derecho o Ctrl+K): marca el recuadro con la información (constancias,
+    comprobantes); arrastra las orillas para ajustar. Luego «Imprimir 2 por hoja».
+  • ACTUALIZAR SOLO: si dejas el zip nuevo («LectorPDF codigo vX.zip») en Descargas, el programa lo
+    encuentra al abrir, lo compila en segundo plano (puedes seguir trabajando) y con «Cerrar y abrir la
+    nueva» se instala encima. Tu configuración, impresoras y estadísticas no se tocan.
+    Necesita internet la primera vez (igual que compilar a mano). Ctrl+K → «Buscar actualización».
+
 NOVEDADES 8.8
   • Arreglado: las flechitas ▲▼ de los campos de número (cantidad de fotos, margen, separación,
     copias…) no hacían nada. Ya suben y bajan en todo el programa.

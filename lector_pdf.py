@@ -31,6 +31,7 @@ import instalador
 import instancia
 import estadisticas
 import formularios
+import limpieza
 from ventanas_papeleria import (VentanaFotos, VentanaComprimir, VentanaTemas, VentanaConvertir, VentanaLote,
                                  VentanaTamano, VentanaContrasena, VentanaAWord)
 from ventana_config import PanelConfig
@@ -494,6 +495,7 @@ class LectorPDF(Base):
         if nuevo:
             self._ajustar_inicial()
             self._refrescar(miniaturas=True)
+            self.after(700, lambda dd=d: self._revisar_blancas(dd))
             n = formularios.contar(self.doc)
             if n:
                 self.after(400, lambda: self.aviso(
@@ -508,6 +510,10 @@ class LectorPDF(Base):
         self._colocar_pastilla()
 
     def _cerrar_flotantes(self):
+        if getattr(self, "f_blancas", None) is not None:
+            self.f_blancas.place_forget()
+        if getattr(self, "_rec", None) is not None:
+            self._cerrar_recorte()
         self.f_busq.place_forget()
         self._busq_vis = False
         self.lbl_busq.configure(text="")
@@ -914,11 +920,8 @@ class LectorPDF(Base):
             self.unbind(f"<{tecla}>")
         claves = tareas.acciones_rapidas(self.cfg)
         por_fila = 8 if self.winfo_screenwidth() >= 1600 else 4
-        if ui.GOMA:                                   # se ven 4; las 8 teclas F siguen funcionando
+        if ui.GOMA:                                   # 4 por renglón; si eliges más, bajan al segundo
             por_fila = 4
-            for i, clave in enumerate(claves[4:], start=4):
-                self.bind(f"<{tareas.TECLAS[i]}>", lambda e, c=clave: self.ejecutar_tarea(c))
-            claves = claves[:4]
         for i, clave in enumerate(claves):
             t = tareas.POR_CLAVE[clave]
             tecla = tareas.TECLAS[i]
@@ -1375,6 +1378,9 @@ class LectorPDF(Base):
         self._pastilla()
         self._barra_busqueda()
         self._barra_propiedades()
+        self._barra_recorte()
+        self._tarjeta_blancas()
+        self._rec = None
 
     def _llenar_herramientas(self):
         p = self.panel_her
@@ -1990,6 +1996,11 @@ class LectorPDF(Base):
             self.tiempo_arranque = None
             self.after(3000, self._liberar_memoria)
         self.after(120, self._asegurar_visor)        # el visor se arma ya con la ventana a la vista
+        if not SEGUNDO_PLANO:
+            self.after(9000, self._buscar_actualizacion)
+            if "--actualizar" in sys.argv:
+                self.after(1500, lambda: self.aviso(f"✓ Ya tienes la versión {VERSION} · tus impresoras y "
+                                                    "ajustes siguen igual."))
         if self.cfg.get("residente", False):          # por si se movió el programa: que siga en el inicio
             self.after(2500, lambda: instalador.inicio_con_windows(True))
         import pdf_impresion as _imp
@@ -2043,6 +2054,144 @@ class LectorPDF(Base):
                 p.pack(side="left", padx=(0, 12), before=self.pestanas)
             elif not on:
                 p.pack_forget()
+
+    # ---------------------------------------------------------------- actualizar solo
+    def _buscar_actualizacion(self, avisar_si_no=False):
+        if getattr(self, "_compilacion", None) is not None:
+            return
+        import actualizar
+        lista = self.cfg.get("actualizacion_lista")
+        if isinstance(lista, list) and len(lista) == 2 and os.path.exists(lista[0]) and \
+                actualizar._num(lista[1]) > actualizar._num(VERSION):
+            self._tarjeta_act(None, lista[1], exe=lista[0])
+            return
+        try:
+            hallado = actualizar.buscar(VERSION, ignorar=self.cfg.get("actualizacion_ignorar", []))
+        except Exception:
+            hallado = None
+        if hallado:
+            self._tarjeta_act(*hallado)
+        elif avisar_si_no:
+            self.aviso(f"No encontré una versión nueva en Descargas. Tienes la {VERSION}.", "info")
+
+    def _tarjeta_act(self, ruta_zip, version, exe=None):
+        if getattr(self, "f_act", None) is not None:
+            self.f_act.destroy()
+        self.f_act = f = ui.Panel(self, bg=C["barra"], radio=ui.RADIO_GR, padx=20, pady=16, sombra=True, borde=True)
+        b = f.cuerpo
+        fila = tk.Frame(b, bg=C["barra"])
+        fila.pack(fill="x")
+        try:
+            self._logo_act = ui.imagen_logo(38)
+            tk.Label(fila, image=self._logo_act, bg=C["barra"]).pack(side="left", padx=(0, 12))
+        except Exception:
+            pass
+        col = tk.Frame(fila, bg=C["barra"])
+        col.pack(side="left", fill="x", expand=True)
+        self.lbl_act = tk.Label(col, text=f"Hay una versión nueva: {version}", bg=C["barra"], fg=C["texto"],
+                                font=F(12, "bold"), anchor="w")
+        self.lbl_act.pack(fill="x")
+        donde = os.path.basename(os.path.dirname(ruta_zip)) if ruta_zip else ""
+        self.lbl_act2 = tk.Label(col, text=(f"La encontré en {donde} · {os.path.basename(ruta_zip)}" if ruta_zip
+                                            else "Ya está lista para instalar."), bg=C["barra"], fg=C["texto2"],
+                                 font=F(9), anchor="w", wraplength=380, justify="left")
+        self.lbl_act2.pack(fill="x", pady=(2, 0))
+        self.f_act_btn = tk.Frame(b, bg=C["barra"])
+        self.f_act_btn.pack(fill="x", pady=(14, 0))
+        self.cv_act = tk.Canvas(b, height=10, width=380, bg=C["barra"], highlightthickness=0)
+        if exe:
+            self._botones_act([("Cerrar y abrir la nueva", lambda: self._abrir_nueva(exe)),
+                               ("Después", self._cerrar_tarjeta_act)])
+        else:
+            self._botones_act([("Actualizar ahora", lambda: self._compilar(ruta_zip, version)),
+                               ("Más tarde", self._cerrar_tarjeta_act),
+                               ("No avisar de esta", lambda: self._ignorar_act(version))])
+        f.place(relx=1.0, x=-22, y=70, anchor="ne")
+        f.tk.call("raise", f._w)
+
+    def _botones_act(self, botones):
+        for w in self.f_act_btn.winfo_children():
+            w.destroy()
+        for i, (t, cmd) in enumerate(botones):
+            if i < 2:
+                ui.BotonPrimario(self.f_act_btn, t, cmd, secundario=i > 0, tam=10, padx=14, pady=7).pack(
+                    side="left", padx=(0, 8))
+            else:
+                l = tk.Label(self.f_act_btn, text=t, bg=C["barra"], fg=C["texto3"], font=F(9), cursor="hand2")
+                l.pack(side="left", padx=6)
+                l.bind("<Button-1>", lambda e, c=cmd: c())
+        self.f_act.reajustar()
+
+    def _cerrar_tarjeta_act(self):
+        if getattr(self, "f_act", None) is not None:
+            self.f_act.destroy()
+            self.f_act = None
+
+    def _ignorar_act(self, version):
+        ign = list(self.cfg.get("actualizacion_ignorar", []))
+        self.cfg["actualizacion_ignorar"] = ign + [version]
+        self.guardar_config()
+        self._cerrar_tarjeta_act()
+
+    def _compilar(self, ruta_zip, version):
+        import actualizar
+        if not sys.platform.startswith("win"):
+            messagebox.showinfo(APP, "La actualización automática solo funciona en Windows.")
+            return
+        self._compilacion = actualizar.Compilacion(ruta_zip, version)
+        for w in self.f_act_btn.winfo_children():
+            w.destroy()
+        self.cv_act.pack(fill="x", pady=(12, 0))
+        self.lbl_act2.configure(text="Puedes seguir trabajando mientras tanto (tarda 1 a 3 minutos).")
+        self._vigilar_compilacion()
+
+    def _vigilar_compilacion(self):
+        c = getattr(self, "_compilacion", None)
+        if c is None or getattr(self, "f_act", None) is None:
+            return
+        cv = self.cv_act
+        w = max(100, cv.winfo_width())
+        cv.delete("all")
+        ui.rect_redondeado(cv, 0, 0, w, 10, 5, fill=C["suave"], outline="")
+        ui.rect_redondeado(cv, 0, 0, max(10, w * c.avance), 10, 5, fill=C["goma"], outline="")
+        if c.estado == "error":
+            self._compilacion = None
+            self.lbl_act.configure(text="No se pudo actualizar")
+            self.lbl_act2.configure(text=c.error[:300])
+            self.cv_act.pack_forget()
+            self._botones_act([("Cerrar", self._cerrar_tarjeta_act)])
+            return
+        if c.estado == "listo":
+            self._compilacion = None
+            self.cfg["actualizacion_lista"] = [c.exe, c.version]
+            self.guardar_config()
+            self.lbl_act.configure(text=f"✓ Lista la versión {c.version}")
+            self.lbl_act2.configure(text="Se cierra este programa, se instala la nueva y vuelve a abrir. "
+                                         "Tu configuración e impresoras no se tocan.")
+            self.cv_act.pack_forget()
+            self._botones_act([("Cerrar y abrir la nueva", lambda: self._abrir_nueva(c.exe)),
+                               ("Después", self._cerrar_tarjeta_act)])
+            return
+        self.lbl_act.configure(text=f"Actualizando a la {c.version}… {c.texto}")
+        self.after(500, self._vigilar_compilacion)
+
+    def _abrir_nueva(self, exe):
+        import actualizar
+        for d in list(self.docs):
+            if d.modificado:
+                self.activar(d)
+                if not self._confirmar_cambios():
+                    return
+        self.cfg.pop("actualizacion_lista", None)
+        self.guardar_config()
+        try:
+            actualizar.abrir_nueva(exe)
+        except Exception as ex:
+            messagebox.showerror(APP, f"No se pudo abrir la versión nueva:\n{ex}")
+            return
+        if getattr(self, "servidor", None):
+            self.servidor.cerrar()
+        self.destroy()
 
     def salir(self, del_todo=False):
         for d in list(self.docs):
@@ -2174,6 +2323,7 @@ class LectorPDF(Base):
             self.cv.delete("res")
             self._dibujar_resultados()
             self.form.dibujar()
+            self._dibujar_recorte()
         else:
             self.cv.delete("all")
             self._dibujar_pagina()
@@ -2225,6 +2375,7 @@ class LectorPDF(Base):
         ui.cuadricula(self.cv, ancho_cv, alto_total)
         self._dibujar_resultados()
         self.form.dibujar()
+        self._dibujar_recorte()
 
     def _recentrar(self):
         if self.doc and self._img_pagina is not None and self.vista_actual == "visor":
@@ -2237,6 +2388,242 @@ class LectorPDF(Base):
             self.pastilla.place(relx=0.5, rely=1.0, y=-26, anchor="s")
             self.pastilla.lift()
             self.after_idle(self._fondo_flotantes)
+
+    # ================================================================ hojas en blanco
+    def _tarjeta_blancas(self):
+        self.f_blancas = ui.Panel(self.centro, bg=C["barra"], radio=ui.RADIO_MED, padx=16, pady=12, sombra=True,
+                                  borde=True)
+        b = self.f_blancas.cuerpo
+        self.lbl_blancas = tk.Label(b, text="", bg=C["barra"], fg=C["texto"], font=F(11, "bold"), anchor="w",
+                                    justify="left")
+        self.lbl_blancas.pack(fill="x")
+        self.lbl_blancas2 = tk.Label(b, text="", bg=C["barra"], fg=C["texto2"], font=F(9), anchor="w",
+                                     justify="left")
+        self.lbl_blancas2.pack(fill="x", pady=(2, 10))
+        fila = tk.Frame(b, bg=C["barra"])
+        fila.pack(fill="x")
+        self.btn_quitar_blancas = ui.BotonPrimario(fila, "Quitarlas", self.quitar_blancas, tam=10, padx=14, pady=6)
+        self.btn_quitar_blancas.pack(side="left")
+        ui.BotonPrimario(fila, "Dejarlas", self._ocultar_blancas, secundario=True, tam=10, padx=14,
+                         pady=6).pack(side="left", padx=8)
+
+    def _revisar_blancas(self, d):
+        """Al abrir: busca hojas en blanco (en segundo plano) y, si hay, lo ofrece en una tarjeta."""
+        import threading
+        try:
+            datos = d.doc.tobytes() if len(d.doc) <= 400 else None
+        except Exception:
+            return
+        if not datos:
+            return
+
+        def trabajo():
+            try:
+                doc = pymupdf.open("pdf", datos)
+                vacias = limpieza.hojas_en_blanco(doc)
+                doc.close()
+            except Exception:
+                vacias = []
+            if vacias:
+                self.after(0, lambda: self._ofrecer_blancas(d, vacias))
+        threading.Thread(target=trabajo, daemon=True).start()
+
+    def _ofrecer_blancas(self, d, vacias):
+        if d is not self.actual or self.vista_actual != "visor" or self.cfg.get("no_buscar_blancas"):
+            return
+        self._blancas = (d, vacias)
+        n = len(vacias)
+        lista = ", ".join(str(i + 1) for i in vacias[:8]) + ("…" if n > 8 else "")
+        self.lbl_blancas.configure(text=f"Este PDF trae {n} hoja{'s' if n > 1 else ''} en blanco")
+        self.lbl_blancas2.configure(text=f"Página{'s' if n > 1 else ''} {lista} · quitarla{'s' if n > 1 else ''} "
+                                         f"ahorra {n} hoja{'s' if n > 1 else ''} al imprimir")
+        self.btn_quitar_blancas.texto(f"Quitarla{'s' if n > 1 else ''}") if hasattr(self.btn_quitar_blancas,
+                                                                                    "texto") else None
+        self.f_blancas.reajustar()
+        self.f_blancas.place(relx=1.0, x=-24, y=14, anchor="ne")
+        self.f_blancas.lift()
+        self.after(30, self._fondo_flotantes)
+
+    def _ocultar_blancas(self):
+        self.f_blancas.place_forget()
+        self._blancas = None
+
+    def quitar_blancas(self):
+        d, vacias = getattr(self, "_blancas", None) or (None, [])
+        self._ocultar_blancas()
+        if d is not self.actual or not vacias:
+            return
+        self._instantanea()
+        for i in sorted(vacias, reverse=True):
+            if len(self.doc) > 1:
+                self.doc.delete_page(i)
+        self.resultados = []
+        self._cambio(miniaturas=True)
+        n = len(vacias)
+        self.aviso(f"Se quitaron {n} hoja{'s' if n > 1 else ''} en blanco · Ctrl+Z para recuperarlas.")
+
+    def buscar_blancas(self):
+        """Desde el menú o Ctrl+K: revisar ahora el documento actual."""
+        if not self._necesita_doc():
+            return
+        vacias = limpieza.hojas_en_blanco(self.doc)
+        if not vacias:
+            self.aviso("No encontré hojas en blanco en este PDF.", "info")
+            return
+        self._ofrecer_blancas(self.actual, vacias)
+
+    # ================================================================ recortar a lo útil
+    def _barra_recorte(self):
+        self.f_rec = ui.Panel(self.centro, bg=C["barra"], radio=ui.RADIO_MED, padx=12, pady=8, sombra=True,
+                              borde=True)
+        b = self.f_rec.cuerpo
+        tk.Label(b, text="✂", font=F(14), bg=C["goma2"], fg=C["goma"], padx=6).pack(side="left")
+        self.lbl_rec = tk.Label(b, text="Recortar a lo útil · arrastra las orillas para ajustar", bg=C["barra"],
+                                fg=C["texto"], font=F(10), padx=10)
+        self.lbl_rec.pack(side="left")
+        self.f_rec_a = tk.Frame(b, bg=C["barra"])
+        self.f_rec_a.pack(side="left")
+        ui.BotonPrimario(self.f_rec_a, "Recortar esta hoja", lambda: self._aplicar_recorte(False), tam=10,
+                         padx=12, pady=6).pack(side="left")
+        ui.BotonPrimario(self.f_rec_a, "Todas las hojas", lambda: self._aplicar_recorte(True), secundario=True,
+                         tam=10, padx=12, pady=6).pack(side="left", padx=(6, 0))
+        ui.BotonPrimario(self.f_rec_a, "Cancelar", self._cerrar_recorte, secundario=True, tam=10, padx=12,
+                         pady=6).pack(side="left", padx=(6, 0))
+        self.f_rec_b = tk.Frame(b, bg=C["barra"])
+        ui.BotonPrimario(self.f_rec_b, "Imprimir 2 por hoja", lambda: (self._cerrar_recorte(),
+                                                                       self.imprimir(modo="nup")),
+                         tam=10, padx=12, pady=6).pack(side="left")
+        ui.BotonPrimario(self.f_rec_b, "Listo", self._cerrar_recorte, secundario=True, tam=10, padx=12,
+                         pady=6).pack(side="left", padx=(6, 0))
+
+    def recortar_util(self):
+        if not self._necesita_doc():
+            return
+        self.mostrar("visor")
+        self.set_modo("ver")
+        page = self.doc[self.pagina]
+        caja = limpieza.caja_util(page)
+        if caja.width > page.rect.width * 0.96 and caja.height > page.rect.height * 0.96:
+            caja = page.rect + (page.rect.width * .04, page.rect.height * .04,
+                                -page.rect.width * .04, -page.rect.height * .04)
+        self._rec = {"rect": caja, "pagina": self.pagina}
+        self.lbl_rec.configure(text="Recortar a lo útil · arrastra las orillas para ajustar")
+        self.f_rec_b.pack_forget()
+        self.f_rec_a.pack(side="left")
+        self.f_rec.reajustar()
+        self.f_rec.place(relx=0.5, y=14, anchor="n")
+        self.f_rec.lift()
+        self._refrescar()
+        self.after(30, self._fondo_flotantes)
+
+    def _cerrar_recorte(self):
+        self._rec = None
+        self.f_rec.place_forget()
+        self.cv.delete("recorte")
+        self.cv.configure(cursor="")
+
+    def _rec_canvas(self):
+        r = self._rec["rect"]
+        x0, y0 = self._origen
+        z = self.zoom
+        return x0 + r.x0 * z, y0 + r.y0 * z, x0 + r.x1 * z, y0 + r.y1 * z
+
+    def _dibujar_recorte(self):
+        self.cv.delete("recorte")
+        if self._rec is None or not self.doc or self._img_pagina is None:
+            return
+        if self._rec["pagina"] != self.pagina:
+            self._rec["pagina"] = self.pagina
+            self._rec["rect"] = limpieza.caja_util(self.doc[self.pagina])
+        a, b, c, d = self._rec_canvas()
+        px, py = self._origen
+        tw, th = self._tam_pix
+        velo = dict(fill=C["texto"], stipple="gray50", outline="", tags="recorte")
+        self.cv.create_rectangle(px, py, px + tw, b, **velo)
+        self.cv.create_rectangle(px, d, px + tw, py + th, **velo)
+        self.cv.create_rectangle(px, b, a, d, **velo)
+        self.cv.create_rectangle(c, b, px + tw, d, **velo)
+        self.cv.create_rectangle(a, b, c, d, outline=C["goma"], width=2, dash=(6, 4), tags="recorte")
+        for x, y in ((a, b), (c, b), (a, d), (c, d), ((a + c) / 2, b), ((a + c) / 2, d), (a, (b + d) / 2),
+                     (c, (b + d) / 2)):
+            self.cv.create_rectangle(x - 5, y - 5, x + 5, y + 5, fill="white", outline=C["goma"], width=2,
+                                     tags="recorte")
+
+    def _rec_lado(self, x, y):
+        """Qué orilla del recuadro hay bajo el mouse: «l», «r», «t», «b», esquinas («lt»…) o «m» (adentro)."""
+        if self._rec is None or self._img_pagina is None:
+            return None
+        a, b, c, d = self._rec_canvas()
+        tol = 9
+        lado = ""
+        if b - tol <= y <= d + tol:
+            if abs(x - a) <= tol:
+                lado += "l"
+            elif abs(x - c) <= tol:
+                lado += "r"
+        if a - tol <= x <= c + tol:
+            if abs(y - b) <= tol:
+                lado += "t"
+            elif abs(y - d) <= tol:
+                lado += "b"
+        if lado:
+            return lado
+        if a < x < c and b < y < d:
+            return "m"
+        return None
+
+    def _rec_arrastrar(self, x, y):
+        _, lado, x0, y0, r0 = self._arrastre
+        dx, dy = (x - x0) / self.zoom, (y - y0) / self.zoom
+        r = pymupdf.Rect(r0)
+        lim = self.doc[self.pagina].rect
+        if lado == "m":
+            dx = max(lim.x0 - r0.x0, min(dx, lim.x1 - r0.x1))
+            dy = max(lim.y0 - r0.y0, min(dy, lim.y1 - r0.y1))
+            r = r0 + (dx, dy, dx, dy)
+        else:
+            if "l" in lado:
+                r.x0 = max(lim.x0, min(r0.x0 + dx, r.x1 - 20))
+            if "r" in lado:
+                r.x1 = min(lim.x1, max(r0.x1 + dx, r.x0 + 20))
+            if "t" in lado:
+                r.y0 = max(lim.y0, min(r0.y0 + dy, r.y1 - 20))
+            if "b" in lado:
+                r.y1 = min(lim.y1, max(r0.y1 + dy, r.y0 + 20))
+        self._rec["rect"] = r
+        self._dibujar_recorte()
+
+    def _aplicar_recorte(self, todas):
+        if self._rec is None:
+            return
+        self._instantanea()
+        n = 0
+        try:
+            if todas:
+                for i in range(len(self.doc)):
+                    page = self.doc[i]
+                    caja = self._rec["rect"] if i == self.pagina else limpieza.caja_util(page)
+                    if caja.width < page.rect.width * 0.97 or caja.height < page.rect.height * 0.97:
+                        limpieza.recortar(page, caja)
+                        n += 1
+            else:
+                limpieza.recortar(self.doc[self.pagina], self._rec["rect"])
+                n = 1
+        except Exception as ex:
+            self.deshacer.pop()
+            messagebox.showerror(APP, f"No se pudo recortar:\n{ex}")
+            return
+        self._rec = None
+        self.cv.delete("recorte")
+        self._cambio(miniaturas=True)
+        self.ajustar_pagina()
+        self.lbl_rec.configure(text=f"✓ Recortada{'s' if n > 1 else ''} {n} hoja{'s' if n > 1 else ''} · "
+                                    "¿varias en una hoja?")
+        self.f_rec_a.pack_forget()
+        self.f_rec_b.pack(side="left")
+        self.f_rec.reajustar()
+        self.after(30, self._fondo_flotantes)
+        self.aviso("Recortada · Ctrl+Z para deshacer.")
 
     def _fondo_toast(self, frame):
         """Color detrás del aviso (sus esquinas redondas): la hoja blanca, la mesa o el fondo de la ventana."""
@@ -2264,7 +2651,8 @@ class LectorPDF(Base):
         esquinas debe ser lo que tienen detrás — la hoja blanca o la mesa gris."""
         tam = getattr(self, "_tam_pix", None)
         origen = getattr(self, "_origen", None)
-        for f in (getattr(self, "pastilla", None), getattr(self, "f_busq", None), getattr(self, "f_prop", None)):
+        for f in (getattr(self, "pastilla", None), getattr(self, "f_busq", None), getattr(self, "f_prop", None),
+                  getattr(self, "f_rec", None), getattr(self, "f_blancas", None)):
             if f is None or not f.winfo_ismapped():
                 continue
             color = C["lienzo"]
@@ -2470,6 +2858,14 @@ class LectorPDF(Base):
 
     def _sobre_lienzo(self, e):
         """Cursor de texto o de mano al pasar sobre un campo de formulario (con «Mover»)."""
+        if self.doc and self._rec is not None and not self._arrastre:
+            lado = self._rec_lado(self.cv.canvasx(e.x), self.cv.canvasy(e.y))
+            cur = {"l": "sb_h_double_arrow", "r": "sb_h_double_arrow", "t": "sb_v_double_arrow",
+                   "b": "sb_v_double_arrow", "m": "fleur"}.get(lado[-1:] if lado and len(lado) == 1 else lado,
+                                                              "sizing" if lado else "")
+            if self.cv.cget("cursor") != cur:
+                self.cv.configure(cursor=cur)
+            return
         if not self.doc or self.modo.get() != "ver" or self._arrastre or not formularios.contar(self.doc):
             return
         c = self.form.bajo(self.cv.canvasx(e.x), self.cv.canvasy(e.y))
@@ -2505,6 +2901,8 @@ class LectorPDF(Base):
             m.add_command(label="Borrar lo escrito en el formulario", command=self.borrar_formulario)
             m.add_command(label="Fijar formulario (ya no editable)", command=self.aplanar_formulario)
         m.add_separator()
+        m.add_command(label="Recortar a lo útil…", command=self.recortar_util)
+        m.add_command(label="Buscar hojas en blanco", command=self.buscar_blancas)
         m.add_command(label="Rotar página", accelerator="Ctrl+R", command=lambda: self.rotar(90))
         m.add_command(label="Imprimir…", accelerator="Ctrl+P", command=self.atajo_imprimir)
         m.tk_popup(e.x_root, e.y_root)
@@ -2793,6 +3191,11 @@ class LectorPDF(Base):
         self.cv.focus_set()
         x, y = self.cv.canvasx(e.x), self.cv.canvasy(e.y)
         m = self.modo.get()
+        if self._rec is not None:
+            lado = self._rec_lado(x, y)
+            if lado:
+                self._arrastre = ("rec", lado, x, y, pymupdf.Rect(self._rec["rect"]))
+                return
         if m == "ver" and self.form.clic(x, y):          # clic en un campo de formulario: llenarlo
             return
         if m == "ver":
@@ -2811,6 +3214,9 @@ class LectorPDF(Base):
     def _raton_mueve(self, e):
         if not self._arrastre:
             return
+        if self._arrastre[0] == "rec":
+            self._rec_arrastrar(self.cv.canvasx(e.x), self.cv.canvasy(e.y))
+            return
         if self._arrastre[0] == "ver":
             self.cv.config(cursor="fleur")
             self.cv.scan_dragto(e.x, e.y, gain=1)
@@ -2819,6 +3225,9 @@ class LectorPDF(Base):
         self.cv.coords(item, x0, y0, self.cv.canvasx(e.x), self.cv.canvasy(e.y))
 
     def _raton_arriba(self, e):
+        if self._arrastre and self._arrastre[0] == "rec":
+            self._arrastre = None
+            return
         if not self._arrastre or self._arrastre[0] == "ver":
             self._arrastre = None
             if self.modo.get() == "ver":
@@ -3002,6 +3411,7 @@ class LectorPDF(Base):
             "convertir": self.convertir_a_pdf,
             "fotos": self.fotos_a_pdf,
             "fotosdoc": self.fotos_documentos,
+            "credencial": self.credencial,
             "juntar": self.unir_desde_inicio,
         }
         con_doc = {
@@ -3054,6 +3464,8 @@ class LectorPDF(Base):
             self.fotos_a_pdf(rutas)
         elif clave == "fotosdoc":
             self.fotos_documentos(rutas)
+        elif clave == "credencial":
+            self.credencial(rutas)
         elif clave == "convertir":
             self.convertir_a_pdf(rutas)
         elif clave == "juntar":
@@ -3153,6 +3565,11 @@ class LectorPDF(Base):
 
     def fotos_a_pdf(self, rutas=None):
         VentanaFotos(self, rutas, al_crear=self._fotos_listas)
+
+    def credencial(self, rutas=None):
+        """INE, licencia o credencial: frente y vuelta a tamaño real."""
+        from credencial import VentanaCredencial
+        VentanaCredencial(self, rutas)
 
     def fotos_documentos(self, rutas=None):
         """Fotos infantil, pasaporte o visa — de una o varias personas — listas para recortar."""
@@ -3583,7 +4000,9 @@ def main():
     abierta = None if puerto is not None else instancia.version_abierta()
     if abierta == VERSION and instancia.enviar_a_existente(rutas, VERSION):
         return                                    # ya estaba abierto: los archivos se abren allá
-    if abierta is not None and abierta != VERSION:
+    if abierta is not None and abierta != VERSION and "--actualizar" in sys.argv:
+        instalador.cerrar_otras_ventanas()            # actualización: la vieja ya preguntó por los cambios
+    elif abierta is not None and abierta != VERSION:
         arranque.cerrar_bienvenida()
         # hay abierta OTRA versión (la vieja): si no se cierra, Windows seguiría usando esa
         raiz = tk.Tk()

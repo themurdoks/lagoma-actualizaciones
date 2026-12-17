@@ -187,8 +187,12 @@ class VentanaPersonalizar(tk.Toplevel):
         self.title("Personalizar acciones rápidas")
         self.configure(bg=C["barra"])
         self.transient(app)
-        ui.ventana_a_medida(self, 720, 640, 620, 560)
+        ui.ventana_a_medida(self, 760, 720, 640, 520)
         self.bind("<Escape>", lambda e: self.destroy())
+        # pie primero: así los botones siempre se ven aunque la ventana sea chica
+        pie = tk.Frame(self, bg=C["barra"], padx=24, pady=14)
+        pie.pack(fill="x", side="bottom")
+        tk.Frame(self, bg=C["borde"], height=1).pack(fill="x", side="bottom")
         elegidas = list(app.cfg.get("acciones_rapidas") or [])
         self.v_modo = tk.StringVar(value="mias" if elegidas else "auto")
         self.orden = elegidas or T.acciones_rapidas(app.cfg)
@@ -206,15 +210,27 @@ class VentanaPersonalizar(tk.Toplevel):
                         command=self._pintar).pack(anchor="w", pady=(2, 8))
         cuerpo = tk.Frame(m, bg=C["barra"])
         cuerpo.pack(fill="both", expand=True)
-        self.lista = tk.Frame(cuerpo, bg=C["barra"])
-        self.lista.pack(side="left", fill="both", expand=True)
         botones = tk.Frame(cuerpo, bg=C["barra"])
-        botones.pack(side="left", fill="y", padx=(10, 0))
+        botones.pack(side="right", fill="y", padx=(10, 0))
+        # lista con barra de desplazamiento (ya son muchas tareas)
+        self.cv_lista = tk.Canvas(cuerpo, bg=C["barra"], highlightthickness=0)
+        sb = ttk.Scrollbar(cuerpo, orient="vertical", command=self.cv_lista.yview)
+        self.cv_lista.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self.cv_lista.pack(side="left", fill="both", expand=True)
+        self.lista = tk.Frame(self.cv_lista, bg=C["barra"])
+        win = self.cv_lista.create_window(0, 0, window=self.lista, anchor="nw")
+        self.lista.bind("<Configure>", lambda e: self.cv_lista.configure(scrollregion=self.cv_lista.bbox("all")))
+        self.cv_lista.bind("<Configure>", lambda e: self.cv_lista.itemconfigure(win, width=e.width))
+
+        def rueda(e):
+            arriba = getattr(e, "delta", 0) > 0 or getattr(e, "num", 0) == 4
+            self.cv_lista.yview_scroll(-2 if arriba else 2, "units")
+        for sec in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.bind(sec, rueda)
         self.sel = None
         for txt, cmd in (("▲ Subir", lambda: self._mover(-1)), ("▼ Bajar", lambda: self._mover(1))):
             ttk.Button(botones, text=txt, command=cmd, width=10).pack(pady=3)
-        pie = tk.Frame(self, bg=C["barra"], padx=24, pady=14)
-        pie.pack(fill="x", side="bottom")
         ui.BotonPrimario(pie, "Guardar", self._guardar).pack(side="right")
         ui.BotonPrimario(pie, "Cancelar", self.destroy, secundario=True).pack(side="right", padx=8)
         self.lbl = tk.Label(pie, text="", bg=C["barra"], fg=C["texto2"], font=F(10))

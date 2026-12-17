@@ -51,6 +51,9 @@ class VentanaImprimir(tk.Toplevel):
         self.v["rango"].set(rango)
         self.v["modo"].set(modo)
         self.after(150, self._actualizar)
+        self._tinta = None
+        if not al_elegir:
+            self.after(60, self._revisar_tinta)
         self.bind("<Escape>", lambda e: self.destroy())
         self.bind("<Destroy>", lambda e: imp.limpiar_cache() if e.widget is self else None, add="+")
         self.grab_set()
@@ -120,6 +123,8 @@ class VentanaImprimir(tk.Toplevel):
             ttk.Radiobutton(seg, text=txt, value=val, variable=self.v_vista, style="SegChico.TRadiobutton",
                             command=self._cambiar_vista).pack(side="left")
         self._raiz_op = izq
+        self.f_tinta = tk.Frame(izq, bg=C["barra"])          # aviso de tinta (solo si hace falta)
+        self.f_tinta.pack(fill="x")
         self.f_simple = ttk.Frame(izq)
         self.f_adv = ttk.Frame(izq)
         izq = self.f_adv                       # todo lo que sigue es la vista «Todas las opciones»
@@ -144,6 +149,7 @@ class VentanaImprimir(tk.Toplevel):
             "modo_color": V("Todo a color"), "rango_color": V(""), "rango_bn": V(""),
             "dos_imp": tk.BooleanVar(value=False), "impresora_bn": V(""), "numerar": tk.BooleanVar(value=False),
             "duplex": V("no"), "reversos_inv": tk.BooleanVar(), "calidad": V("Normal (300 ppp)"),
+            "ahorro": tk.BooleanVar(value=False),
         }
         for var in self.v.values():
             var.trace_add("write", lambda *a: self._programar())
@@ -575,6 +581,103 @@ class VentanaImprimir(tk.Toplevel):
         v["duplex"].trace_add("write", sincronizar_duplex)
         self._cambiar_vista(guardar=False)
 
+    # ------------------------------------------------------------------ aviso de tinta
+    def _revisar_tinta(self):
+        try:
+            self._tinta = imp.analizar_tinta(self.doc)
+        except Exception:
+            self._tinta = None
+        if not self._tinta or max(t for t, _o, _a in self._tinta) < imp.MUCHA_TINTA:
+            return
+        f = self.f_tinta
+        self.card_tinta = c = tk.Frame(f, bg="#FFF3D6", highlightthickness=2, highlightbackground="#F0C36A",
+                                       padx=14, pady=10)
+        c.pack(fill="x", pady=(2, 8))
+        self.lt_tit = tk.Label(c, bg=c["bg"], fg=C["texto"], font=F(11, "bold"), anchor="w")
+        self.lt_tit.pack(fill="x")
+        self.lt_txt = tk.Label(c, bg=c["bg"], fg=C["texto2"], font=F(9), anchor="w", justify="left",
+                               wraplength=380)
+        self.lt_txt.pack(fill="x", pady=(2, 6))
+        fila = tk.Frame(c, bg=c["bg"])
+        fila.pack(fill="x")
+        self.cv_tinta = tk.Canvas(fila, height=12, width=300, bg=c["bg"], highlightthickness=0)
+        self.cv_tinta.pack(side="left", fill="x", expand=True)
+        self.lt_pct = tk.Label(fila, bg=c["bg"], fg=C["texto"], font=F(11, "bold"), width=5, anchor="e")
+        self.lt_pct.pack(side="left")
+        self.lt_eq = tk.Label(c, bg=c["bg"], fg=C["texto2"], font=F(9), anchor="w")
+        self.lt_eq.pack(fill="x", pady=(4, 8))
+        fila = tk.Frame(c, bg=c["bg"])
+        fila.pack(fill="x")
+        self.b_ahorro = None
+        if any(o for _t, o, _a in self._tinta):
+            self.b_ahorro = tk.Label(fila, font=F(10, "bold"), padx=12, pady=6, cursor="hand2")
+            self.b_ahorro.pack(side="left")
+            self.b_ahorro.bind("<Button-1>", lambda e: self.v["ahorro"].set(not self.v["ahorro"].get()))
+            ui.Tooltip(self.b_ahorro, "Las hojas de fondo oscuro salen con fondo blanco y letras oscuras.\n"
+                                      "Los colores vivos (rojo, amarillo…) se quedan igual.\n"
+                                      "Mira la vista previa antes de imprimir: las fotos pueden verse raras.")
+        b_bn = tk.Label(fila, text="En blanco y negro", bg=C["barra"], fg=C["texto"], font=F(10, "bold"), padx=12,
+                        pady=6, cursor="hand2", highlightthickness=1, highlightbackground=C["borde"])
+        b_bn.pack(side="left", padx=(8, 0))
+        b_bn.bind("<Button-1>", lambda e: self.v["modo_color"].set("Todo en blanco y negro"))
+        self._tinta_fondos = [c, self.lt_tit, self.lt_txt, self.cv_tinta, self.lt_pct, self.lt_eq,
+                              self.cv_tinta.master, fila]
+        for k in ("ahorro", "copias", "modo_color"):
+            self.v[k].trace_add("write", lambda *a: self._pintar_tinta())
+        self._pintar_tinta()
+        try:
+            self._ajustar_op()
+        except Exception:
+            pass
+
+    def _pintar_tinta(self):
+        if not self._tinta or not hasattr(self, "card_tinta"):
+            return
+        ahorro = self.v["ahorro"].get()
+        valores = [(a if (ahorro and o) else t) for t, o, a in self._tinta]
+        maxima = max(valores)
+        muchas = sum(1 for x in valores if x >= imp.MUCHA_TINTA)
+        try:
+            copias = max(1, int(self.v["copias"].get()))
+        except (tk.TclError, ValueError):
+            copias = 1
+        bien = maxima < imp.MUCHA_TINTA
+        fondo, borde = ("#E9F6EE", "#8FD3AA") if bien else ("#FFF3D6", "#F0C36A")
+        if bien:
+            tit = "✓ Ahora gasta poca tinta" if ahorro else "✓ Gasta poca tinta"
+            txt = "Fondo claro y letras oscuras; los colores vivos se quedan igual. Revisa la vista previa."
+        else:
+            tit = "⚠ Esta hoja gasta mucha tinta" if muchas == 1 else f"⚠ {muchas} hojas gastan mucha tinta"
+            oscura = any(o for _t, o, _a in self._tinta)
+            txt = ("El fondo oscuro cubre casi toda la hoja." if oscura else
+                   "Tiene mucha imagen o color de orilla a orilla.") + " Puedes ahorrar o cobrarla como hoja a color."
+        if self.v["modo_color"].get() == "Todo en blanco y negro":
+            txt += " (Saldrá en blanco y negro.)"
+        hojas_texto = max(1, round(sum(valores) / imp.TINTA_TEXTO))
+        for w in self._tinta_fondos:
+            w.configure(bg=fondo)
+        self.card_tinta.configure(highlightbackground=borde)
+        self.lt_tit.configure(text=tit)
+        self.lt_txt.configure(text=txt)
+        pct = round(maxima * 100)
+        self.lt_pct.configure(text=f"{pct} %")
+        self.lt_eq.configure(text=f"≈ lo que gastan {hojas_texto} hoja(s) de texto"
+                                  + (f" · ×{copias} copias" if copias > 1 else ""))
+        cv = self.cv_tinta
+        cv.update_idletasks()
+        w = max(60, cv.winfo_width())
+        cv.delete("all")
+        ui.rect_redondeado(cv, 0, 1, w, 11, 5, fill=ui.mezcla(C["texto"], fondo, 0.88), outline="")
+        color = "#3FA66B" if bien else "#E0902A"
+        ui.rect_redondeado(cv, 0, 1, max(10, w * min(1, maxima)), 11, 5, fill=color, outline="")
+        if self.b_ahorro is not None:
+            if ahorro:
+                self.b_ahorro.configure(text="✓ Ahorrando tinta (clic para quitar)", bg=fondo, fg=C["ok"],
+                                        highlightthickness=1, highlightbackground=borde)
+            else:
+                self.b_ahorro.configure(text="Ahorrar tinta (fondo claro)", bg=C["texto"], fg="white",
+                                        highlightthickness=0)
+
     def _boton_orientacion(self, padre, valor, texto):
         """Botón grande con el dibujo de la hoja (vertical, horizontal o ambas)."""
         cv = tk.Canvas(padre, width=104, height=86, highlightthickness=0, cursor="hand2", bg=C["barra"])
@@ -977,6 +1080,7 @@ class VentanaImprimir(tk.Toplevel):
         op.grises = op.modo_color == "bn"
         op.rango_color, op.rango_bn = v["rango_color"].get(), v["rango_bn"].get()
         op.anotaciones = v["anotaciones"].get()
+        op.ahorro_tinta = v["ahorro"].get()
         op.duplex = v["duplex"].get()
         op.reversos_invertidos = v["reversos_inv"].get()
         op.dpi = {"B": 150, "N": 300, "A": 600}[v["calidad"].get()[0]]

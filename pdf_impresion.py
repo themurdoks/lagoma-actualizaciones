@@ -60,6 +60,7 @@ class Opciones:
         self.escala_pct = 100
         self.margen_mm = 5
         self.grises = False
+        self.ahorro_tinta = False     # páginas de fondo oscuro → fondo claro (mismo diseño, poca tinta)
         self.modo_color = "color"     # color | bn | rangos | auto
         self.auto_bn = set()          # «auto»: páginas detectadas en blanco y negro
         self.impresora_bn = None      # segunda impresora solo para las hojas en blanco y negro
@@ -119,7 +120,7 @@ def limpiar_cache():
 def _fuente(doc, op):
     """Copia del documento con anotaciones integradas (o quitadas). Se prepara una sola vez por
     diálogo de impresión: los cambios de opciones solo reacomodan, ya no vuelven a copiar todo."""
-    clave = (id(doc), doc.page_count, bool(op.anotaciones))
+    clave = (id(doc), doc.page_count, bool(op.anotaciones), bool(getattr(op, "ahorro_tinta", False)))
     if clave in _CACHE_FUENTE:
         return pymupdf.open("pdf", _CACHE_FUENTE[clave])
     copia = _fuente_nueva(doc, op)
@@ -140,7 +141,97 @@ def _fuente_nueva(doc, op):
     except Exception:
         pass
     enderezar_paginas(copia)
+    if getattr(op, "ahorro_tinta", False):
+        ahorrar_tinta(copia)
     return copia
+
+
+# ------------------------------------------------------------------ tinta
+OSCURA = 0.45            # una página cuya «tinta» pasa de esto tiene el fondo oscuro
+MUCHA_TINTA = 0.35       # desde aquí se avisa
+TINTA_TEXTO = 0.06       # lo que gasta una hoja normal de texto
+
+
+def _gris_chico(page, ppp=18):
+    from PIL import Image
+    z = ppp / 72
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False)
+    return Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+
+
+def tinta_de(im):
+    """Qué tanto de la hoja se cubre de tinta (0 = blanca, 1 = toda negra), de una imagen RGB chica."""
+    from PIL import ImageStat
+    return 1 - ImageStat.Stat(im.convert("L")).mean[0] / 255
+
+
+def aclarar(im):
+    """Fondo oscuro → blanco sin cambiar el diseño: se invierte la luz (L de Lab) de lo que es oscuro o
+    grisáceo (fondo, letras), los colores vivos (rojo, amarillo…) se quedan como están y el color que
+    queda de fondo se vuelve blanco. Azul marino → blanco; letras blancas → negras."""
+    from PIL import Image, ImageChops, ImageFilter, ImageOps
+    try:
+        l, a, b = im.convert("LAB").split()
+    except Exception:
+        return ImageOps.invert(im)
+    # croma (qué tan vivo es el color) aproximado con |a-128| + |b-128|
+    ca = a.point(lambda v: abs(v - 128))
+    cb = b.point(lambda v: abs(v - 128))
+    croma = ImageChops.add(ca, cb)
+    vivo = croma.point(lambda v: 0 if v < 30 else (255 if v > 50 else int((v - 30) * 255 / 20)))
+    l2 = Image.composite(l, ImageOps.invert(l), vivo)
+    # lo que no es vivo pierde casi todo su color (un fondo azul marino no debe quedar lila)
+    gris = Image.new("L", im.size, 128)
+    a2, b2 = Image.composite(a, gris, vivo), Image.composite(b, gris, vivo)
+    out = Image.merge("LAB", (l2, a2, b2)).convert("RGB")
+    # el fondo (color más común en las orillas) → blanco
+    w, h = out.size
+    mx, my = max(1, w // 60), max(1, h // 60)          # un poco adentro: la orilla puede traer una línea
+    borde = [out.getpixel((x, y)) for x in range(mx, w - mx, max(1, w // 40)) for y in (my, h - 1 - my)] + \
+            [out.getpixel((x, y)) for y in range(my, h - my, max(1, h // 40)) for x in (mx, w - 1 - mx)]
+    from collections import Counter
+    fondo = Counter((r // 8 * 8 + 4, g // 8 * 8 + 4, b // 8 * 8 + 4) for r, g, b in borde).most_common(1)[0][0]
+    r_, g_, b_ = ImageChops.difference(out, Image.new("RGB", out.size, fondo)).split()
+    dif = ImageChops.lighter(ImageChops.lighter(r_, g_), b_)          # la mayor diferencia de los 3 canales
+    cerca = dif.point(lambda v: 255 if v < 22 else (0 if v > 44 else int((44 - v) * 255 / 22)))
+    cerca = cerca.filter(ImageFilter.GaussianBlur(0.6))
+    return Image.composite(Image.new("RGB", out.size, (255, 255, 255)), out, cerca)
+
+
+def analizar_tinta(doc, maximo=60):
+    """[(tinta, oscura, tinta_si_se_aclara)] por página (las primeras «maximo»)."""
+    res = []
+    for i in range(min(len(doc), maximo)):
+        try:
+            im = _gris_chico(doc[i])
+            t = tinta_de(im)
+            res.append((t, t >= OSCURA, tinta_de(aclarar(im)) if t >= OSCURA else t))
+        except Exception:
+            res.append((0.0, False, 0.0))
+    return res
+
+
+def ahorrar_tinta(doc, ppp=250):
+    """Cambia en el documento (copia para imprimir) las páginas de fondo oscuro por su versión clara."""
+    import io
+    for i in range(len(doc)):
+        page = doc[i]
+        try:
+            if tinta_de(_gris_chico(page)) < OSCURA:
+                continue
+            from PIL import Image
+            z = ppp / 72
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False)
+            im = aclarar(Image.frombytes("RGB", (pix.width, pix.height), pix.samples))
+            buf = io.BytesIO()
+            im.save(buf, "JPEG", quality=90)
+            r = page.rect
+            nueva = doc.new_page(pno=i, width=r.width, height=r.height)
+            nueva.insert_image(nueva.rect, stream=buf.getvalue())
+            doc.delete_page(i + 1)
+        except Exception:
+            continue
+    return doc
 
 
 def enderezar_paginas(doc):

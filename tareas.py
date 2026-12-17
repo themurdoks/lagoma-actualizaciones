@@ -44,6 +44,10 @@ TAREAS = [
           "Infantil, pasaporte o visa, varias por hoja",
           ["Elige la foto (o las de varias personas).", "Acomoda cada cara en la silueta y elige tamaño y cuántas.",
            "Revisa la hoja y presiona «Imprimir»."], "Elegir la foto…", True, T_FOTOS),
+    Tarea("credencial", "imprimir", "imagen", "exportar", "Credencial por los dos lados",
+          "INE, licencia o credencial, a tamaño real",
+          ["Elige la foto del frente y luego la de la vuelta.", "Se enderezan y recortan solas; elige cuántas.",
+           "Presiona «Imprimir» (sale a tamaño real)."], "Elegir las fotos…", True, T_FOTOS),
     # --- convertir
     Tarea("convertir", "convertir", "word", "organizar", "Word o imágenes a PDF", "Convierte y junta en un solo PDF",
           ["Elige los documentos de Word o las imágenes.", "Ordénalos si hace falta.", "Presiona «Crear PDF»."],
