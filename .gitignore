@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+build/
+dist/
+*.exe
+*.exe.parte
+registro_compilacion.txt
+registro_actualizacion.txt
+Lector PDF La Goma.spec
+notas.md

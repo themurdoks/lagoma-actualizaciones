@@ -1,0 +1,914 @@
+"""
+Preparación e impresión de PDFs: rangos, páginas por hoja, folleto, escala,
+escala de grises, dúplex automático o manual.
+
+1) armar_trabajo(doc, opciones)  -> PDF nuevo ya "impuesto" (listo para imprimir)
+2) imprimir_windows(trabajo, opciones) -> lo manda a la impresora (Windows, GDI)
+"""
+import os
+import sys
+import pymupdf
+
+# Tamaños de papel en puntos (1 pt = 1/72 pulgada) y su código DMPAPER de Windows
+PAPELES = {
+    "Carta (21.6 × 27.9 cm)": ((612, 792), 1),
+    "Oficio México (21.6 × 34 cm)": ((612, 964), 0),
+    "Legal / Oficio US (21.6 × 35.6 cm)": ((612, 1008), 5),
+    "A4 (21 × 29.7 cm)": ((595, 842), 9),
+    "A5 (14.8 × 21 cm)": ((420, 595), 11),
+    "Doble carta / Tabloide (27.9 × 43.2 cm)": ((792, 1224), 3),
+    "Igual que el documento": (None, 0),
+}
+
+# páginas por hoja -> (columnas, filas, hoja_horizontal)
+REJILLAS = {1: (1, 1, None), 2: (2, 1, True), 4: (2, 2, False),
+            6: (3, 2, True), 9: (3, 3, False), 16: (4, 4, False)}
+
+
+class Opciones:
+    def __init__(self):
+        self.impresora = None
+        self.rango = "todas"          # todas | actual | personalizado
+        self.rango_texto = ""
+        self.pagina_actual = 0
+        self.subconjunto = "todas"    # todas | impares | pares
+        self.inverso = False          # imprimir de la última a la primera
+        self.copias = 1
+        self.intercalar = True
+        self.modo = "normal"          # normal | nup | folleto
+        self.por_hoja = 2
+        self.orden_nup = "horizontal"  # horizontal (Z) | vertical (N)
+        self.bordes = False
+        self.hojas_por_cuadernillo = 0  # 0 = un solo folleto
+        self.lectura_derecha = False    # folleto que abre a la derecha (árabe/manga)
+        self.libro_portada = True       # libro: la página 1 va sola a la derecha, como portada
+        self.lomo_mm = 6                # libro: espacio central entre las dos páginas
+        self.poster_cols = 2            # póster: hojas a lo ancho (1-12)
+        self.poster_filas = 2           # póster: hojas a lo alto (1-12)
+        self.traslape_mm = 8            # póster: parte repetida entre hojas para pegarlas
+        self.marcas_corte = True
+        self.hoja_guia = True
+        self.papel = "Carta (21.6 × 27.9 cm)"
+        self.orientacion = "auto"     # auto | vertical | horizontal
+        self.escala = "ajustar"       # ajustar | real | personalizada
+        self.escala_pct = 100
+        self.margen_mm = 5
+        self.grises = False
+        self.modo_color = "color"     # color | bn | rangos | auto
+        self.auto_bn = set()          # «auto»: páginas detectadas en blanco y negro
+        self.impresora_bn = None      # segunda impresora solo para las hojas en blanco y negro
+        self.numerar = False          # número pequeño en cada hoja para juntarlas después
+        self.rango_color = ""         # «rangos»: páginas que van a color   (ej. 1-6)
+        self.rango_bn = ""            # «rangos»: páginas en blanco y negro (ej. 7-12, 40-60)
+        self.anotaciones = True
+        self.duplex = "no"            # no | largo | corto | manual
+        self.reversos_invertidos = False
+        self.dpi = 300
+
+
+# ------------------------------------------------------------ selección de páginas
+def paginas_seleccionadas(doc, op):
+    from pdf_core import parsear_rangos
+    n = len(doc)
+    op._bn = set()
+    if op.modo_color == "rangos":
+        col = set(parsear_rangos(op.rango_color, n)) if op.rango_color.strip() else set()
+        bn = set(parsear_rangos(op.rango_bn, n)) if op.rango_bn.strip() else set()
+        if not col and not bn:
+            raise ValueError("Escribe qué páginas van a color y/o cuáles en blanco y negro.")
+        repetidas = sorted(col & bn)
+        if repetidas:
+            lista = ", ".join(str(p + 1) for p in repetidas[:6])
+            if len(repetidas) == 1:
+                raise ValueError(f"La página {lista} está a la vez en color y en blanco y negro.")
+            raise ValueError(f"Las páginas {lista} están a la vez en color y en blanco y negro.")
+        op._bn = bn
+        pags = sorted(col | bn)
+    elif op.rango == "actual":
+        pags = [op.pagina_actual]
+    elif op.rango == "personalizado":
+        pags = parsear_rangos(op.rango_texto, n)
+    else:
+        pags = list(range(n))
+    if op.modo_color == "bn":
+        op._bn = set(range(n))
+    elif op.modo_color == "auto":
+        op._bn = set(op.auto_bn)
+    if op.subconjunto == "impares":
+        pags = [p for p in pags if (p + 1) % 2 == 1]
+    elif op.subconjunto == "pares":
+        pags = [p for p in pags if (p + 1) % 2 == 0]
+    if not pags:
+        raise ValueError("No hay páginas que imprimir con esa selección.")
+    return pags
+
+
+_CACHE_FUENTE = {}
+
+
+def limpiar_cache():
+    _CACHE_FUENTE.clear()
+
+
+def _fuente(doc, op):
+    """Copia del documento con anotaciones integradas (o quitadas). Se prepara una sola vez por
+    diálogo de impresión: los cambios de opciones solo reacomodan, ya no vuelven a copiar todo."""
+    clave = (id(doc), doc.page_count, bool(op.anotaciones))
+    if clave in _CACHE_FUENTE:
+        return pymupdf.open("pdf", _CACHE_FUENTE[clave])
+    copia = _fuente_nueva(doc, op)
+    if len(_CACHE_FUENTE) >= 2:
+        _CACHE_FUENTE.clear()
+    _CACHE_FUENTE[clave] = copia.tobytes()
+    return copia
+
+
+def _fuente_nueva(doc, op):
+    copia = pymupdf.open("pdf", doc.tobytes())
+    for page in copia:
+        if not op.anotaciones:
+            for a in list(page.annots()):
+                page.delete_annot(a)
+    try:
+        copia.bake(annots=op.anotaciones, widgets=True)
+    except Exception:
+        pass
+    enderezar_paginas(copia)
+    return copia
+
+
+def enderezar_paginas(doc):
+    """Páginas con giro guardado (/Rotate 90, 180 o 270, común en PDF escaneados o de oficinas de
+    gobierno): se dejan derechas «de verdad». Al acomodarlas en la hoja, show_pdf_page dibuja el
+    contenido sin ese giro, y por eso salían de lado en la vista previa y en la impresión."""
+    for page in doc:
+        if page.rotation:
+            try:
+                page.remove_rotation()            # conserva cómo se ve, pero con giro 0
+            except Exception:
+                pass
+    return doc
+
+
+def _tam_papel(op, ref_rect, horizontal):
+    tam = PAPELES[op.papel][0]
+    if tam is None:
+        w, h = ref_rect.width, ref_rect.height
+        tam = (min(w, h), max(w, h))
+    w, h = tam
+    if horizontal is True:
+        return max(w, h), min(w, h)
+    if horizontal is False:
+        return min(w, h), max(w, h)
+    return w, h
+
+
+def _registrar(op, hoja, num):
+    mapa = op.__dict__.setdefault("_mapa", {})
+    lista = mapa.setdefault(hoja.number, [])
+    if num is not None:
+        lista.append(num)
+
+
+def hoja_gris(op, i):
+    """¿La hoja i del trabajo se imprime en blanco y negro?"""
+    if op.modo_color == "bn" or (op.modo_color == "color" and op.grises):
+        return True
+    if op.modo_color not in ("rangos", "auto"):
+        return False
+    fuentes = getattr(op, "_mapa", {}).get(i, [])
+    return all(p in op._bn for p in fuentes)        # hoja con solo páginas B/N (o en blanco)
+
+
+def _colocar(destino, celda, src, num, op, permitir_rotar=True):
+    """Dibuja la página 'num' de 'src' dentro del rectángulo 'celda'."""
+    _registrar(op, destino, num)
+    if num is None:
+        return
+    sp = src[num]
+    sw, sh = sp.rect.width, sp.rect.height
+    rot = 0
+    if permitir_rotar and (sw > sh) != (celda.width > celda.height) and abs(sw - sh) > 1:
+        rot = 90
+        sw, sh = sh, sw
+    if op.escala == "ajustar":
+        f = min(celda.width / sw, celda.height / sh)
+    elif op.escala == "real":
+        f = min(1.0, celda.width / sw, celda.height / sh) if op.modo != "normal" else 1.0
+    else:
+        f = op.escala_pct / 100.0
+    w, h = sw * f, sh * f
+    cx, cy = (celda.x0 + celda.x1) / 2, (celda.y0 + celda.y1) / 2
+    r = pymupdf.Rect(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+    destino.show_pdf_page(r, src, num, rotate=rot, keep_proportion=True)
+    if op.bordes:
+        destino.draw_rect(r, color=(0.4, 0.4, 0.4), width=0.5)
+
+
+def _margen(op):
+    return op.margen_mm * 72 / 25.4
+
+
+# ------------------------------------------------------------ armado
+def armar_trabajo(doc, op):
+    """Devuelve un PDF nuevo con las hojas tal como saldrán de la impresora.
+    Para dúplex manual, las hojas impares del resultado son frentes y las pares reversos."""
+    out = _armar_base(doc, op)
+    if op.numerar and len(out) > 1:
+        total = len(out)
+        for i, hoja in enumerate(out):
+            r = hoja.rect
+            txt = f"{i + 1}/{total}"
+            ancho = pymupdf.get_text_length(txt, fontsize=6.5)
+            hoja.insert_text((r.width - ancho - 7, r.height - 6), txt, fontsize=6.5, color=(0.55, 0.55, 0.55))
+    return out
+
+
+def _armar_base(doc, op):
+    pags = paginas_seleccionadas(doc, op)
+    if op.modo == "poster":
+        return _armar_poster(doc, pags, op)
+    if op.inverso and op.modo not in ("folleto", "libro"):
+        pags = pags[::-1]
+    src = _fuente(doc, op)
+    out = pymupdf.open()
+    m = _margen(op)
+    op._mapa = {}
+
+    if op.modo == "normal":
+        for n in pags:
+            sr = src[n].rect
+            if op.orientacion == "vertical":
+                horiz = False
+            elif op.orientacion == "horizontal":
+                horiz = True
+            else:
+                horiz = sr.width > sr.height
+            if PAPELES[op.papel][0] is None and op.escala != "personalizada":
+                w, h = (sr.width, sr.height) if (sr.width > sr.height) == horiz else (sr.height, sr.width)
+            else:
+                w, h = _tam_papel(op, sr, horiz)
+            hoja = out.new_page(width=w, height=h)
+            celda = pymupdf.Rect(m, m, w - m, h - m) if op.escala == "ajustar" else hoja.rect
+            # si la persona eligió vertical u horizontal, la página se pone derecha (no se gira para llenar)
+            _colocar(hoja, celda, src, n, op, permitir_rotar=op.orientacion == "auto")
+
+    elif op.modo == "nup":
+        cols, filas, horiz = REJILLAS[op.por_hoja]
+        if op.orientacion == "vertical":
+            horiz = False
+        elif op.orientacion == "horizontal":
+            horiz = True
+        elif op.por_hoja == 1:
+            horiz = src[pags[0]].rect.width > src[pags[0]].rect.height
+        w, h = _tam_papel(op, src[pags[0]].rect, horiz)
+        if (w > h) and cols < filas or (w < h) and cols > filas:
+            cols, filas = filas, cols
+        cw, ch = (w - 2 * m) / cols, (h - 2 * m) / filas
+        sep = 4
+        for i in range(0, len(pags), cols * filas):
+            hoja = out.new_page(width=w, height=h)
+            for k, n in enumerate(pags[i:i + cols * filas]):
+                if op.orden_nup == "vertical":
+                    c, f = divmod(k, filas)
+                else:
+                    f, c = divmod(k, cols)
+                celda = pymupdf.Rect(m + c * cw + sep, m + f * ch + sep,
+                                     m + (c + 1) * cw - sep, m + (f + 1) * ch - sep)
+                _colocar(hoja, celda, src, n, op)
+
+    elif op.modo == "libro":
+        # 2 en 1 como libro abierto: páginas consecutivas lado a lado, con lomo al centro
+        w, h = _tam_papel(op, src[pags[0]].rect, True)
+        if PAPELES[op.papel][0] is None:
+            pr = src[pags[0]].rect
+            w, h = 2 * min(pr.width, pr.height), max(pr.width, pr.height)
+        lomo = op.lomo_mm * 72 / 25.4
+        izq = pymupdf.Rect(m, m, w / 2 - lomo / 2, h - m)
+        der = pymupdf.Rect(w / 2 + lomo / 2, m, w - m, h - m)
+        lista = ([None] if op.libro_portada else []) + list(pags)
+        if op.inverso:
+            lista = lista[::-1]
+        for i in range(0, len(lista), 2):
+            a = lista[i]
+            b = lista[i + 1] if i + 1 < len(lista) else None
+            if op.lectura_derecha:
+                a, b = b, a
+            hoja = out.new_page(width=w, height=h)
+            _colocar(hoja, izq, src, a, op)
+            _colocar(hoja, der, src, b, op)
+            if op.bordes:
+                hoja.draw_line((w / 2, m), (w / 2, h - m), color=(0.75, 0.75, 0.75), width=0.4, dashes="[3 3] 0")
+
+    elif op.modo == "folleto":
+        w, h = _tam_papel(op, src[pags[0]].rect, True)        # hoja horizontal doblada a la mitad
+        if PAPELES[op.papel][0] is None:                       # "igual que el documento": hoja = 2 páginas
+            pr = src[pags[0]].rect
+            w, h = 2 * min(pr.width, pr.height), max(pr.width, pr.height)
+        izq = pymupdf.Rect(m, m, w / 2 - m / 2, h - m)
+        der = pymupdf.Rect(w / 2 + m / 2, m, w - m, h - m)
+        for grupo in _cuadernillos(pags, op.hojas_por_cuadernillo):
+            for frente, reverso in _imposicion_folleto(grupo):
+                for (a, b) in (frente, reverso):
+                    if op.lectura_derecha:
+                        a, b = b, a
+                    hoja = out.new_page(width=w, height=h)
+                    _colocar(hoja, izq, src, a, op)
+                    _colocar(hoja, der, src, b, op)
+    src.close()
+    return out
+
+
+def _normalizada(src, n):
+    """Copia de la página con su rotación ya aplicada (para recortar el póster en coordenadas simples)."""
+    sp = src[n]
+    tmp = pymupdf.open()
+    p = tmp.new_page(width=sp.rect.width, height=sp.rect.height)
+    p.show_pdf_page(p.rect, src, n)
+    return tmp
+
+
+def plan_poster(rect_pagina, op):
+    """Calcula orientación de hoja, escala y tamaño final del póster."""
+    cols, filas = max(1, op.poster_cols), max(1, op.poster_filas)
+    m = _margen(op)
+    t = op.traslape_mm * 72 / 25.4
+    mejor = None
+    for horiz in (False, True):
+        w, h = _tam_papel(op, rect_pagina, horiz)
+        uw, uh = w - 2 * m, h - 2 * m                       # área imprimible de cada hoja
+        tot_w, tot_h = cols * uw - (cols - 1) * t, filas * uh - (filas - 1) * t
+        esc = min(tot_w / rect_pagina.width, tot_h / rect_pagina.height)
+        if mejor is None or esc > mejor["esc"] * 1.001:
+            mejor = {"horiz": horiz, "w": w, "h": h, "uw": uw, "uh": uh, "esc": esc, "m": m, "t": t}
+    p = mejor
+    p["cols"], p["filas"] = cols, filas
+    p["ancho_cm"] = rect_pagina.width * p["esc"] / 72 * 2.54
+    p["alto_cm"] = rect_pagina.height * p["esc"] / 72 * 2.54
+    return p
+
+
+def _letra_fila(i):
+    return "ABCDEFGHIJKL"[i] if i < 12 else str(i + 1)
+
+
+def _armar_poster(doc, pags, op):
+    src = _fuente(doc, op)
+    out = pymupdf.open()
+    op._mapa = {}
+    for n in pags:
+        base = _normalizada(src, n)
+        r = base[0].rect
+        p = plan_poster(r, op)
+        p["marcas"] = op.marcas_corte
+        cols, filas, esc, uw, uh, t, m = p["cols"], p["filas"], p["esc"], p["uw"], p["uh"], p["t"], p["m"]
+        tot_w, tot_h = r.width * esc, r.height * esc
+        area_w, area_h = cols * uw - (cols - 1) * t, filas * uh - (filas - 1) * t
+        ox, oy = (area_w - tot_w) / 2, (area_h - tot_h) / 2          # centrado dentro del mosaico
+        if op.hoja_guia:
+            _hoja_guia(out, base, p, n, len(pags) > 1)
+            _registrar(op, out[len(out) - 1], n)
+        for f in range(filas):
+            for c in range(cols):
+                hoja = out.new_page(width=p["w"], height=p["h"])
+                _registrar(op, hoja, n)
+                # región del póster (en puntos del póster) que cubre esta hoja
+                x0, y0 = c * (uw - t), f * (uh - t)
+                vis = pymupdf.Rect(x0, y0, x0 + uw, y0 + uh) & pymupdf.Rect(ox, oy, ox + tot_w, oy + tot_h)
+                if not vis.is_empty:
+                    clip = pymupdf.Rect((vis.x0 - ox) / esc, (vis.y0 - oy) / esc, (vis.x1 - ox) / esc, (vis.y1 - oy) / esc)
+                    destino = pymupdf.Rect(m + vis.x0 - x0, m + vis.y0 - y0, m + vis.x1 - x0, m + vis.y1 - y0)
+                    hoja.show_pdf_page(destino, base, 0, clip=clip)
+                _marcas_hoja(hoja, p, f, c, n if len(pags) > 1 else None)
+        base.close()
+    src.close()
+    return out
+
+
+def _marcas_hoja(hoja, p, f, c, num_pag):
+    w, h, m, t, uw, uh = p["w"], p["h"], p["m"], p["t"], p["uw"], p["uh"]
+    gris = (0.55, 0.55, 0.55)
+    etiqueta = f"{_letra_fila(f)}{c + 1}  ·  fila {f + 1} de {p['filas']}, columna {c + 1} de {p['cols']}"
+    if num_pag is not None:
+        etiqueta = f"Pág. {num_pag + 1} · " + etiqueta
+    if m >= 8:
+        hoja.insert_text((m, max(7, m - 3)), etiqueta, fontsize=min(6.5, m - 2), color=gris)
+    if p.get("marcas", True) and t > 0:
+        # línea punteada donde se recorta/encima la siguiente hoja (lado derecho e inferior)
+        if c < p["cols"] - 1:
+            x = m + uw - t
+            hoja.draw_line((x, m), (x, m + uh), color=gris, width=0.4, dashes="[2 3] 0")
+        if f < p["filas"] - 1:
+            y = m + uh - t
+            hoja.draw_line((m, y), (m + uw, y), color=gris, width=0.4, dashes="[2 3] 0")
+    if p.get("marcas", True):
+        L = min(10, m * 0.9)
+        for (x, y, dx, dy) in ((m, m, -1, -1), (m + uw, m, 1, -1), (m, m + uh, -1, 1), (m + uw, m + uh, 1, 1)):
+            hoja.draw_line((x + dx * 2, y), (x + dx * (2 + L), y), color=gris, width=0.3)
+            hoja.draw_line((x, y + dy * 2), (x, y + dy * (2 + L)), color=gris, width=0.3)
+
+
+def _hoja_guia(out, base, p, n, varias):
+    """Primera hoja: miniatura del póster con la cuadrícula y la letra/número de cada hoja."""
+    w, h = _tam_papel_guia(p)
+    hoja = out.new_page(width=w, height=h)
+    titulo = "Guía de armado del póster" + (f" · página {n + 1}" if varias else "")
+    hoja.insert_text((40, 52), titulo, fontsize=16, color=(0.12, 0.13, 0.19))
+    sub = (f"{p['cols']} × {p['filas']} hojas  ·  tamaño final aprox. {p['ancho_cm']:.0f} × {p['alto_cm']:.0f} cm"
+           f"  ·  traslape {p['t'] / 72 * 25.4:.0f} mm")
+    hoja.insert_text((40, 72), sub, fontsize=9.5, color=(0.43, 0.44, 0.5))
+    r = base[0].rect
+    caja = pymupdf.Rect(40, 92, w - 40, h - 70)
+    f = min(caja.width / r.width, caja.height / r.height)
+    dw, dh = r.width * f, r.height * f
+    dest = pymupdf.Rect(caja.x0 + (caja.width - dw) / 2, caja.y0, caja.x0 + (caja.width - dw) / 2 + dw, caja.y0 + dh)
+    hoja.show_pdf_page(dest, base, 0)
+    rosa = (0.9, 0.33, 0.49)
+    for i in range(p["cols"] + 1):
+        x = dest.x0 + dw * i / p["cols"]
+        hoja.draw_line((x, dest.y0), (x, dest.y1), color=rosa, width=0.8)
+    for j in range(p["filas"] + 1):
+        y = dest.y0 + dh * j / p["filas"]
+        hoja.draw_line((dest.x0, y), (dest.x1, y), color=rosa, width=0.8)
+    tam = max(5, min(14, dw / p["cols"] / 4))
+    for j in range(p["filas"]):
+        for i in range(p["cols"]):
+            cx = dest.x0 + dw * (i + 0.5) / p["cols"]
+            cy = dest.y0 + dh * (j + 0.5) / p["filas"]
+            txt = f"{_letra_fila(j)}{i + 1}"
+            ancho = pymupdf.get_text_length(txt, fontsize=tam)
+            hoja.draw_rect(pymupdf.Rect(cx - ancho / 2 - 3, cy - tam * 0.8, cx + ancho / 2 + 3, cy + tam * 0.45),
+                           color=None, fill=(1, 1, 1), fill_opacity=0.85)
+            hoja.insert_text((cx - ancho / 2, cy + tam * 0.3), txt, fontsize=tam, color=rosa)
+    hoja.insert_text((40, h - 44), "Recorta por la línea punteada de cada hoja y pega encima de la siguiente "
+                                   "(de izquierda a derecha y de arriba hacia abajo).", fontsize=8.5,
+                     color=(0.43, 0.44, 0.5))
+
+
+def _tam_papel_guia(p):
+    return p["w"], p["h"]
+
+
+def _cuadernillos(pags, hojas):
+    if not hojas or hojas <= 0:
+        return [pags]
+    por = hojas * 4
+    return [pags[i:i + por] for i in range(0, len(pags), por)]
+
+
+def _imposicion_folleto(pags):
+    """Orden de folleto clásico (grapa al centro). Rellena con blancas hasta múltiplo de 4.
+    Devuelve por hoja: ((izq, der) del frente, (izq, der) del reverso)."""
+    lista = list(pags) + [None] * ((-len(pags)) % 4)
+    n = len(lista)
+    hojas = []
+    for i in range(n // 4):
+        frente = (lista[n - 1 - 2 * i], lista[2 * i])
+        reverso = (lista[2 * i + 1], lista[n - 2 - 2 * i])
+        hojas.append((frente, reverso))
+    return hojas
+
+
+def resumen(doc, op):
+    pags = paginas_seleccionadas(doc, op)
+    if op.modo == "poster":
+        r = doc[pags[0]].rect
+        p = plan_poster(r, op)
+        hojas = p["cols"] * p["filas"] * len(pags) + (len(pags) if op.hoja_guia else 0)
+        txt = (f"Póster {p['cols']}×{p['filas']} · {p['ancho_cm']:.0f} × {p['alto_cm']:.0f} cm aprox. · "
+               f"{hojas} hoja(s){' con guía' if op.hoja_guia else ''}")
+        return txt + (f" · {len(pags)} páginas" if len(pags) > 1 else "")
+    if op.modo == "libro":
+        caras = (len(pags) + (1 if op.libro_portada else 0) + 1) // 2
+        if op.duplex != "no":
+            return f"{len(pags)} páginas → {caras} cara(s) 2 en 1 en {-(-caras // 2)} hoja(s)"
+        return f"{len(pags)} páginas → {caras} hoja(s) 2 en 1"
+    if op.modo == "folleto":
+        lados = sum(len(g) + (-len(g)) % 4 for g in _cuadernillos(pags, op.hojas_por_cuadernillo)) // 2
+        hojas = lados // 2
+        return f"{len(pags)} páginas → {hojas} hoja(s) doble cara, dobladas a la mitad"
+    if op.modo == "nup":
+        lados = -(-len(pags) // op.por_hoja)
+    else:
+        lados = len(pags)
+    if op.duplex != "no":
+        return f"{len(pags)} páginas → {lados} cara(s) en {-(-lados // 2)} hoja(s)"
+    return f"{len(pags)} páginas → {lados} hoja(s)"
+
+
+# ------------------------------------------------------------ impresión en Windows
+ERROR_DIRECTA = ""
+
+
+def hay_impresion_directa():
+    global ERROR_DIRECTA
+    if not sys.platform.startswith("win"):
+        return False
+    try:
+        import win32print, win32gui  # noqa: F401   (ya no usa win32ui: así no depende de MFC)
+        return True
+    except Exception as ex:
+        ERROR_DIRECTA = str(ex)
+        return False
+
+
+ERROR_IMPRESORAS = ""          # último problema al leer las impresoras (se muestra en la ventana)
+
+
+def _impresoras_pywin32():
+    import win32print
+    flags = win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS
+    return [p[2] for p in win32print.EnumPrinters(flags)]
+
+
+def _impresoras_ctypes():
+    """Lo mismo que EnumPrinters pero directo con la API de Windows (no depende de pywin32)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class INFO4(ctypes.Structure):
+        _fields_ = [("pPrinterName", wintypes.LPWSTR), ("pServerName", wintypes.LPWSTR),
+                    ("Attributes", wintypes.DWORD)]
+
+    f = ctypes.WinDLL("winspool.drv", use_last_error=True).EnumPrintersW
+    flags = 0x2 | 0x4                                  # LOCAL | CONNECTIONS
+    necesario, cuantos = wintypes.DWORD(), wintypes.DWORD()
+    f(flags, None, 4, None, 0, ctypes.byref(necesario), ctypes.byref(cuantos))
+    if not necesario.value:
+        err = ctypes.get_last_error()
+        if err and err != 122:                         # 122 = búfer pequeño (normal)
+            raise OSError(err, ctypes.FormatError(err))
+        return []
+    buf = ctypes.create_string_buffer(necesario.value)
+    if not f(flags, None, 4, buf, necesario, ctypes.byref(necesario), ctypes.byref(cuantos)):
+        err = ctypes.get_last_error()
+        raise OSError(err, ctypes.FormatError(err))
+    arr = ctypes.cast(buf, ctypes.POINTER(INFO4))
+    return [arr[i].pPrinterName for i in range(cuantos.value)]
+
+
+def _impresoras_registro():
+    """Último recurso: la lista que Windows guarda para el usuario."""
+    import winreg
+    nombres = []
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows NT\CurrentVersion\Devices") as k:
+        i = 0
+        while True:
+            try:
+                nombres.append(winreg.EnumValue(k, i)[0])
+            except OSError:
+                break
+            i += 1
+    return nombres
+
+
+def _predeterminada():
+    try:
+        import win32print
+        return win32print.GetDefaultPrinter()
+    except Exception:
+        pass
+    try:
+        import ctypes
+        from ctypes import wintypes
+        n = wintypes.DWORD(0)
+        g = ctypes.WinDLL("winspool.drv").GetDefaultPrinterW
+        g(None, ctypes.byref(n))
+        buf = ctypes.create_unicode_buffer(n.value or 1)
+        if g(buf, ctypes.byref(n)):
+            return buf.value
+    except Exception:
+        pass
+    return None
+
+
+def cola_impresion_activa():
+    """True/False si se puede saber si el servicio «Cola de impresión» está corriendo; None si no se sabe."""
+    try:
+        import subprocess
+        r = subprocess.run(["sc", "query", "Spooler"], capture_output=True, text=True,
+                           creationflags=0x08000000, timeout=5)
+        if "RUNNING" in r.stdout:
+            return True
+        if "STOPPED" in r.stdout or "STOP_PENDING" in r.stdout:
+            return False
+    except Exception:
+        pass
+    return None
+
+
+def listar_impresoras():
+    """Devuelve (nombres, predeterminada). Prueba tres caminos para que nunca se quede vacía sin motivo."""
+    global ERROR_IMPRESORAS
+    ERROR_IMPRESORAS = ""
+    errores = []
+    nombres = []
+    for metodo in (_impresoras_pywin32, _impresoras_ctypes, _impresoras_registro):
+        try:
+            nombres = [n for n in metodo() if n]
+        except Exception as ex:
+            errores.append(f"{metodo.__name__}: {ex}")
+            continue
+        if nombres:
+            break
+    nombres = list(dict.fromkeys(nombres))
+    if not nombres:
+        if cola_impresion_activa() is False:
+            ERROR_IMPRESORAS = ("El servicio «Cola de impresión» de Windows está detenido. "
+                                "Inícialo (Servicios › Cola de impresión › Iniciar) y vuelve a abrir esta ventana.")
+        elif errores:
+            ERROR_IMPRESORAS = "No se pudieron leer las impresoras: " + errores[0]
+        else:
+            ERROR_IMPRESORAS = "Windows no reporta ninguna impresora instalada en este equipo."
+    pred = _predeterminada()
+    if pred not in nombres:
+        pred = nombres[0] if nombres else None
+    return nombres, pred
+
+
+def propiedades_impresora(hwnd, impresora, devmode=None):
+    """Abre la ventana de propiedades del controlador. Devuelve el DEVMODE elegido o None."""
+    import win32print
+    h = win32print.OpenPrinter(impresora)
+    try:
+        if devmode is None:
+            devmode = win32print.GetPrinter(h, 2)["pDevMode"]
+        r = win32print.DocumentProperties(hwnd, h, impresora, devmode, devmode,
+                                          DM_IN_PROMPT | DM_IN_BUFFER | DM_OUT_BUFFER)
+        return devmode if r == 1 else None      # 1 = Aceptar
+    finally:
+        win32print.ClosePrinter(h)
+
+
+DM_ORIENTATION, DM_PAPERSIZE, DM_COPIES, DM_COLOR, DM_DUPLEX = 0x1, 0x2, 0x100, 0x800, 0x1000
+# banderas de DocumentProperties (wingdi.h); pywin32 no siempre las expone en win32print
+DM_OUT_BUFFER, DM_IN_PROMPT, DM_IN_BUFFER = 2, 4, 8
+
+
+def _devmode(impresora, op, horizontal, base=None, gris=None):
+    import win32print
+    h = win32print.OpenPrinter(impresora)
+    try:
+        dm = base or win32print.GetPrinter(h, 2)["pDevMode"]
+        dm.Orientation = 2 if horizontal else 1
+        dm.Fields |= DM_ORIENTATION
+        codigo = PAPELES[op.papel][1]
+        if codigo:
+            dm.PaperSize = codigo
+            dm.Fields |= DM_PAPERSIZE
+        dm.Copies = 1
+        dm.Fields |= DM_COPIES
+        gris = op.grises if gris is None else gris
+        dm.Color = 1 if gris else 2           # 1 = monocromo, 2 = color
+        dm.Fields |= DM_COLOR
+        if op.duplex in ("largo", "corto"):
+            dm.Duplex = 2 if op.duplex == "largo" else 3
+            dm.Fields |= DM_DUPLEX
+        elif op.duplex in ("no", "manual"):
+            dm.Duplex = 1
+            dm.Fields |= DM_DUPLEX
+        try:
+            win32print.DocumentProperties(0, h, impresora, dm, dm, DM_IN_BUFFER | DM_OUT_BUFFER)
+        except Exception:
+            pass
+        return dm
+    finally:
+        win32print.ClosePrinter(h)
+
+
+SOLO_BN = set()          # impresoras marcadas «usar siempre en blanco y negro» (pestaña Configuración)
+
+
+def solo_bn(impresora):
+    return bool(impresora) and impresora in SOLO_BN
+
+
+def dos_impresoras(op):
+    return bool(op.impresora_bn) and op.impresora_bn != op.impresora and op.modo_color != "color"
+
+
+def plan_impresion(trabajo, op, paginas=None):
+    """Decide qué hojas van a qué impresora y en qué orden.
+    Devuelve (trabajos, mixtas): trabajos = [(impresora, gris, [hojas])]; mixtas = hojas que a doble
+    cara tienen una cara a color y otra en B/N (van completas a la impresora de color)."""
+    paginas = list(range(len(trabajo))) if paginas is None else list(paginas)
+    duplex = op.duplex in ("largo", "corto")
+    gris = {p: hoja_gris(op, p) for p in paginas}
+    mixtas = 0
+    if duplex:                         # una hoja física no se puede partir entre dos impresoras
+        for k in range(0, len(paginas), 2):
+            par = paginas[k:k + 2]
+            if len(par) == 2 and gris[par[0]] != gris[par[1]]:
+                mixtas += 1
+                gris[par[0]] = gris[par[1]] = False
+    copias = max(1, op.copias)
+    if op.intercalar:
+        juegos = [paginas] * copias
+    else:
+        juegos = [[p for p in paginas for _ in range(copias)]]
+    trabajos = []
+    dos = dos_impresoras(op)
+    for juego in juegos:
+        if dos:
+            # cada impresora recibe sus hojas en orden; un trabajo por impresora y por juego
+            for g in (False, True):
+                hojas = [p for p in juego if gris[p] == g]
+                if hojas:
+                    trabajos.append((op.impresora_bn if g else op.impresora, g, hojas))
+        else:
+            for p in juego:            # tramos seguidos con el mismo modo de color, en orden
+                if trabajos and trabajos[-1][1] == gris[p] and trabajos[-1][0] == op.impresora:
+                    trabajos[-1][2].append(p)
+                else:
+                    trabajos.append((op.impresora, gris[p], [p]))
+    if not dos and op.intercalar and copias > 1:
+        # unir tramos iguales consecutivos que vienen de juegos distintos
+        unidos = []
+        for t in trabajos:
+            if unidos and unidos[-1][0] == t[0] and unidos[-1][1] == t[1]:
+                unidos[-1][2].extend(t[2])
+            else:
+                unidos.append((t[0], t[1], list(t[2])))
+        trabajos = unidos
+    return trabajos, mixtas
+
+
+def guia_intercalar(trabajo, op, paginas=None):
+    """Texto que explica qué hojas salen de cada impresora, para juntarlas en orden."""
+    trabajos, mixtas = plan_impresion(trabajo, op, paginas)
+    paginas = list(range(len(trabajo))) if paginas is None else list(paginas)
+    gris = {}
+    for _, g, hojas in trabajos:
+        for p in hojas:
+            gris[p] = g
+    tramos = []
+    for p in paginas:
+        g = gris.get(p, False)
+        if tramos and tramos[-1][0] == g and tramos[-1][2] == p - 1:
+            tramos[-1][2] = p
+        else:
+            tramos.append([g, p, p])
+    nombre = lambda g: (op.impresora_bn if (g and dos_impresoras(op)) else op.impresora) or "PDF"
+    lineas = []
+    for g, a, b in tramos:
+        rango = f"Hoja {a + 1}" if a == b else f"Hojas {a + 1} a {b + 1}"
+        lineas.append(f"{rango}: {'BLANCO Y NEGRO' if g else 'COLOR'}  →  {nombre(g)}")
+    n_bn = sum(1 for p in paginas if gris.get(p))
+    resumen = (f"{len(paginas) - n_bn} hoja(s) a color · {n_bn} en blanco y negro"
+               + (f" · {mixtas} hoja(s) a doble cara con caras mezcladas van a color" if mixtas else ""))
+    return resumen, lineas
+
+
+def imprimir_windows(trabajo, op, titulo="Documento", paginas=None, progreso=None, devmode_base=None,
+                     devmode_bn=None):
+    """Envía las hojas a la(s) impresora(s). Las hojas a color y las de blanco y negro se mandan en
+    trabajos separados, cada uno con el modo de color correcto, para que el blanco y negro use solo
+    tinta negra. Con dos impresoras, cada una recibe solo sus hojas, en orden."""
+    trabajos, _ = plan_impresion(trabajo, op, paginas)
+    if not trabajos:
+        return
+    duplex = op.duplex in ("largo", "corto")
+    total, hechas = sum(len(h) for _, _, h in trabajos), [0]
+
+    def avance():
+        hechas[0] += 1
+        if progreso:
+            progreso(hechas[0], total)
+
+    for k, (impresora, gris, hojas) in enumerate(trabajos):
+        if duplex and len(hojas) % 2 and len(trabajos) > 1:
+            hojas = hojas + [None]          # cada trabajo empieza en hoja nueva al imprimir a doble cara
+        etiqueta = titulo if len(trabajos) == 1 else f"{titulo} ({k + 1}/{len(trabajos)} · {'B/N' if gris else 'color'})"
+        base = devmode_bn if (gris and dos_impresoras(op)) else devmode_base
+        gris = gris or solo_bn(impresora)      # impresora de color usada como blanco y negro
+        _imprimir_tramo(trabajo, op, hojas, gris, etiqueta, base, avance, impresora)
+
+
+def _imprimir_tramo(trabajo, op, hojas, gris, titulo, devmode_base, avance, impresora=None):
+    import win32gui
+    import win32print
+    from PIL import Image, ImageWin
+    PHYSICALWIDTH, PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, LOGPIXELSX = 110, 111, 112, 113, 88
+
+    primera = next((trabajo[p].rect for p in hojas if p is not None), trabajo[0].rect)
+    horizontal = primera.width > primera.height
+    impresora = impresora or op.impresora
+    dm = _devmode(impresora, op, horizontal, devmode_base, gris)
+    hdc = win32gui.CreateDC("WINSPOOL", impresora, dm)
+    try:
+        fis_w = win32print.GetDeviceCaps(hdc, PHYSICALWIDTH)
+        fis_h = win32print.GetDeviceCaps(hdc, PHYSICALHEIGHT)
+        off_x = win32print.GetDeviceCaps(hdc, PHYSICALOFFSETX)
+        off_y = win32print.GetDeviceCaps(hdc, PHYSICALOFFSETY)
+        dpi_imp = win32print.GetDeviceCaps(hdc, LOGPIXELSX)
+        dpi = min(op.dpi, dpi_imp or op.dpi)
+        win32print.StartDoc(hdc, (titulo, None, None, 0))
+        try:
+            for p in hojas:
+                win32print.StartPage(hdc)
+                if p is not None:
+                    cs = pymupdf.csGRAY if gris else pymupdf.csRGB
+                    pix = trabajo[p].get_pixmap(dpi=dpi, colorspace=cs, alpha=False)
+                    img = Image.frombytes("L" if gris else "RGB", (pix.width, pix.height), pix.samples)
+                    del pix
+                    if (img.width > img.height) != (fis_w > fis_h) and abs(img.width - img.height) > 2:
+                        img = img.rotate(90, expand=True)
+                    esc = min(fis_w / img.width, fis_h / img.height)
+                    w, h = int(img.width * esc), int(img.height * esc)
+                    x0 = (fis_w - w) // 2 - off_x
+                    y0 = (fis_h - h) // 2 - off_y
+                    ImageWin.Dib(img).draw(hdc, (x0, y0, x0 + w, y0 + h))   # L o RGB, sin copiar
+                    del img
+                    avance()
+                win32print.EndPage(hdc)
+        except Exception:
+            try:
+                win32print.AbortDoc(hdc)
+            except Exception:
+                pass
+            raise
+        win32print.EndDoc(hdc)
+    finally:
+        win32gui.DeleteDC(hdc)
+
+
+def version_para_guardar(trabajo, op, dpi=200):
+    """Copia del trabajo donde las hojas en blanco y negro quedan realmente en escala de grises."""
+    if not any(hoja_gris(op, i) for i in range(len(trabajo))):
+        return trabajo
+    out = pymupdf.open()
+    for i, page in enumerate(trabajo):
+        if hoja_gris(op, i):
+            pix = page.get_pixmap(dpi=dpi, colorspace=pymupdf.csGRAY, alpha=False)
+            nueva = out.new_page(width=page.rect.width, height=page.rect.height)
+            nueva.insert_image(nueva.rect, stream=pix.tobytes("jpeg", jpg_quality=85))
+        else:
+            out.insert_pdf(trabajo, from_page=i, to_page=i)
+    return out
+
+
+def guardar_trabajo(trabajo, ruta):
+    trabajo.save(ruta, garbage=3, deflate=True)
+    return ruta
+
+
+def imprimir_con_programa_predeterminado(ruta):
+    if sys.platform.startswith("win"):
+        os.startfile(ruta, "print")
+    else:
+        raise RuntimeError("Solo disponible en Windows.")
+
+
+# ---------------------------------------------------------------- repartir varios archivos entre impresoras
+MODOS_REPARTO = {
+    "equilibrado": "Equilibrado por hojas (terminan casi al mismo tiempo)",
+    "bloques": "En bloques seguidos (más fácil de juntar en orden)",
+    "color": "Por color (los de color a impresoras de color, los de B/N a las de B/N)",
+}
+
+
+def repartir_archivos(archivos, impresoras, modo="equilibrado"):
+    """archivos: [(indice, hojas, tiene_color)]; impresoras: [(nombre, es_bn)].
+    Devuelve {nombre_impresora: [indices en orden original]}."""
+    nombres = [n for n, _ in impresoras]
+    plan = {n: [] for n in nombres}
+    if not nombres or not archivos:
+        return plan
+    carga = {n: 0 for n in nombres}
+
+    def equilibrar(lista, destino):
+        for i, hojas, _ in sorted(lista, key=lambda a: -a[1]):
+            n = min(destino, key=lambda x: (carga[x], nombres.index(x)))
+            plan[n].append(i)
+            carga[n] += hojas
+
+    if modo == "bloques":
+        total = sum(h for _, h, _ in archivos) or 1
+        acumulado = 0
+        for i, hojas, _ in archivos:
+            mitad = acumulado + hojas / 2
+            k = min(len(nombres) - 1, int(mitad / total * len(nombres)))
+            plan[nombres[k]].append(i)
+            acumulado += hojas
+    elif modo == "color":
+        de_color = [n for n, bn in impresoras if not bn] or nombres
+        de_bn = [n for n, bn in impresoras if bn] or nombres
+        equilibrar([a for a in archivos if a[2]], de_color)
+        equilibrar([a for a in archivos if not a[2]], de_bn)
+    else:
+        equilibrar(archivos, nombres)
+    for n in plan:
+        plan[n].sort()
+    return plan
+
+
+def orden_de_envio(plan):
+    """Intercala los archivos de cada impresora (1º de cada una, luego el 2º…) para que todas
+    empiecen a imprimir lo antes posible."""
+    colas = [(n, list(ids)) for n, ids in plan.items() if ids]
+    orden = []
+    while any(ids for _, ids in colas):
+        for n, ids in colas:
+            if ids:
+                orden.append((n, ids.pop(0)))
+    return orden

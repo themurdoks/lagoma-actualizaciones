@@ -1,0 +1,145 @@
+LECTOR PDF LA GOMA — versión 6.6 (para la papelería)
+
+NOVEDADES DE LA VERSIÓN 6.6
+  • Ventana de imprimir (Sencillo): «¿Hoja vertical u horizontal?» con botones grandes:
+    Automático (cada página como viene), Vertical u Horizontal. La página se coloca derecha
+    en la hoja elegida. Se puede dejar un valor fijo en Configuración › Impresión › Hoja.
+
+NOVEDADES DE LA VERSIÓN 6.5
+  • Corregido: PDF con páginas «giradas» por dentro (muy común en documentos de gobierno o escaneados)
+    salían de lado en la vista previa y al imprimir. Ahora salen derechos en todos los modos
+    (normal, varias por hoja, libro, folleto, póster, cambiar tamaño).
+
+NOVEDADES DE LA VERSIÓN 6.4 — más estético
+  • Tarjetas y paneles con esquinas redondeadas y sombra suave (inicio, acciones rápidas, recientes,
+    asistente, configuración y avisos).
+  • Efecto «vidrio esmerilado» ligero en los paneles del inicio.
+  • Avisos que aparecen deslizándose desde abajo.
+  • Windows 11: barra de título oscura en los temas oscuros, esquinas redondeadas y borde del color del tema.
+
+NOVEDADES DE LA VERSIÓN 6.3
+  • Un solo catálogo de 14 tareas: mismo nombre, ícono y color en Acciones rápidas, el asistente y el modo fácil.
+  • ACCIONES RÁPIDAS = tus atajos: «✎ Personalizar» para elegir 8 y su orden (F2, F4–F9, F12), o
+    «Automático» para que aparezcan las que más usas. Hacen la tarea directo.
+  • «¿Qué quieres hacer?» = la guía completa: «Lo más usado» arriba y todas las tareas por grupo
+    (Imprimir, Convertir, Organizar, Firmar y proteger). Si ya tienes un PDF abierto, ofrece usarlo.
+  • MODO FÁCIL (Configuración › General): el inicio muestra todas las tareas con tarjetas grandes.
+  • Optimización: el logotipo se guarda ya dibujado, así el programa abre sin cargar Pillow.
+
+NOVEDADES DE LA VERSIÓN 6.2
+  • Ctrl+P funciona en todas partes: con un documento abierto lo imprime; sin documento te pide cuál
+    (PDF, Word o foto). Dentro de la ventana de imprimir, Ctrl+P otra vez = Imprimir.
+    En «Imprimir varios», Ctrl+P = Imprimir todo. Los atajos funcionan aunque esté Bloq Mayús.
+
+NOVEDADES DE LA VERSIÓN 6.1
+  • ASISTENTE «¿Qué quieres hacer?» (botón en el inicio o Menú › Papelería): tarjetas grandes con
+    8 tareas comunes y una guía en 2 pasos. Se puede mostrar al abrir el programa (Configuración › General).
+  • HISTORIAL DE IMPRESIONES (Ctrl+H, en el ticket «Hoy» o en Herramientas): fecha, hora, archivo,
+    impresora, hojas a color y en B/N y tipo de impresión. Filtros Hoy / Ayer / 7 días / Este mes /
+    Mes pasado / Todo, búsqueda, totales y Exportar a Excel (con fórmulas de total).
+
+NOVEDADES DE LA VERSIÓN 6 — diseño minimalista y fácil para todas las edades
+  • Fondos lisos y limpios (la cuadrícula se puede volver a activar en Configuración › General).
+  • Letras más grandes y con mejor contraste; en Configuración › General: Tamaño del texto
+    Normal / Grande / Muy grande.
+  • Botones con nombre, no solo con ícono: Deshacer, Guardar, Imprimir, Abrir; y en el riel de la
+    izquierda: Mover, Resaltar, Subrayar, Nota, Texto, Firmar, Páginas, Buscar.
+  • Ventana de imprimir «Sencillo»: preguntas claras (¿En qué impresora? ¿Qué páginas? ¿Cuántas copias?
+    ¿A color o en blanco y negro? ¿Por un lado o por los dos? Tamaño de papel). «Todas las opciones»
+    sigue teniendo folleto, póster, varias por hoja, dos impresoras, etc. Recuerda la última vista.
+
+NOVEDADES DE LA VERSIÓN 5
+  • Instalado abre mucho más rápido: se instala «en carpeta» y ya no se descomprime cada vez.
+  • OCR en varios núcleos a la vez (en un i5 de 4 núcleos, unas 3 veces más rápido).
+  • Impresoras: se leen por tres caminos distintos; si Windows no deja verlas, la ventana dice por qué.
+    Ya no depende de MFC (por eso en algunos equipos no aparecía ninguna impresora).
+  • Pensado para pantallas Full HD (1920×1080): abre maximizado y las ventanas se ajustan a la pantalla.
+  • Memoria ajustada para equipos de 8 GB.
+  • Word e imágenes a PDF: arrastra .docx/.doc o fotos, ordénalas y crea un solo PDF.
+    Con Microsoft Word instalado queda idéntico; sin Word, los .docx se convierten igual (básico).
+  • Al terminar de imprimir la ventana se cierra sola y aparece un aviso «Enviado a la impresora».
+  • Actualizar es automático: al abrir el .exe nuevo reemplaza la versión instalada (y cierra la vieja si
+    estaba abierta). La versión se ve debajo del logo («Lector PDF · v5.1»).
+  • Corregido el aviso «Failed to remove temporary directory _MEI…» al reiniciar o abrir la versión instalada.
+  • Nueva pestaña «Configuración» (arriba a la derecha, o Ctrl+,): impresoras y valores de impresión,
+    OCR (resolución, idioma, núcleos), Word e imágenes a PDF, memoria, apariencia y restablecer.
+  • Pantalla de inicio nueva, estilo punto de venta: saludo, barra para soltar archivos, 8 acciones
+    rápidas con teclas F, recientes con vista previa y el ticket «Hoy en el mostrador» (archivos abiertos,
+    hojas impresas a color y en B/N, conversiones e impresoras configuradas).
+  • REPARTIR ENTRE VARIAS IMPRESORAS (Imprimir varios): cada archivo va completo a una impresora y todas
+    imprimen al mismo tiempo. Modos: equilibrado por hojas, en bloques seguidos o por color. Antes de
+    imprimir muestra un ticket por impresora que sirve de guía para juntar las hojas.
+  • Impresoras de color «Siempre B/N» (Configuración › Impresión › Cada impresora): todo lo que se les
+    manda sale en grises. Para ahorrar tinta de color activa también «Solo negro/Escala de grises» en
+    sus Propiedades, si el controlador lo tiene.
+  • La pestaña Configuración tiene un tache (✕) arriba a la izquierda (o Esc) para regresar.
+  • Arranque más rápido (Pillow se carga solo cuando se usa) e impresión en B/N con menos memoria.
+  • Se quitó el cotizador de impresión.
+  • IMPRIMIR VARIOS ARCHIVOS: agrega PDF, Word y fotos, elige las opciones una vez y se imprimen todos.
+  • PDF A WORD: con Microsoft Word queda casi igual; sin Word se pasa texto, tablas e imágenes (y OCR
+    para páginas escaneadas).
+  • CONTRASEÑAS: guardar una copia protegida (AES 256) o quitar la contraseña si la conoces.
+    Al abrir un PDF protegido y guardarlo, conserva su contraseña.
+  • CAMBIAR TAMAÑO DE PÁGINAS: todo a carta, oficio, A4… sin que se corte (todas, solo las distintas o un rango).
+  • Menú › Apariencia y colores: 15 temas (8 claros y 7 oscuros) además de «Como Windows».
+====================================================
+
+CÓMO OBTENER EL PROGRAMA
+  1) Instala Python 3 de https://www.python.org/downloads/
+     (marca la casilla "Add python.exe to PATH"). Solo en la PC donde vas a crear el .exe.
+  2) Doble clic en  1_CREAR_EXE.bat  (tarda unos minutos, necesita internet).
+     Al terminar aparece  "Lector PDF La Goma.exe"  en esta carpeta.
+  3) Abre ese .exe: la primera vez te ofrece INSTALARSE en el equipo.
+       • Queda en el menú Inicio y en el escritorio
+       • Aparece en «Abrir con» para cualquier PDF
+       • Puedes hacerlo tu visor predeterminado (te abre la Configuración de Windows)
+       • Se quita desde Configuración › Aplicaciones, como cualquier programa
+       • No pide permisos de administrador
+     Para actualizar a una versión nueva: abre el .exe nuevo y elige «Actualizar».
+
+  (2_PROBAR_sin_exe.bat abre el programa directo con Python, sin crear el .exe)
+
+LO NUEVO EN ESTA VERSIÓN
+  • FOTOS DEL CELULAR A PDF — recorta la hoja, la endereza, quita sombras y la deja
+    como escaneo. Filtros: Mejorado, Escaneo B/N, Escala de grises, Original.
+    Acepta JPG, PNG y fotos de iPhone (HEIC). También puedes arrastrar las fotos a la ventana.
+  • COMPRIMIR PDF — Ligera, Recomendada o Máxima, con el tamaño antes y después.
+    Ideal para correo, SAT, escuelas y portales con límite de tamaño.
+  • PESTAÑAS — varios PDF abiertos a la vez (Ctrl+Tab para cambiar, Ctrl+W para cerrar).
+    Si el programa ya está abierto y das doble clic en otro PDF, se abre en una pestaña nueva.
+  • MODO OSCURO — igual que el punto de venta: Menú › Apariencia (Automático, Claro u Oscuro).
+
+IMPRESIÓN (Ctrl+P)
+  • Rangos libres: 4-20, 40-60 · 1, 3, 5 · 10- (de la 10 al final)
+  • Color por rangos: por ejemplo 1-6 a color y 7-12, 40-60 en blanco y negro.
+    Cada tramo se manda a la impresora en orden y con su modo de color, para que el
+    blanco y negro use solo tinta negra.
+  • Libro (2 en 1): dos páginas seguidas en cada hoja, como libro abierto
+    (con opción de portada sola y espacio de lomo).
+  • Póster en mosaico: 2×2, 3×3 … hasta 12×12, o la combinación que quieras (4×2, 3×5…).
+    Muestra el tamaño final en cm, deja traslape para pegar, marcas de corte y una
+    hoja guía que dice dónde va cada hoja (A1, A2, B1…).
+  • DOS IMPRESORAS: marca «Usar otra impresora para las hojas en blanco y negro».
+    Las hojas a color salen por una (ej. la Epson) y las de B/N por otra (ej. una láser),
+    eligiendo por rangos o en automático (el programa detecta qué páginas llevan color).
+    Cada hoja puede llevar su número en la esquina y al final aparece una guía para
+    juntarlas en orden. «Guardar como PDF» también crea un archivo _COLOR y otro _BN.
+  • También: folleto, varias páginas por hoja, doble cara automática o manual.
+
+OCR (RECONOCER TEXTO DE PDFs ESCANEADOS)
+  Ya viene integrado en el programa (español e inglés): no hay que instalar nada.
+  «Hacer PDF buscable» conserva el escaneo tal cual y le agrega el texto para buscar,
+  copiar y extraer tablas. Solo procesa las páginas que no tienen texto.
+
+RENDIMIENTO
+  • El programa pesa menos de la mitad que antes y abre más rápido.
+  • Las miniaturas se van llenando mientras ya puedes leer; las páginas siguiente y
+    anterior se preparan solas para pasar de página al instante.
+  • En PDF muy grandes, «Deshacer» guarda menos pasos para no llenar la memoria.
+
+TODO LO DEMÁS
+  Imprimir con vista previa, folleto y varias páginas por hoja · buscar y resaltar ·
+  organizar, combinar y dividir páginas · tablas a Excel · comentarios · firma dibujada ·
+  Ctrl+Z deshace · F1 guía rápida.
+
+NOTA: la firma dibujada es una imagen de tu firma, no la e.firma del SAT.

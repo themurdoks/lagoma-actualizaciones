@@ -1,0 +1,240 @@
+"""
+Instalación en Windows desde el propio .exe (sin programas extra):
+copia el programa a la carpeta de programas del usuario, crea accesos directos,
+lo registra en «Abrir con» / «Aplicaciones predeterminadas» y en «Agregar o quitar programas».
+No pide permisos de administrador (todo es por usuario).
+"""
+import os
+import shutil
+import subprocess
+import sys
+
+VERSION = "6.6"
+NOMBRE = "Lector PDF La Goma"
+EXE = f"{NOMBRE}.exe"
+APP_ID = "LectorPDFLaGoma"
+PROGID = "LaGoma.PDF"
+CARPETA = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "Programs", APP_ID)
+DESTINO = os.path.join(CARPETA, EXE)
+CLAVE_DESINST = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{APP_ID}"
+CLAVE_CAP = r"Software\LaGoma\LectorPDF\Capabilities"
+SIN_VENTANA = 0x08000000
+
+
+def es_windows():
+    return sys.platform.startswith("win")
+
+
+def es_exe():
+    return bool(getattr(sys, "frozen", False))
+
+
+def esta_instalado():
+    return es_windows() and os.path.exists(DESTINO)
+
+
+def version_instalada():
+    """Versión registrada de la copia instalada (o None)."""
+    if not esta_instalado():
+        return None
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, CLAVE_DESINST) as k:
+            return str(winreg.QueryValueEx(k, "DisplayVersion")[0])
+    except OSError:
+        return "anterior"
+
+
+def cerrar_otras_ventanas():
+    """Cierra a la fuerza otras ventanas abiertas del programa (otra versión). Devuelve True si cerró algo."""
+    if not es_windows():
+        return False
+    import time
+    yo, padre = os.getpid(), os.getppid()
+    r = subprocess.run(["taskkill", "/F", "/T", "/FI", f"IMAGENAME eq {EXE}",
+                        "/FI", f"PID ne {yo}", "/FI", f"PID ne {padre}"],
+                       capture_output=True, text=True, creationflags=SIN_VENTANA)
+    time.sleep(1.2)
+    return r.returncode == 0
+
+
+def corriendo_instalado():
+    return es_exe() and os.path.normcase(os.path.abspath(sys.executable)) == os.path.normcase(DESTINO)
+
+
+def _ps(script):
+    subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
+                   capture_output=True, creationflags=SIN_VENTANA)
+
+
+def _q(t):
+    return "'" + t.replace("'", "''") + "'"
+
+
+def _accesos(escritorio=True):
+    inicio = os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs", f"{NOMBRE}.lnk")
+    partes = [
+        "$W = New-Object -ComObject WScript.Shell",
+        f"$s = $W.CreateShortcut({_q(inicio)}); $s.TargetPath = {_q(DESTINO)}; $s.IconLocation = {_q(DESTINO + ',0')};"
+        f" $s.WorkingDirectory = {_q(CARPETA)}; $s.Description = 'Lector y editor de PDF de Papelería La Goma'; $s.Save()",
+    ]
+    if escritorio:
+        partes.append(
+            "$d = [Environment]::GetFolderPath('Desktop');"
+            f" $s = $W.CreateShortcut((Join-Path $d {_q(NOMBRE + '.lnk')})); $s.TargetPath = {_q(DESTINO)};"
+            f" $s.IconLocation = {_q(DESTINO + ',0')}; $s.WorkingDirectory = {_q(CARPETA)}; $s.Save()")
+    _ps("; ".join(partes))
+
+
+def _registro():
+    import winreg as R
+    cmd = f'"{DESTINO}" "%1"'
+    ico = f'"{DESTINO}",0'
+
+    def poner(ruta, valores):
+        with R.CreateKey(R.HKEY_CURRENT_USER, ruta) as k:
+            for nombre, valor in valores.items():
+                tipo = R.REG_DWORD if isinstance(valor, int) else R.REG_SZ
+                R.SetValueEx(k, nombre, 0, tipo, valor)
+
+    # tipo de archivo propio y «Abrir con»
+    poner(rf"Software\Classes\{PROGID}", {"": "Documento PDF", "FriendlyTypeName": "Documento PDF"})
+    poner(rf"Software\Classes\{PROGID}\DefaultIcon", {"": ico})
+    poner(rf"Software\Classes\{PROGID}\shell\open\command", {"": cmd})
+    poner(r"Software\Classes\.pdf\OpenWithProgids", {PROGID: ""})
+    poner(rf"Software\Classes\Applications\{EXE}", {"FriendlyAppName": NOMBRE})
+    poner(rf"Software\Classes\Applications\{EXE}\shell\open\command", {"": cmd})
+    poner(rf"Software\Classes\Applications\{EXE}\SupportedTypes", {".pdf": ""})
+    # aparecer en Configuración › Aplicaciones predeterminadas
+    poner(CLAVE_CAP, {"ApplicationName": NOMBRE,
+                      "ApplicationDescription": "Lector y editor de PDF de Papelería La Goma"})
+    poner(CLAVE_CAP + r"\FileAssociations", {".pdf": PROGID})
+    poner(r"Software\RegisteredApplications", {NOMBRE: CLAVE_CAP})
+    # «Agregar o quitar programas»
+    tam_kb = 0
+    for raiz, _, archivos in os.walk(CARPETA):
+        for a in archivos:
+            try:
+                tam_kb += os.path.getsize(os.path.join(raiz, a)) // 1024
+            except OSError:
+                pass
+    poner(CLAVE_DESINST, {
+        "DisplayName": NOMBRE, "DisplayVersion": VERSION, "Publisher": "Papelería La Goma",
+        "DisplayIcon": DESTINO, "InstallLocation": CARPETA,
+        "UninstallString": f'"{DESTINO}" --desinstalar', "QuietUninstallString": f'"{DESTINO}" --desinstalar',
+        "NoModify": 1, "NoRepair": 1, "EstimatedSize": tam_kb,
+    })
+    try:
+        import ctypes
+        ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, None, None)   # refresca íconos y asociaciones
+    except Exception:
+        pass
+
+
+def _lanzador_incluido():
+    base = getattr(sys, "_MEIPASS", "")
+    ruta = os.path.join(base, "lanzador_instalado.bin")
+    return ruta if base and os.path.exists(ruta) else None
+
+
+def _copiar_en_carpeta(lanzador):
+    """Instala la versión «en carpeta»: el lanzador + los archivos que el .exe portátil ya trae
+    descomprimidos. Así el programa instalado abre en 1-2 s en vez de descomprimirse cada vez."""
+    origen = sys._MEIPASS
+    interna = os.path.join(CARPETA, "_internal")
+    nueva = interna + ".nueva"
+    shutil.rmtree(nueva, ignore_errors=True)
+    shutil.copytree(origen, nueva, ignore=lambda d, nombres: ["lanzador_instalado.bin"]
+                    if os.path.samefile(d, origen) else [])
+    try:
+        if os.path.exists(interna):
+            vieja = interna + ".vieja"
+            shutil.rmtree(vieja, ignore_errors=True)
+            os.replace(interna, vieja)                # falla si el programa instalado sigue abierto
+            shutil.rmtree(vieja, ignore_errors=True)
+        os.replace(nueva, interna)
+        shutil.copy2(lanzador, DESTINO)
+    except PermissionError:
+        shutil.rmtree(nueva, ignore_errors=True)
+        raise
+
+
+def instalar(escritorio=True):
+    """Instala (o actualiza) el programa en la carpeta de programas del usuario y lo registra.
+    Devuelve la ruta instalada."""
+    if not (es_windows() and es_exe()):
+        raise RuntimeError("La instalación solo funciona desde el archivo .exe en Windows.")
+    os.makedirs(CARPETA, exist_ok=True)
+    if not corriendo_instalado():
+        try:
+            lanzador = _lanzador_incluido()
+            if lanzador:
+                _copiar_en_carpeta(lanzador)
+            else:
+                shutil.copy2(sys.executable, DESTINO)
+        except PermissionError:
+            raise RuntimeError(f"Cierra todas las ventanas de {NOMBRE} y vuelve a intentarlo.")
+    _registro()
+    _accesos(escritorio)
+    return DESTINO
+
+
+def desinstalar():
+    import winreg as R
+
+    def borrar_arbol(ruta):
+        try:
+            with R.OpenKey(R.HKEY_CURRENT_USER, ruta, 0, R.KEY_ALL_ACCESS) as k:
+                while True:
+                    try:
+                        sub = R.EnumKey(k, 0)
+                    except OSError:
+                        break
+                    borrar_arbol(ruta + "\\" + sub)
+            R.DeleteKey(R.HKEY_CURRENT_USER, ruta)
+        except OSError:
+            pass
+
+    for ruta in (rf"Software\Classes\{PROGID}", rf"Software\Classes\Applications\{EXE}",
+                 r"Software\LaGoma\LectorPDF", CLAVE_DESINST):
+        borrar_arbol(ruta)
+    for ruta, valor in ((r"Software\Classes\.pdf\OpenWithProgids", PROGID), (r"Software\RegisteredApplications", NOMBRE)):
+        try:
+            with R.OpenKey(R.HKEY_CURRENT_USER, ruta, 0, R.KEY_SET_VALUE) as k:
+                R.DeleteValue(k, valor)
+        except OSError:
+            pass
+    _ps("$d = [Environment]::GetFolderPath('Desktop'); "
+        f"Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $d {_q(NOMBRE + '.lnk')}); "
+        f"Remove-Item -Force -ErrorAction SilentlyContinue "
+        f"{_q(os.path.join(os.environ.get('APPDATA', ''), r'Microsoft/Windows/Start Menu/Programs', NOMBRE + '.lnk'))}")
+    # la carpeta se borra unos segundos después de cerrar el programa
+    subprocess.Popen(f'cmd /c timeout /t 3 /nobreak >nul & rmdir /s /q "{CARPETA}"', cwd=os.environ.get("TEMP"),
+                     creationflags=SIN_VENTANA | 0x00000008, close_fds=True)
+
+
+def abrir_predeterminadas():
+    try:
+        os.startfile("ms-settings:defaultapps")
+    except Exception:
+        pass
+
+
+def entorno_independiente():
+    """Variables de entorno para abrir OTRA ventana del programa como proceso independiente.
+    Sin esto, el .exe nuevo reutiliza la carpeta temporal (_MEI…) del que lo abrió y, al cerrarse este,
+    Windows muestra «Failed to remove temporary directory»."""
+    env = {k: v for k, v in os.environ.items()
+           if not k.upper().startswith(("_PYI", "_MEIPASS"))}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    return env
+
+
+def lanzar(args):
+    """Abre una ventana nueva e independiente del programa."""
+    carpeta = os.path.dirname(args[0]) or None
+    subprocess.Popen(list(args), close_fds=True, env=entorno_independiente(), cwd=carpeta)
+
+
+def lanzar_instalado(args):
+    lanzar([DESTINO] + list(args))

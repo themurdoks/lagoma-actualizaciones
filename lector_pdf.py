@@ -1,0 +1,2765 @@
+"""
+Lector PDF La Goma — visor y editor de PDF con la identidad del Punto de Venta La Goma
+(distribución tipo Acrobat).
+Inicio con recientes · pestañas · barra de herramientas rápidas · panel «Todas las herramientas»
+Buscar y resaltar · organizar páginas · extraer texto/tablas · anotar y firmar · OCR · imprimir/folleto
+"""
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox, simpledialog
+
+import pymupdf
+import pdf_core as core
+import ui_estilo as ui
+from ui_estilo import C, F, icono, fuente_icono
+from ventana_imprimir import VentanaImprimir
+import config
+import instalador
+import instancia
+import estadisticas
+from ventanas_papeleria import (VentanaFotos, VentanaComprimir, VentanaTemas, VentanaConvertir, VentanaLote,
+                                 VentanaTamano, VentanaContrasena, VentanaAWord)
+from ventana_config import PanelConfig
+
+try:                                    # arrastrar y soltar archivos (opcional)
+    from tkinterdnd2 import TkinterDnD, DND_FILES
+    _MixinDnD = TkinterDnD.DnDWrapper
+except Exception:                       # pragma: no cover
+    TkinterDnD, DND_FILES = None, None
+
+    class _MixinDnD:
+        pass
+
+
+class Base(tk.Tk, _MixinDnD):
+    """Ventana principal. Si la librería de arrastrar y soltar no carga en este equipo,
+    el programa abre igual (solo sin esa función) en lugar de cerrarse."""
+
+    def __init__(self):
+        super().__init__()
+        self.dnd_disponible = False
+        if TkinterDnD is not None:
+            try:
+                self.TkdndVersion = TkinterDnD._require(self)
+                self.dnd_disponible = True
+            except Exception:
+                self.dnd_disponible = False
+
+APP = "Lector PDF La Goma"
+VERSION = instalador.VERSION
+CARPETA_CONFIG = os.path.join(os.path.expanduser("~"), ".lector_pdf_plus")
+RUTA_FIRMA = os.path.join(CARPETA_CONFIG, "firma.png")
+RUTA_RECIENTES = os.path.join(CARPETA_CONFIG, "recientes.json")
+MARGEN = 24
+EXT_WORD = (".docx", ".doc", ".rtf", ".odt", ".docm", ".dotx")
+EXT_FOTOS = (".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".bmp", ".tif", ".tiff")
+MAX_DESHACER = 15
+MAX_MINIATURAS = 3000
+MAX_DESHACER_MB = 200                 # pensado para equipos de 8 GB
+CACHE_PAGINAS_MB = 120                # páginas ya dibujadas que se guardan por documento
+
+MODOS = [("ver", "ver", "Seleccionar y desplazar  (Esc)", "Mover"),
+         ("resaltar", "resaltar", "Resaltar texto", "Resaltar"),
+         ("subrayar", "subrayar", "Subrayar texto", "Subrayar"),
+         ("nota", "nota", "Agregar comentario", "Nota"),
+         ("texto", "texto", "Agregar texto", "Texto"),
+         ("firma", "firma", "Firmar", "Firmar")]
+AYUDAS_MODO = {
+    "resaltar": "Arrastra sobre el texto para resaltarlo",
+    "subrayar": "Arrastra sobre el texto para subrayarlo",
+    "nota": "Haz clic donde quieras dejar un comentario",
+    "texto": "Arrastra un recuadro y escribe el texto",
+    "firma": "Arrastra un recuadro donde irá tu firma",
+}
+
+
+class Documento:
+    """Todo lo que pertenece a una pestaña."""
+
+    def __init__(self, doc, ruta):
+        self.doc, self.ruta = doc, ruta
+        self.pagina, self.zoom = 0, 1.0
+        self.modificado = False
+        self.deshacer = []
+        self.resultados, self.idx_resultado = [], -1
+        self.mini = None            # miniaturas ya dibujadas (caché)
+        self.version = 0            # cambia cada vez que se modifica el documento
+        self.cache_pag = {}         # páginas ya dibujadas: (página, zoom, versión) -> (imagen, tamaño)
+        self.vista = (0.0, 0.0)     # posición de desplazamiento
+        self.cifrado = None         # contraseña con que estaba protegido (se conserva al guardar)
+
+
+class LectorPDF(Base):
+    def __init__(self, ruta_inicial=None):
+        super().__init__()
+        self.title(APP)
+        self.minsize(1080, 680)
+        ui.activar_decoracion(self)
+        self.cfg = config.cargar()
+        self._aplicar_ajustes_modulos()
+        self._esc_ui = 1 + (ui.escala_pantalla(self) - 1) * 0.5     # ~1.2 en Full HD
+        if self.cfg.get("abrir_maximizado", True) and self.winfo_screenwidth() >= 1366:
+            ui.ventana_a_medida(self, 1320, 840)
+            try:
+                self.state("zoomed")              # Full HD o más: aprovecha toda la pantalla
+            except tk.TclError:
+                pass
+        else:
+            self.geometry("1320x840")
+        ui.iniciar_fuentes(self)
+        ui.aplicar_tema(self)
+        try:
+            ico = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), "icono.ico")
+            if sys.platform.startswith("win") and os.path.exists(ico):
+                self.iconbitmap(ico)
+        except Exception:
+            pass
+
+        self.docs, self.actual = [], None
+        self.modo = tk.StringVar(value="ver")
+        self.color_idx = 0
+        self._img_pagina, self._miniaturas, self._pos_mini = None, [], []
+        self._arrastre, self._arr_mini = None, None
+        self._ruta_firma = RUTA_FIRMA if os.path.exists(RUTA_FIRMA) else None
+        self._origen = (0, 0)
+        self._tam_pix = (0, 0)
+        self.vista_actual = None
+
+        self._barra_superior()
+        self.contenedor = tk.Frame(self, bg=C["app"])
+        self.contenedor.pack(fill="both", expand=True)
+        self._construir_inicio()
+        self._construir_visor()
+        self._construir_menu()
+        self.toast = ui.Toast(self)
+        self._atajos()
+        self._activar_soltar()
+        self.protocol("WM_DELETE_WINDOW", self.salir)
+        if not self.cfg.get("mostrar_miniaturas", True):
+            self.alternar_miniaturas()
+        if not self.cfg.get("mostrar_herramientas", True):
+            self.alternar_herramientas()
+        self.bind("<Control-comma>", lambda e: self.configuracion())
+        self.bind("<Control-h>", lambda e: self.historial())
+        self.mostrar("inicio")
+        if self.cfg.get("asistente_al_iniciar", False):
+            self.after(600, self.asistente)
+        if ruta_inicial:
+            self.after(150, lambda: self.abrir(ruta_inicial))
+
+    # ================================================================ barra superior y pestañas
+    def _barra_superior(self):
+        b = tk.Frame(self, bg=C["barra"], height=int(58 * ui.ESCALA_TEXTO))
+        b.pack(side="top", fill="x")
+        b.pack_propagate(False)
+        tk.Frame(self, bg=C["borde"], height=1).pack(side="top", fill="x")
+
+        self.btn_menu = ui.BotonIcono(b, "menu", self._abrir_menu, tip="Menú", bg=C["barra"])
+        self.btn_menu.pack(side="left", padx=(8, 4))
+        logo = tk.Frame(b, bg=C["barra"])
+        logo.pack(side="left", padx=(4, 18))
+        try:
+            self._img_logo = ui.imagen_logo(22)
+            tk.Label(logo, image=self._img_logo, bg=C["barra"]).pack(side="left", padx=(0, 9))
+        except Exception:
+            tk.Label(logo, text="  ", bg=C["goma"]).pack(side="left", padx=(0, 9))
+        marca = tk.Frame(logo, bg=C["barra"])
+        marca.pack(side="left")
+        tk.Label(marca, text="La Goma", bg=C["barra"], fg=C["texto"], font=F(13, "bold")).pack(anchor="w")
+        tk.Label(marca, text=f"Lector PDF · v{VERSION}", bg=C["barra"], fg=C["texto2"], font=F(8)).pack(anchor="w")
+
+        self.pestanas = tk.Frame(b, bg=C["barra"])
+        self.pestanas.pack(side="left", fill="y")
+        self.tab_inicio = self._pestana("inicio", "Inicio", lambda: self.mostrar("inicio"))
+        self.tabs_docs = []
+
+        der = tk.Frame(b, bg=C["barra"])
+        der.pack(side="right", padx=8)
+        self.tab_config = self._pestana("config", "Configuración", self.configuracion, padre=der)
+        self.tab_config.pack(side="right", fill="y", padx=(6, 0))
+        tk.Frame(der, bg=C["borde"], width=1, height=22).pack(side="right", padx=6, pady=8)
+        self.btns_doc = []
+        for nombre, cmd, tip, texto in (("deshacer", self.deshacer_accion, "Deshacer  (Ctrl+Z)", "Deshacer"),
+                                        ("guardar", self.guardar, "Guardar  (Ctrl+S)", "Guardar"),
+                                        ("imprimir", self.atajo_imprimir, "Imprimir  (Ctrl+P)", "Imprimir")):
+            bt = ui.BotonIcono(der, nombre, cmd, tip=tip, bg=C["barra"], texto=texto)
+            bt.pack(side="left", padx=1)
+            self.btns_doc.append(bt)
+        ui.separador_v(der)
+        ui.BotonIcono(der, "abrir", self.abrir, tip="Abrir archivo  (Ctrl+O)", texto="Abrir",
+                      bg=C["barra"]).pack(side="left")
+
+    def _pestana(self, ico, texto, cmd, al_cerrar=None, padre=None):
+        f = tk.Frame(padre or self.pestanas, bg=C["barra"], cursor="hand2", padx=2)
+        cuerpo = tk.Frame(f, bg=C["barra"], padx=12)
+        cuerpo.pack(fill="x", expand=True, pady=8)
+        i = tk.Label(cuerpo, text=icono(ico), font=fuente_icono(11), bg=C["barra"], fg=C["texto2"])
+        i.pack(side="left", pady=6)
+        t = tk.Label(cuerpo, text=texto, font=F(10, "bold"), bg=C["barra"], fg=C["texto2"])
+        t.pack(side="left", padx=(6, 0))
+        linea = tk.Frame(f, bg=C["barra"], height=3)
+        linea.pack(side="bottom", fill="x")
+        partes = [f, cuerpo, i, t]
+        if al_cerrar:
+            x = tk.Label(cuerpo, text=icono("cerrar"), font=fuente_icono(8), bg=C["barra"], fg=C["texto3"],
+                         padx=4, cursor="hand2")
+            x.pack(side="left", padx=(8, 0))
+            x.bind("<Button-1>", lambda e: (al_cerrar(), "break")[1])
+            x.bind("<Enter>", lambda e: x.configure(fg=C["rojo"]))
+            x.bind("<Leave>", lambda e: x.configure(fg=C["texto3"]))
+            partes.append(x)
+        for w in partes[:4]:
+            w.bind("<Button-1>", lambda e: cmd())
+        f.partes, f.linea, f.lbl = partes, linea, t
+        return f
+
+    def _marcar_pestanas(self):
+        for t in self.tabs_docs:
+            t.destroy()
+        self.tabs_docs = []
+        for d in self.docs:
+            nombre = os.path.basename(d.ruta) if d.ruta else f"{getattr(d, 'sugerido', None) or 'Sin título'}.pdf"
+            if len(nombre) > 24:
+                nombre = nombre[:21] + "…"
+            t = self._pestana("pagina", ("● " if d.modificado else "") + nombre,
+                              lambda d=d: self.activar(d), al_cerrar=lambda d=d: self.cerrar_documento(d))
+            t.pack(side="left", fill="y")
+            ui.Tooltip(t.partes[1], d.ruta or "Documento sin guardar")
+            t.doc_ref = d
+            self.tabs_docs.append(t)
+        pares = [(self.tab_inicio, self.vista_actual == "inicio"),
+                 (self.tab_config, self.vista_actual == "config")] + \
+                [(t, self.vista_actual == "visor" and t.doc_ref is self.actual) for t in self.tabs_docs]
+        for tab, activa in pares:
+            for w in tab.partes[1:]:
+                w.configure(bg=C["goma2"] if activa else C["barra"])
+            for w in tab.partes[2:4]:
+                w.configure(fg=C["goma"] if activa else C["texto2"])
+        for bt in self.btns_doc:
+            bt.set_habilitado(bool(self.doc))
+
+    def activar(self, d, nuevo=False):
+        if self.actual is not None and self.actual is not d and self._img_pagina is not None:
+            self.actual.vista = (self.cv.xview()[0], self.cv.yview()[0])
+        self.actual = d
+        self._cerrar_flotantes()
+        self.mostrar("visor")
+        self.set_modo("ver")
+        self.update_idletasks()
+        if nuevo:
+            self._ajustar_inicial()
+            self._refrescar(miniaturas=True)
+        else:
+            self._refrescar()
+            self._crear_miniaturas(usar_cache=True)
+            self._marcar_miniatura()
+            self.cv.xview_moveto(d.vista[0])
+            self.cv.yview_moveto(d.vista[1])
+        self._colocar_pastilla()
+
+    def _cerrar_flotantes(self):
+        self.f_busq.place_forget()
+        self._busq_vis = False
+        self.lbl_busq.configure(text="")
+
+    def siguiente_pestana(self, paso=1):
+        if not self.docs:
+            return
+        if self.actual not in self.docs or self.vista_actual != "visor":
+            self.activar(self.docs[0])
+            return
+        i = (self.docs.index(self.actual) + paso) % len(self.docs)
+        self.activar(self.docs[i])
+
+    def mostrar(self, vista):
+        if vista == "visor" and not self.doc:
+            vista = "inicio"
+        self.vista_actual = vista
+        self.f_inicio.pack_forget()
+        self.f_visor.pack_forget()
+        if getattr(self, "f_config", None) is not None:
+            self.f_config.destroy()
+            self.f_config = None
+        if vista == "inicio":
+            self._llenar_recientes()
+            self.f_inicio.pack(fill="both", expand=True)
+        elif vista == "config":
+            self.f_config = PanelConfig(self.contenedor, self)
+            self.f_config.pack(fill="both", expand=True)
+        else:
+            self.f_visor.pack(fill="both", expand=True)
+        self._marcar_pestanas()
+        self._titulo()
+
+    # ================================================================ menú (hamburguesa)
+    def _construir_menu(self):
+        m = tk.Menu(self, tearoff=0)
+        m.add_command(label="Abrir…", accelerator="Ctrl+O", command=self.abrir)
+        self.menu_rec = tk.Menu(m, tearoff=0)
+        m.add_cascade(label="Abrir reciente", menu=self.menu_rec)
+        m.add_command(label="Guardar", accelerator="Ctrl+S", command=self.guardar)
+        m.add_command(label="Guardar como…", accelerator="Ctrl+Mayús+S", command=self.guardar_como)
+        m.add_command(label="Imprimir…", accelerator="Ctrl+P", command=self.atajo_imprimir)
+        m.add_command(label="Cerrar documento", accelerator="Ctrl+W", command=self.cerrar_documento)
+        m.add_separator()
+        p = tk.Menu(m, tearoff=0)
+        p.add_command(label="Rotar a la derecha", accelerator="Ctrl+R", command=lambda: self.rotar(90))
+        p.add_command(label="Rotar a la izquierda", command=lambda: self.rotar(-90))
+        p.add_command(label="Rotar todas las páginas", command=self.rotar_todas)
+        p.add_separator()
+        p.add_command(label="Mover página arriba", accelerator="Alt+↑", command=lambda: self.mover(-1))
+        p.add_command(label="Mover página abajo", accelerator="Alt+↓", command=lambda: self.mover(1))
+        p.add_command(label="Mover a posición…", command=self.mover_a)
+        p.add_command(label="Eliminar página", accelerator="Supr", command=self.eliminar)
+        p.add_separator()
+        p.add_command(label="Combinar: agregar PDFs al final…", command=self.unir)
+        p.add_command(label="Dividir: extraer páginas…", command=self.extraer_paginas)
+        p.add_command(label="Dividir: una página por archivo…", command=self.dividir_todo)
+        m.add_cascade(label="Organizar páginas", menu=p)
+        e = tk.Menu(m, tearoff=0)
+        e.add_command(label="Texto a .txt…", command=self.extraer_texto)
+        e.add_command(label="Tablas a Excel…", command=self.extraer_tablas)
+        e.add_command(label="Copiar texto de la página", command=self.copiar_texto)
+        e.add_command(label="Página como imagen PNG…", command=self.pagina_png)
+        m.add_cascade(label="Exportar", menu=e)
+        n = tk.Menu(m, tearoff=0)
+        n.add_command(label="Dibujar mi firma…", command=self.dibujar_firma)
+        n.add_command(label="Usar imagen de firma o sello…", command=self.elegir_firma)
+        n.add_command(label="Quitar comentarios de esta página", command=self.quitar_anotaciones)
+        m.add_cascade(label="Comentarios y firma", menu=n)
+        pp = tk.Menu(m, tearoff=0)
+        pp.add_command(label="Asistente: ¿Qué quieres hacer?", command=self.asistente)
+        pp.add_command(label="Historial de impresiones…", command=self.historial)
+        pp.add_separator()
+        pp.add_command(label="Imprimir varios archivos…", command=self.imprimir_varios)
+        pp.add_command(label="Word e imágenes a PDF…", command=self.convertir_a_pdf)
+        pp.add_command(label="PDF a Word…", command=lambda: self._con_doc(self.a_word))
+        pp.add_command(label="Cambiar tamaño de páginas…", command=lambda: self._con_doc(self.cambiar_tamano))
+        pp.add_separator()
+        pp.add_command(label="Proteger con contraseña…", command=lambda: self._con_doc(self.proteger))
+        pp.add_command(label="Quitar contraseña…", command=lambda: self._con_doc(self.quitar_contrasena))
+        pp.add_separator()
+        pp.add_command(label="Fotos del celular a PDF…", command=self.fotos_a_pdf)
+        pp.add_command(label="Comprimir PDF…", command=lambda: self._con_doc(self.comprimir))
+        m.add_cascade(label="Papelería", menu=pp)
+        o = tk.Menu(m, tearoff=0)
+        o.add_command(label="Hacer PDF buscable (OCR)…", command=self.ocr_documento)
+        o.add_command(label="Leer texto de esta página (OCR)", command=self.ocr_pagina)
+        m.add_cascade(label="Reconocer texto (OCR)", menu=o)
+        m.add_separator()
+        m.add_command(label="Configuración…", accelerator="Ctrl+,", command=self.configuracion)
+        m.add_command(label="Apariencia y colores…", command=self.apariencia)
+        if instalador.es_windows() and instalador.es_exe():
+            if instalador.corriendo_instalado():
+                m.add_command(label="Usar como visor de PDF predeterminado…", command=instalador.abrir_predeterminadas)
+                m.add_command(label="Desinstalar…", command=self.desinstalar)
+            else:
+                m.add_command(label="Instalar en este equipo…", command=self.instalar)
+        m.add_command(label="Guía rápida", accelerator="F1", command=self.ayuda)
+        m.add_command(label="Salir", command=self.salir)
+        self.menu = m
+
+    def _abrir_menu(self):
+        self.menu_rec.delete(0, "end")
+        rec = self._recientes()
+        if not rec:
+            self.menu_rec.add_command(label="(vacío)", state="disabled")
+        for r in rec[:10]:
+            self.menu_rec.add_command(label=os.path.basename(r["ruta"]), command=lambda p=r["ruta"]: self.abrir(p))
+        x, y = self.btn_menu.winfo_rootx(), self.btn_menu.winfo_rooty() + self.btn_menu.winfo_height()
+        self.menu.tk_popup(x, y)
+
+    # ================================================================ pantalla de inicio
+    # ================================================================ pantalla de inicio (mostrador)
+    def _folleto(self):
+        self.imprimir(modo="folleto")
+
+    def _construir_inicio(self):
+        f = self.f_inicio = tk.Frame(self.contenedor, bg=C["app"])
+        self.cv_inicio = cv = tk.Canvas(f, bg=C["app"], highlightthickness=0)
+        sb = ttk.Scrollbar(f, orient="vertical", command=cv.yview)
+        cv.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        cv.pack(side="left", fill="both", expand=True)
+        centro = tk.Frame(cv, bg=C["app"])
+        self._win_inicio = cv.create_window(0, 0, window=centro, anchor="n")
+
+        def ajustar(_=None):
+            w = cv.winfo_width()
+            ancho = min(int(w * 0.9), 1500)
+            cv.itemconfigure(self._win_inicio, width=ancho)
+            cv.coords(self._win_inicio, w // 2, 22)
+            alto = max(cv.winfo_height(), centro.winfo_reqheight() + 50)
+            cv.configure(scrollregion=(0, 0, w, alto))
+            ui.cuadricula(cv, w, alto)
+        cv.bind("<Configure>", ajustar)
+        centro.bind("<Configure>", ajustar)
+
+        def rueda(e):
+            if centro.winfo_reqheight() + 50 > cv.winfo_height():
+                arriba = getattr(e, "delta", 0) > 0 or getattr(e, "num", 0) == 4
+                cv.yview_scroll(-2 if arriba else 2, "units")
+        self._rueda_inicio = rueda
+
+        # --- 1. saludo + barra para abrir (como la barra de escaneo del punto de venta)
+        panel_hero = ui.Panel(centro, bg=C["vidrio"], padx=26, pady=20, radio=24)
+        panel_hero.pack(fill="x")
+        hero = panel_hero.cuerpo
+        fila = tk.Frame(hero, bg=C["vidrio"])
+        fila.pack(fill="x")
+        try:
+            self._logo_inicio = ui.imagen_logo(40)
+            tk.Label(fila, image=self._logo_inicio, bg=C["vidrio"]).pack(side="left", padx=(0, 16))
+        except Exception:
+            pass
+        txt = tk.Frame(fila, bg=C["vidrio"])
+        txt.pack(side="left", fill="x", expand=True)
+        self.lbl_saludo = tk.Label(txt, text="", bg=C["vidrio"], fg=C["texto"], font=F(20, "bold"), anchor="w")
+        self.lbl_saludo.pack(fill="x")
+        self.lbl_fecha = tk.Label(txt, text="", bg=C["vidrio"], fg=C["texto2"], font=F(11), anchor="w")
+        self.lbl_fecha.pack(fill="x")
+        angosta = self.winfo_screenwidth() < 1600 or ui.ESCALA_TEXTO > 1.05
+        if angosta:                                   # pantallas chicas o letra grande: botones abajo
+            caja_btn = tk.Frame(hero, bg=C["vidrio"])
+            caja_btn.pack(fill="x", pady=(14, 0))
+            lado = "left"
+        else:
+            caja_btn, lado = fila, "right"
+        orden = [("Abrir archivo   Ctrl+O", self.abrir, False), ("¿Qué quieres hacer?", self.asistente, True)]
+        for texto, cmd, sec in (orden if lado == "right" else orden):
+            ui.BotonPrimario(caja_btn, texto, cmd, secundario=sec, tam=11, padx=22 if not sec else 20,
+                             pady=10).pack(side=lado, padx=(0, 10) if lado == "left" or sec else 0)
+
+        self.zona = tk.Canvas(hero, bg=C["vidrio"], highlightthickness=0, height=86, cursor="hand2")
+        self.zona.pack(fill="x", pady=(18, 0))
+        dentro = tk.Frame(self.zona, bg=C["zona"])
+        self._zona_win = self.zona.create_window(0, 0, window=dentro, anchor="center")
+        tk.Label(dentro, text=icono("abrir"), font=fuente_icono(22), bg=C["zona"], fg=C["goma"]).pack(side="left",
+                                                                                                     padx=(0, 16))
+        t = tk.Frame(dentro, bg=C["zona"])
+        t.pack(side="left")
+        tk.Label(t, text="Suelta aquí lo que te mandó el cliente", bg=C["zona"], fg=C["texto"], font=F(13, "bold"),
+                 anchor="w").pack(fill="x")
+        tk.Label(t, text="PDF, Word (.docx) o fotos — o haz clic para buscarlo en tu equipo", bg=C["zona"],
+                 fg=C["texto2"], font=F(10), anchor="w").pack(fill="x")
+        self._zona_activa = False
+        self.zona.bind("<Configure>", lambda e: self._dibujar_zona())
+        for w in (self.zona, dentro, t) + tuple(t.winfo_children()) + tuple(dentro.winfo_children()):
+            w.bind("<Button-1>", lambda e: self.abrir())
+
+        # --- 2. acciones rápidas (tus atajos) — o, en modo fácil, todas las tareas con tarjetas grandes
+        if self.cfg.get("modo_facil", False):
+            from asistente import catalogo
+            caja = catalogo(centro, lambda t: self.asistente(t.clave), self.cfg,
+                            3 if self.winfo_screenwidth() >= 1600 else 2, bg=C["app"])
+            caja.pack(fill="x", pady=(6, 0))
+            self.rejilla_acc = None
+        else:
+            cab_acc = tk.Frame(centro, bg=C["app"])
+            cab_acc.pack(fill="x", pady=(20, 6))
+            tk.Label(cab_acc, text="ACCIONES RÁPIDAS", bg=C["app"], fg=C["texto2"], font=F(9, "bold"),
+                     anchor="w").pack(side="left")
+            pers = tk.Label(cab_acc, text="✎ Personalizar", bg=C["app"], fg=C["azul"], font=F(9, "bold"),
+                            cursor="hand2")
+            pers.pack(side="right")
+            pers.bind("<Button-1>", lambda e: self.personalizar_acciones())
+            todo = tk.Label(cab_acc, text="Ver todas las tareas  ›", bg=C["app"], fg=C["azul"], font=F(9, "bold"),
+                            cursor="hand2")
+            todo.pack(side="right", padx=16)
+            todo.bind("<Button-1>", lambda e: self.asistente())
+            self.rejilla_acc = tk.Frame(centro, bg=C["app"])
+            self.rejilla_acc.pack(fill="x")
+            self._llenar_acciones()
+
+        # --- 3. recientes (con miniatura) + ticket del día
+        abajo = tk.Frame(centro, bg=C["app"])
+        abajo.pack(fill="x", pady=(14, 0))
+        abajo.grid_columnconfigure(0, weight=1)
+        panel_rec = ui.Panel(abajo, bg=C["vidrio"], padx=20, pady=16, radio=24)
+        panel_rec.grid(row=0, column=0, sticky="new")
+        izq = panel_rec.cuerpo
+        cab = tk.Frame(izq, bg=C["vidrio"])
+        cab.pack(fill="x", pady=(0, 10))
+        tk.Label(cab, text="Recientes", bg=C["vidrio"], fg=C["texto"], font=F(13, "bold")).pack(side="left")
+        lim = tk.Label(cab, text="Borrar lista", bg=C["vidrio"], fg=C["azul"], font=F(9, "bold"), cursor="hand2")
+        lim.pack(side="right")
+        lim.bind("<Button-1>", lambda e: self._borrar_recientes())
+        self.lista_rec = tk.Frame(izq, bg=C["vidrio"])
+        self.lista_rec.pack(fill="both", expand=True)
+
+        der = tk.Frame(abajo, bg=C["app"], width=320)
+        der.grid(row=0, column=1, sticky="n", padx=(16, 0))
+        self.caja_ticket = der
+        if self.cfg.get("modo_facil", False):
+            der.grid_remove()                         # en modo fácil no se muestra el ticket
+        for w in (cv, centro, panel_hero, hero, fila, abajo, panel_rec, izq, self.lista_rec):
+            w.bind("<MouseWheel>", rueda, add="+")
+            w.bind("<Button-4>", rueda, add="+")
+            w.bind("<Button-5>", rueda, add="+")
+        self._teclas_inicio()
+
+    def _teclas_inicio(self):
+        pass                                          # las teclas F se asignan en _llenar_acciones
+
+    def _llenar_acciones(self):
+        """Acciones rápidas desde el catálogo único (tareas.py), con su tecla F."""
+        import tareas
+        rej = self.rejilla_acc
+        if rej is None:
+            return
+        for w in rej.winfo_children():
+            w.destroy()
+        for tecla in tareas.TECLAS:
+            self.unbind(f"<{tecla}>")
+        claves = tareas.acciones_rapidas(self.cfg)
+        por_fila = 8 if self.winfo_screenwidth() >= 1600 else 4
+        for i, clave in enumerate(claves):
+            t = tareas.POR_CLAVE[clave]
+            tecla = tareas.TECLAS[i]
+            b = ui.BotonRapido(rej, t.icono, t.nombre, t.desc, ui.CAT[t.color],
+                               lambda c=clave: self.ejecutar_tarea(c), tecla)
+            b.grid(row=i // por_fila, column=i % por_fila, padx=(0 if i % por_fila == 0 else 10, 0), pady=(0, 10),
+                   sticky="nsew")
+            self.bind(f"<{tecla}>", lambda e, c=clave: self.ejecutar_tarea(c))
+        for c in range(por_fila):
+            rej.grid_columnconfigure(c, weight=1, uniform="acc")
+        for w in [rej] + list(rej.winfo_children()):
+            w.bind("<MouseWheel>", self._rueda_inicio, add="+")
+
+    def personalizar_acciones(self):
+        from asistente import VentanaPersonalizar
+        VentanaPersonalizar(self)
+
+    def reconstruir_inicio(self):
+        """Vuelve a armar la pantalla de inicio (tras personalizar o cambiar el modo fácil)."""
+        vista = self.vista_actual
+        self.f_inicio.destroy()
+        self._construir_inicio()
+        if vista == "inicio":
+            self.vista_actual = None
+            self.mostrar("inicio")
+
+    def _saludar(self):
+        h = time.localtime()
+        saludo = "¡Buenos días!" if h.tm_hour < 12 else "¡Buenas tardes!" if h.tm_hour < 19 else "¡Buenas noches!"
+        dias = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+        meses = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+                 "noviembre", "diciembre"]
+        self.lbl_saludo.config(text=f"{saludo} ¿Qué trabajamos hoy?")
+        self.lbl_fecha.config(text=f"{dias[h.tm_wday].capitalize()} {h.tm_mday} de {meses[h.tm_mon - 1]} · "
+                                   "Papelería La Goma")
+
+    def _dibujar_zona(self):
+        z = self.zona
+        w, h = z.winfo_width(), z.winfo_height()
+        z.delete("marco")
+        col = C["goma"] if self._zona_activa else C["zona_borde"]
+        r, x1, y1, x2, y2 = 12, 2, 2, w - 2, h - 2
+        pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2, x2 - r, y2,
+               x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
+        z.create_polygon(pts, smooth=True, fill=C["zona"], outline=col, width=2, dash=(7, 5), tags="marco")
+        z.tag_lower("marco")
+        z.coords(self._zona_win, w / 2, h / 2)
+
+    def _llenar_ticket(self):
+        import estadisticas
+        for w in self.caja_ticket.winfo_children():
+            w.destroy()
+        if self.cfg.get("modo_facil", False):
+            return
+        hoy = estadisticas.leer()
+        tk_ = ui.Ticket(self.caja_ticket)
+        tk_.pack(fill="x")
+        tk_.titulo("HOY EN EL MOSTRADOR", time.strftime("%d/%m/%Y"))
+        tk_.linea()
+        tk_.renglon("Archivos abiertos", str(hoy.get("abiertos", 0)))
+        tk_.renglon("Hojas a color", str(hoy.get("hojas_color", 0)), color=C["goma"])
+        tk_.renglon("Hojas en blanco y negro", str(hoy.get("hojas_bn", 0)))
+        tk_.renglon("Convertidos", str(hoy.get("convertidos", 0)))
+        tk_.linea()
+        total = int(hoy.get("hojas_color", 0)) + int(hoy.get("hojas_bn", 0))
+        tk_.renglon("HOJAS IMPRESAS", str(total), fuerte=True)
+        tk_.enlace("Ver historial de impresiones →", self.historial)
+        tk_.linea()
+        imp_c = self.cfg.get("impresora_pred") or "La de Windows"
+        imp_bn = self.cfg.get("impresora_bn_pred") or "—"
+        tk_.texto("IMPRESORAS", C["texto3"], 8)
+        tk_.renglon("Color", imp_c if len(imp_c) < 26 else imp_c[:24] + "…")
+        tk_.renglon("B/N", imp_bn if len(imp_bn) < 26 else imp_bn[:24] + "…")
+        tk_.enlace("Cambiar en Configuración →", self.configuracion)
+        tk_.linea()
+        tk_.texto(f"Lector PDF La Goma · v{VERSION}", C["texto3"], 8)
+        for w in [tk_, tk_.cuerpo] + list(tk_.cuerpo.winfo_children()):
+            w.bind("<MouseWheel>", self._rueda_inicio, add="+")
+
+    def _llenar_recientes(self):
+        self._saludar()
+        self._llenar_ticket()
+        lr = self.lista_rec
+        for w in lr.winfo_children():
+            w.destroy()
+        rec = [r for r in self._recientes()][:10]
+        if not rec:
+            tk.Label(lr, text="Aún no has abierto archivos.\nLos que abras aparecerán aquí con su vista previa.",
+                     bg=C["vidrio"], fg=C["texto2"], font=F(10), pady=30).pack(fill="x")
+            return
+        self._img_rec = {}
+        self._tarjetas_rec = [self._tarjeta_reciente(lr, r) for r in rec]
+        self._por_fila_rec = None
+        self._acomodar_recientes()
+        lr.bind("<Configure>", lambda e: self._acomodar_recientes())
+        self.after(60, lambda: self._miniaturas_recientes(rec))
+
+    def _acomodar_recientes(self):
+        ancho = self.lista_rec.winfo_width()
+        if ancho < 200:
+            ancho = min(self.cv_inicio.winfo_width() * 0.9, 1500) - 380
+        por_fila = max(2, int(ancho // 182))
+        if por_fila == self._por_fila_rec:
+            return
+        self._por_fila_rec = por_fila
+        for k, t in enumerate(self._tarjetas_rec):
+            t.grid(row=k // por_fila, column=k % por_fila, padx=(0, 12), pady=(0, 12), sticky="nw")
+
+    def _tarjeta_reciente(self, padre, r):
+        existe = os.path.exists(r["ruta"])
+        panel = ui.Panel(padre, bg=C["barra"], padx=8, pady=8, radio=18, cursor="hand2" if existe else "")
+        f = panel.cuerpo
+        lienzo = tk.Canvas(f, width=150, height=150, bg=C["barra"], highlightthickness=0)
+        lienzo.pack()
+        ui.rect_redondeado(lienzo, 1, 1, 149, 149, 8, fill=C["suave"], outline="", tags="hoja")
+        lienzo.create_text(75, 75, text="PDF" if existe else "No se\nencontró", fill=C["texto3"],
+                           font=F(12 if existe else 9, "bold"), justify="center", tags="txt")
+        nombre = os.path.basename(r["ruta"])
+        corto = nombre if len(nombre) <= 22 else nombre[:20] + "…"
+        tk.Label(f, text=corto, bg=C["barra"], fg=C["texto"] if existe else C["texto3"], font=F(9, "bold"),
+                 anchor="w", width=20).pack(fill="x", pady=(6, 0))
+        info = tk.Label(f, text=self._hace(r.get("t", 0)), bg=C["barra"], fg=C["texto2"], font=F(8), anchor="w")
+        info.pack(fill="x")
+        panel._lienzo, panel._info, panel._ruta = lienzo, info, r["ruta"]
+        if existe:
+            ui.Tooltip(panel, r["ruta"])
+            for w in panel.partes():
+                w.bind("<Button-1>", lambda e, p=r["ruta"]: self.abrir(p))
+                w.bind("<Enter>", lambda e: panel.resaltar(C["goma"]))
+                w.bind("<Leave>", lambda e: panel.resaltar(None))
+        for w in panel.partes():
+            w.bind("<MouseWheel>", self._rueda_inicio, add="+")
+        self._img_rec[r["ruta"]] = panel
+        return panel
+
+    def _miniaturas_recientes(self, rec):
+        """Vista previa de la primera página de cada reciente (se guarda en caché para la próxima vez)."""
+        import hashlib
+        carpeta = os.path.join(CARPETA_CONFIG, "miniaturas")
+        pendientes = []
+        for r in rec:
+            ruta = r["ruta"]
+            try:
+                st = os.stat(ruta)
+            except OSError:
+                continue
+            clave = hashlib.sha1(f"{ruta}|{st.st_mtime}|{st.st_size}".encode("utf-8")).hexdigest()[:20]
+            png, meta = os.path.join(carpeta, clave + ".png"), os.path.join(carpeta, clave + ".json")
+            if os.path.exists(png):
+                self._poner_miniatura(ruta, png, meta)
+            else:
+                pendientes.append((ruta, png, meta))
+        if not pendientes:
+            return
+
+        def trabajo():
+            os.makedirs(carpeta, exist_ok=True)
+            for ruta, png, meta in pendientes:
+                try:
+                    with pymupdf.open(ruta) as d:
+                        if d.needs_pass:
+                            info = {"paginas": 0, "protegido": True}
+                        else:
+                            p = d[0]
+                            z = 150 / max(p.rect.width, p.rect.height)
+                            p.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False).save(png)
+                            info = {"paginas": len(d)}
+                    with open(meta, "w", encoding="utf-8") as fm:
+                        json.dump(info, fm)
+                except Exception:
+                    continue
+                self.after(0, lambda r=ruta, a=png, m=meta: self._poner_miniatura(r, a, m))
+        threading.Thread(target=trabajo, daemon=True).start()
+
+    def _poner_miniatura(self, ruta, png, meta):
+        f = getattr(self, "_img_rec", {}).get(ruta)
+        if f is None or not f.winfo_exists():
+            return
+        try:
+            with open(meta, encoding="utf-8") as fm:
+                info = json.load(fm)
+        except Exception:
+            info = {}
+        if info.get("protegido"):
+            f._lienzo.itemconfigure("txt", text="🔒\nProtegido")
+        elif os.path.exists(png):
+            try:
+                img = tk.PhotoImage(file=png)
+            except tk.TclError:
+                return
+            f._img = img
+            f._lienzo.delete("txt")
+            f._lienzo.create_image(75, 75, image=img)
+        if info.get("paginas"):
+            base = getattr(f, "_info_base", None) or f._info.cget("text")
+            f._info_base = base
+            f._info.config(text=f"{info['paginas']} pág. · {base}")
+
+    @staticmethod
+    def _hace(t):
+        s = time.time() - t
+        if s < 3600:
+            return "Hace unos minutos"
+        if s < 86400:
+            return f"Hace {int(s // 3600)} h"
+        if s < 86400 * 7:
+            return f"Hace {int(s // 86400)} día(s)"
+        return time.strftime("%d/%m/%Y", time.localtime(t))
+
+    def _recientes(self):
+        try:
+            with open(RUTA_RECIENTES, encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            return []
+
+    def _agregar_reciente(self, ruta):
+        ruta = os.path.abspath(ruta)
+        rec = [r for r in self._recientes() if os.path.normcase(r["ruta"]) != os.path.normcase(ruta)]
+        rec.insert(0, {"ruta": ruta, "t": time.time()})
+        try:
+            os.makedirs(CARPETA_CONFIG, exist_ok=True)
+            with open(RUTA_RECIENTES, "w", encoding="utf-8") as f:
+                json.dump(rec[:20], f, ensure_ascii=False, indent=1)
+        except Exception:
+            pass
+
+    def _borrar_recientes(self):
+        try:
+            os.remove(RUTA_RECIENTES)
+        except OSError:
+            pass
+        self._llenar_recientes()
+
+    def _con_doc(self, accion):
+        """Si no hay documento abierto, pide uno y luego ejecuta la acción."""
+        if not self.doc and not self.abrir():
+            return
+        accion()
+
+    def unir_desde_inicio(self, rutas=None):
+        rutas = rutas or filedialog.askopenfilenames(title="Elige los PDF a combinar (en orden)",
+                                                     filetypes=[("PDF", "*.pdf")])
+        if not rutas:
+            return
+        if len(rutas) == 1:
+            self.abrir(rutas[0])
+            return
+        nuevo = pymupdf.open()
+        try:
+            core.unir(nuevo, rutas)
+        except Exception as ex:
+            messagebox.showerror(APP, f"No se pudo combinar:\n{ex}")
+            return
+        self._cargar_doc(nuevo, None)
+        self.actual.sugerido = "Combinado"
+        self.modificado = True
+        self._marcar_pestanas()
+        self.aviso(f"Se combinaron {len(rutas)} archivos ({len(nuevo)} páginas). Usa Guardar para crear el PDF.")
+
+    # ================================================================ visor
+    def _construir_visor(self):
+        v = self.f_visor = tk.Frame(self.contenedor, bg=C["app"])
+
+        # riel izquierdo: herramientas rápidas
+        riel = tk.Frame(v, bg=C["barra"], width=int(78 * ui.ESCALA_TEXTO))
+        riel.pack(side="left", fill="y")
+        riel.pack_propagate(False)
+        tk.Frame(v, bg=C["borde"], width=1).pack(side="left", fill="y")
+        self.btn_modos = {}
+        tk.Frame(riel, bg=C["barra"], height=8).pack()
+        for clave, ic, tip, nombre in MODOS:
+            b = ui.BotonIcono(riel, ic, lambda c=clave: self.set_modo(c), tip=tip, bg=C["barra"], texto=nombre,
+                              vertical=True, lado_tip="derecha", tam=15, padx=6, pady=6)
+            b.pack(pady=1, fill="x", padx=6)
+            self.btn_modos[clave] = b
+        ui.separador_h(riel, pady=6, padx=10)
+        self.btn_panel_pags = ui.BotonIcono(riel, "paginas", self.alternar_miniaturas, tip="Miniaturas de página",
+                                            bg=C["barra"], texto="Páginas", vertical=True, lado_tip="derecha",
+                                            tam=15, padx=6, pady=6)
+        self.btn_panel_pags.pack(pady=1, fill="x", padx=6)
+        self.btn_panel_pags.set_activo(True)
+        ui.BotonIcono(riel, "buscar", self.abrir_busqueda, tip="Buscar  (Ctrl+F)", bg=C["barra"], texto="Buscar",
+                      vertical=True, lado_tip="derecha", tam=15, padx=6, pady=6).pack(pady=1, fill="x", padx=6)
+
+        # panel de miniaturas
+        self.panel_pags = tk.Frame(v, bg=C["panel"], width=int(196 * self._esc_ui))
+        self.panel_pags.pack(side="left", fill="y")
+        self.panel_pags.pack_propagate(False)
+        self.sep_pags = tk.Frame(v, bg=C["borde"], width=1)
+        self.sep_pags.pack(side="left", fill="y")
+        cab = tk.Frame(self.panel_pags, bg=C["panel"])
+        cab.pack(fill="x", padx=(12, 4), pady=(10, 2))
+        tk.Label(cab, text="Páginas", bg=C["panel"], fg=C["texto"], font=F(10, "bold")).pack(side="left")
+        for ic, cmd, tip in (("eliminar", self.eliminar, "Eliminar página"),
+                             ("rotar", lambda: self.rotar(90), "Rotar página"),
+                             ("agregar", self.unir, "Insertar PDF al final")):
+            ui.BotonIcono(cab, ic, cmd, tip=tip, bg=C["panel"], tam=11, padx=5, pady=3).pack(side="right")
+        tk.Label(self.panel_pags, text="Arrastra para reordenar.\nClic derecho para más opciones.", bg=C["panel"],
+                 fg=C["texto3"], font=F(8), justify="left").pack(anchor="w", padx=12)
+        cont = tk.Frame(self.panel_pags, bg=C["panel"])
+        cont.pack(fill="both", expand=True, pady=(6, 0))
+        self.cv_mini = tk.Canvas(cont, bg=C["panel"], highlightthickness=0, width=int(180 * self._esc_ui))
+        sb = ttk.Scrollbar(cont, orient="vertical", command=self.cv_mini.yview)
+        self.cv_mini.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self.cv_mini.pack(side="left", fill="both", expand=True)
+        self.cv_mini.bind("<MouseWheel>", lambda e: self.cv_mini.yview_scroll(-e.delta // 120, "units"))
+        self.cv_mini.bind("<Button-4>", lambda e: self.cv_mini.yview_scroll(-1, "units"))
+        self.cv_mini.bind("<Button-5>", lambda e: self.cv_mini.yview_scroll(1, "units"))
+        self.cv_mini.bind("<ButtonPress-1>", self._mini_abajo)
+        self.cv_mini.bind("<B1-Motion>", self._mini_mueve)
+        self.cv_mini.bind("<ButtonRelease-1>", self._mini_arriba)
+        self.cv_mini.bind("<Button-3>", self._mini_menu)
+
+        # riel derecho + panel de herramientas
+        rdcho = tk.Frame(v, bg=C["barra"], width=50)
+        rdcho.pack(side="right", fill="y")
+        rdcho.pack_propagate(False)
+        tk.Frame(v, bg=C["borde"], width=1).pack(side="right", fill="y")
+        tk.Frame(rdcho, bg=C["barra"], height=8).pack()
+        self.btn_panel_her = ui.BotonIcono(rdcho, "herramientas", self.alternar_herramientas,
+                                           tip="Todas las herramientas", bg=C["barra"], lado_tip="izquierda",
+                                           tam=15, padx=10, pady=9)
+        self.btn_panel_her.pack(pady=2)
+        self.btn_panel_her.set_activo(True)
+        ui.BotonIcono(rdcho, "imprimir", self.imprimir, tip="Imprimir", bg=C["barra"], lado_tip="izquierda",
+                      tam=15, padx=10, pady=9).pack(pady=2)
+        ui.BotonIcono(rdcho, "ayuda", self.ayuda, tip="Guía rápida  (F1)", bg=C["barra"], lado_tip="izquierda",
+                      tam=15, padx=10, pady=9).pack(side="bottom", pady=8)
+        self.panel_her = tk.Frame(v, bg=C["barra"], width=int(292 * self._esc_ui))
+        self.panel_her.pack(side="right", fill="y")
+        self.panel_her.pack_propagate(False)
+        self.sep_her = tk.Frame(v, bg=C["borde"], width=1)
+        self.sep_her.pack(side="right", fill="y")
+        self._llenar_herramientas()
+
+        # centro: lienzo + controles flotantes
+        self.centro = tk.Frame(v, bg=C["lienzo"])
+        self.centro.pack(side="left", fill="both", expand=True)
+        self.cv = tk.Canvas(self.centro, bg=C["lienzo"], highlightthickness=0)
+        sx = ttk.Scrollbar(self.centro, orient="horizontal", command=self.cv.xview)
+        sy = ttk.Scrollbar(self.centro, orient="vertical", command=self.cv.yview)
+        self.cv.configure(xscrollcommand=sx.set, yscrollcommand=sy.set)
+        sy.pack(side="right", fill="y")
+        sx.pack(side="bottom", fill="x")
+        self.cv.pack(side="left", fill="both", expand=True)
+        self.cv.bind("<ButtonPress-1>", self._raton_abajo)
+        self.cv.bind("<B1-Motion>", self._raton_mueve)
+        self.cv.bind("<ButtonRelease-1>", self._raton_arriba)
+        self.cv.bind("<MouseWheel>", self._rueda)
+        self.cv.bind("<Button-4>", lambda e: self._rueda(e, 120))
+        self.cv.bind("<Button-5>", lambda e: self._rueda(e, -120))
+        self.cv.bind("<Button-3>", self._menu_lienzo)
+        self.cv.bind("<Configure>", lambda e: self._recentrar())
+
+        self._pastilla()
+        self._barra_busqueda()
+        self._barra_propiedades()
+
+    def _llenar_herramientas(self):
+        p = self.panel_her
+        cab = tk.Frame(p, bg=C["barra"])
+        cab.pack(fill="x", padx=(16, 6), pady=(12, 4))
+        tk.Label(cab, text="Todas las herramientas", bg=C["barra"], fg=C["texto"], font=F(11, "bold")).pack(side="left")
+        ui.BotonIcono(cab, "cerrar", self.alternar_herramientas, tip="Ocultar panel", bg=C["barra"], tam=9,
+                      padx=6, pady=4).pack(side="right")
+        cont = tk.Frame(p, bg=C["barra"])
+        cont.pack(fill="both", expand=True)
+        cv = tk.Canvas(cont, bg=C["barra"], highlightthickness=0)
+        sb = ttk.Scrollbar(cont, orient="vertical", command=cv.yview)
+        lista = tk.Frame(cv, bg=C["barra"])
+        lista.bind("<Configure>", lambda e: cv.configure(scrollregion=cv.bbox("all")))
+        win = cv.create_window(0, 0, window=lista, anchor="nw")
+        cv.bind("<Configure>", lambda e: cv.itemconfigure(win, width=e.width))
+        cv.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        cv.pack(side="left", fill="both", expand=True)
+
+        def rueda(e):
+            arriba = getattr(e, "delta", 0) > 0 or getattr(e, "num", 0) == 4
+            cv.yview_scroll(-2 if arriba else 2, "units")
+
+        secciones = [
+            ("PAPELERÍA", ui.CAT["firmar"], [
+                ("word", "Word e imágenes a PDF", "Convierte .docx, fotos e imágenes", self.convertir_a_pdf),
+                ("word", "PDF a Word", "Para editar el documento en Word", self.a_word),
+                ("imagen", "Fotos a PDF", "Fotos del celular a un PDF limpio", self.fotos_a_pdf),
+                ("comprimir", "Comprimir PDF", "Reduce el tamaño del archivo", self.comprimir),
+                ("config", "Configuración", "Impresión, OCR, apariencia…", self.configuracion),
+            ]),
+            ("ORGANIZAR PÁGINAS", ui.CAT["organizar"], [
+                ("unir", "Combinar archivos", "Agrega otros PDF al final", self.unir),
+                ("dividir", "Extraer páginas", "Guarda un rango como PDF nuevo", self.extraer_paginas),
+                ("copiar", "Dividir en archivos", "Una página por archivo", self.dividir_todo),
+                ("rotar", "Rotar todas", "Gira el documento completo", self.rotar_todas),
+                ("mover", "Mover página a…", "Cambia la posición de la página actual", self.mover_a),
+                ("ajustar", "Cambiar tamaño de páginas", "Todo a carta, oficio, A4…", self.cambiar_tamano),
+            ]),
+            ("PROTEGER", ui.CAT["ocr"], [
+                ("candado", "Proteger con contraseña", "Copia que pide contraseña al abrir", self.proteger),
+                ("candado_abierto", "Quitar contraseña", "Si sabes la contraseña del PDF", self.quitar_contrasena),
+            ]),
+            ("COMENTAR", ui.CAT["comentar"], [
+                ("resaltar", "Resaltar", "Marca texto con color", lambda: self.set_modo("resaltar")),
+                ("subrayar", "Subrayar", "Línea roja bajo el texto", lambda: self.set_modo("subrayar")),
+                ("nota", "Comentario", "Nota adhesiva en la página", lambda: self.set_modo("nota")),
+                ("texto", "Agregar texto", "Escribe sobre el PDF", lambda: self.set_modo("texto")),
+                ("borrador", "Quitar comentarios", "De la página actual", self.quitar_anotaciones),
+            ]),
+            ("RELLENAR Y FIRMAR", ui.CAT["firmar"], [
+                ("firma", "Firmar", "Coloca tu firma guardada", lambda: self.set_modo("firma")),
+                ("texto", "Dibujar firma", "Crea o cambia tu firma", self.dibujar_firma),
+                ("imagen", "Firma desde imagen", "Usa un PNG o JPG (sello)", self.elegir_firma),
+            ]),
+            ("EXPORTAR", ui.CAT["exportar"], [
+                ("tabla", "Tablas a Excel", "Una hoja por tabla detectada", self.extraer_tablas),
+                ("texto_ext", "Texto a .txt", "Todo el texto del documento", self.extraer_texto),
+                ("copiar", "Copiar texto", "De la página actual", self.copiar_texto),
+                ("imagen", "Página a imagen", "PNG de alta resolución", self.pagina_png),
+            ]),
+            ("RECONOCER TEXTO (OCR)", ui.CAT["ocr"], [
+                ("ocr", "Hacer PDF buscable", "Para documentos escaneados", self.ocr_documento),
+                ("buscar", "Leer esta página", "Muestra el texto reconocido", self.ocr_pagina),
+            ]),
+            ("IMPRIMIR", ui.CAT["imprimir"], [
+                ("imprimir", "Imprimir", "Con vista previa y opciones", self.imprimir),
+                ("copiar", "Imprimir varios archivos", "PDF, Word e imágenes de una vez", self.imprimir_varios),
+                ("lista", "Historial de impresiones", "Qué se imprimió, cuándo y cuántas hojas", self.historial),
+                ("folleto", "Imprimir folleto", "Doblar a la mitad y grapar", lambda: self.imprimir(modo="folleto")),
+                ("paginas", "Varias por hoja", "2, 4, 6, 9 o 16 páginas", lambda: self.imprimir(modo="nup")),
+                ("texto_ext", "Libro 2 en 1", "Dos páginas por hoja, como libro abierto", lambda: self.imprimir(modo="libro")),
+                ("ajustar", "Póster", "Amplía una página de 2×2 hasta 12×12 hojas", lambda: self.imprimir(modo="poster")),
+            ]),
+        ]
+        for titulo, color, filas in secciones:
+            tk.Label(lista, text=titulo, bg=C["barra"], fg=C["texto3"], font=F(8, "bold"),
+                     anchor="w").pack(fill="x", padx=16, pady=(12, 2))
+            for ic, t, d, cmd in filas:
+                ui.FilaHerramienta(lista, ic, t, d, color, cmd).pack(fill="x", padx=6)
+        self._bind_rueda_rec(cv, rueda)
+
+    def _bind_rueda_rec(self, w, f):
+        w.bind("<MouseWheel>", f, add="+")
+        w.bind("<Button-4>", f, add="+")
+        w.bind("<Button-5>", f, add="+")
+        for h in w.winfo_children():
+            self._bind_rueda_rec(h, f)
+
+    def alternar_herramientas(self):
+        if self.panel_her.winfo_manager():
+            self.panel_her.pack_forget()
+            self.sep_her.pack_forget()
+            self.btn_panel_her.set_activo(False)
+        else:
+            self.centro.pack_forget()
+            self.sep_her.pack(side="right", fill="y")
+            self.panel_her.pack(side="right", fill="y")
+            self.centro.pack(side="left", fill="both", expand=True)
+            self.btn_panel_her.set_activo(True)
+        self.after(30, self._recentrar)
+
+    def alternar_miniaturas(self):
+        if self.panel_pags.winfo_manager():
+            self.panel_pags.pack_forget()
+            self.sep_pags.pack_forget()
+            self.btn_panel_pags.set_activo(False)
+        else:
+            self.centro.pack_forget()
+            self.panel_pags.pack(side="left", fill="y")
+            self.sep_pags.pack(side="left", fill="y")
+            self.centro.pack(side="left", fill="both", expand=True)
+            self.btn_panel_pags.set_activo(True)
+        self.after(30, self._recentrar)
+
+    # --- pastilla flotante de navegación / zoom
+    def _pastilla(self):
+        p = self.pastilla = tk.Frame(self.centro, bg=C["barra"], highlightthickness=1, highlightbackground=C["sombra"])
+        kw = dict(bg=C["barra"], tam=11, padx=6, pady=5, lado_tip="arriba")
+        ui.BotonIcono(p, "arriba", lambda: self.ir(self.pagina - 1), tip="Página anterior  (RePág)", **kw).pack(side="left", padx=(4, 0))
+        self.var_pag = tk.StringVar(value="1")
+        e = tk.Entry(p, textvariable=self.var_pag, width=4, justify="center", relief="flat", bg=C["suave"],
+                     font=F(10), highlightthickness=1, highlightbackground=C["borde"], highlightcolor=C["goma"],
+                     fg=C["texto"], insertbackground=C["texto"])
+        e.pack(side="left", padx=(2, 0), ipady=3)
+        e.bind("<Return>", lambda ev: (self._ir_entrada(), self.cv.focus_set()))
+        self.lbl_total = tk.Label(p, text="/ 1", bg=C["barra"], fg=C["texto2"], font=F(10))
+        self.lbl_total.pack(side="left", padx=(4, 2))
+        ui.BotonIcono(p, "abajo", lambda: self.ir(self.pagina + 1), tip="Página siguiente  (AvPág)", **kw).pack(side="left")
+        tk.Frame(p, bg=C["borde"], width=1, height=20).pack(side="left", padx=4)
+        ui.BotonIcono(p, "zoom_menos", lambda: self.set_zoom(self.zoom / 1.2), tip="Alejar  (Ctrl −)", **kw).pack(side="left")
+        self.lbl_zoom = tk.Label(p, text="100%", bg=C["barra"], fg=C["texto"], font=F(10), width=5, cursor="hand2")
+        self.lbl_zoom.pack(side="left")
+        self.lbl_zoom.bind("<Button-1>", self._menu_zoom)
+        ui.Tooltip(self.lbl_zoom, "Elegir nivel de zoom", "arriba")
+        ui.BotonIcono(p, "zoom_mas", lambda: self.set_zoom(self.zoom * 1.2), tip="Acercar  (Ctrl +)", **kw).pack(side="left")
+        ui.BotonIcono(p, "ajustar", self.ajustar_ancho, tip="Ajustar al ancho  (Ctrl+0)", **kw).pack(side="left", padx=(0, 4))
+
+    def _menu_zoom(self, e):
+        m = tk.Menu(self, tearoff=0)
+        for z in (50, 75, 100, 125, 150, 200, 300):
+            m.add_command(label=f"{z}%", command=lambda z=z: self.set_zoom(z / 100))
+        m.add_separator()
+        m.add_command(label="Ajustar al ancho", command=self.ajustar_ancho)
+        m.add_command(label="Página completa", command=self.ajustar_pagina)
+        m.tk_popup(e.x_root, e.y_root - 240)
+
+    # --- barra de búsqueda flotante
+    def _barra_busqueda(self):
+        b = self.f_busq = tk.Frame(self.centro, bg=C["barra"], highlightthickness=1, highlightbackground=C["sombra"],
+                                   padx=6, pady=6)
+        tk.Label(b, text=icono("buscar"), font=fuente_icono(11), bg=C["barra"], fg=C["texto2"]).pack(side="left", padx=(4, 6))
+        self.var_buscar = tk.StringVar()
+        self.ent_buscar = tk.Entry(b, textvariable=self.var_buscar, width=26, relief="flat", font=F(10),
+                                   bg=C["suave"], highlightthickness=1, highlightbackground=C["borde"],
+                                   highlightcolor=C["goma"], fg=C["texto"], insertbackground=C["texto"])
+        self.ent_buscar.pack(side="left", ipady=4)
+        self.ent_buscar.bind("<Return>", lambda e: self.siguiente_resultado(1) if self.resultados else self.buscar())
+        self.ent_buscar.bind("<Shift-Return>", lambda e: self.siguiente_resultado(-1))
+        self.ent_buscar.bind("<Escape>", lambda e: self.cerrar_busqueda())
+        self.var_buscar.trace_add("write", lambda *a: self._busqueda_cambio())
+        self.lbl_busq = tk.Label(b, text="", bg=C["barra"], fg=C["texto2"], font=F(9), width=12)
+        self.lbl_busq.pack(side="left", padx=4)
+        kw = dict(bg=C["barra"], tam=10, padx=5, pady=3)
+        ui.BotonIcono(b, "arriba", lambda: self.siguiente_resultado(-1), tip="Anterior  (Mayús+Enter)", **kw).pack(side="left")
+        ui.BotonIcono(b, "abajo", lambda: self.siguiente_resultado(1), tip="Siguiente  (Enter / F3)", **kw).pack(side="left")
+        ui.BotonIcono(b, "resaltar", self.resaltar_todos, tip="Resaltar todas las coincidencias",
+                      texto="Resaltar todo", bg=C["barra"], tam=10, padx=6, pady=3).pack(side="left", padx=4)
+        ui.BotonIcono(b, "cerrar", self.cerrar_busqueda, tip="Cerrar  (Esc)", **kw).pack(side="left")
+
+    def abrir_busqueda(self):
+        if not self._necesita_doc():
+            return
+        self.mostrar("visor")
+        self._colocar_flotantes(busqueda=True)
+        self.ent_buscar.focus_set()
+        self.ent_buscar.select_range(0, "end")
+
+    def _colocar_flotantes(self, busqueda=None, propiedades=None):
+        """La barra de herramienta va arriba; si la búsqueda también está abierta, va debajo."""
+        if busqueda is not None:
+            self._busq_vis = busqueda
+        if propiedades is not None:
+            self._prop_vis = propiedades
+        busqueda = getattr(self, "_busq_vis", False)
+        propiedades = getattr(self, "_prop_vis", False)
+        if propiedades:
+            self.f_prop.place(relx=0.5, y=14, anchor="n")
+            self.f_prop.lift()
+        if busqueda:
+            self.f_busq.place(relx=1.0, x=-24, y=66 if propiedades else 14, anchor="ne")
+            self.f_busq.lift()
+
+    def cerrar_busqueda(self):
+        self._busq_vis = False
+        self.f_busq.place_forget()
+        self.resultados, self.idx_resultado = [], -1
+        self.lbl_busq.configure(text="")
+        if self.doc:
+            self._refrescar()
+        self.cv.focus_set()
+
+    def _busqueda_cambio(self):
+        self.resultados, self.idx_resultado = [], -1
+        self.lbl_busq.configure(text="")
+
+    # --- barra contextual de herramienta (color, ayuda, listo)
+    def _barra_propiedades(self):
+        b = self.f_prop = tk.Frame(self.centro, bg=C["barra"], highlightthickness=1, highlightbackground=C["sombra"],
+                                   padx=10, pady=6)
+        self.lbl_prop_ico = tk.Label(b, font=fuente_icono(12), bg=C["goma2"], fg=C["goma"], padx=5, pady=2)
+        self.lbl_prop_ico.pack(side="left")
+        self.lbl_prop = tk.Label(b, text="", bg=C["barra"], fg=C["texto"], font=F(10))
+        self.lbl_prop.pack(side="left", padx=(8, 10))
+        self.f_colores = tk.Frame(b, bg=C["barra"])
+        self.muestras = []
+        for i, (nombre, hexa, _) in enumerate(ui.COLORES_MARCADOR):
+            c = tk.Canvas(self.f_colores, width=24, height=24, bg=C["barra"], highlightthickness=0, cursor="hand2")
+            c.pack(side="left", padx=1)
+            c.bind("<Button-1>", lambda e, k=i: self._elegir_color(k))
+            ui.Tooltip(c, nombre)
+            self.muestras.append((c, hexa))
+        self.f_firma_ops = tk.Frame(b, bg=C["barra"])
+        cambiar = tk.Label(self.f_firma_ops, text="Cambiar firma", bg=C["barra"], fg=C["azul"], font=F(9, "bold"), cursor="hand2")
+        cambiar.pack(side="left")
+        cambiar.bind("<Button-1>", lambda e: self.dibujar_firma())
+        self.btn_listo = ui.BotonPrimario(b, "Listo", lambda: self.set_modo("ver"), tam=9, padx=14, pady=4, radio=8)
+        self.btn_listo.pack(side="right", padx=(10, 0))
+        self._pintar_muestras()
+
+    def _pintar_muestras(self):
+        for i, (c, hexa) in enumerate(self.muestras):
+            c.delete("all")
+            if i == self.color_idx:
+                c.create_oval(1, 1, 23, 23, outline=C["goma"], width=2)
+            c.create_oval(5, 5, 19, 19, fill=hexa, outline="#BDBDBD")
+
+    def _elegir_color(self, k):
+        self.color_idx = k
+        self._pintar_muestras()
+
+    def _color(self):
+        return ui.COLORES_MARCADOR[self.color_idx][2]
+
+    def set_modo(self, m):
+        if not self.doc:
+            return
+        if self.vista_actual != "visor":
+            self.mostrar("visor")
+        self.modo.set(m)
+        for k, b in self.btn_modos.items():
+            b.set_activo(k == m)
+        cursores = {"ver": "", "nota": "hand2", "texto": "xterm"}
+        self.cv.config(cursor=cursores.get(m, "crosshair"))
+        if m == "ver":
+            self.f_prop.place_forget()
+            self._colocar_flotantes(propiedades=False)
+            return
+        self.lbl_prop_ico.configure(text=icono(m))
+        self.lbl_prop.configure(text=AYUDAS_MODO[m])
+        self.f_colores.pack_forget()
+        self.f_firma_ops.pack_forget()
+        if m == "resaltar":
+            self.f_colores.pack(side="left", after=self.lbl_prop)
+        if m == "firma":
+            self.f_firma_ops.pack(side="left", after=self.lbl_prop)
+        self._colocar_flotantes(propiedades=True)
+        if m == "firma" and not self._ruta_firma:
+            self.dibujar_firma()
+
+    # ================================================================ atajos y soltar archivos
+    def _atajos(self):
+        def b(secuencia, accion):
+            """Registra el atajo también en mayúscula: así funciona aunque esté activado Bloq Mayús."""
+            self.bind(secuencia, accion)
+            if secuencia.startswith("<Control-") and len(secuencia) == 11 and secuencia[9].islower():
+                self.bind(secuencia[:9] + secuencia[9].upper() + ">", accion)
+        b("<Control-o>", lambda e: self.abrir())
+        # Ctrl+S guarda; Ctrl+Shift+S «Guardar como» (con Bloq Mayús, Ctrl+S sigue siendo Guardar)
+        self.bind("<Control-s>", lambda e: self.guardar())
+        self.bind("<Control-S>", lambda e: self.guardar_como() if e.state & 0x1 else self.guardar())
+        b("<Control-p>", lambda e: self.atajo_imprimir())
+        b("<Control-w>", lambda e: self.cerrar_documento())
+        b("<Control-Tab>", lambda e: self.siguiente_pestana(1))
+        b("<Control-Shift-Tab>", lambda e: self.siguiente_pestana(-1))
+        try:
+            b("<Control-ISO_Left_Tab>", lambda e: self.siguiente_pestana(-1))
+        except tk.TclError:
+            pass
+        b("<Control-z>", lambda e: self.deshacer_accion())
+        b("<Control-f>", lambda e: self.abrir_busqueda())
+        b("<Control-r>", lambda e: self.rotar(90))
+        b("<Control-plus>", lambda e: self.set_zoom(self.zoom * 1.2))
+        b("<Control-equal>", lambda e: self.set_zoom(self.zoom * 1.2))
+        b("<Control-minus>", lambda e: self.set_zoom(self.zoom / 1.2))
+        b("<Control-0>", lambda e: self.ajustar_ancho())
+        b("<Prior>", lambda e: self.ir(self.pagina - 1))
+        b("<Next>", lambda e: self.ir(self.pagina + 1))
+        b("<Home>", lambda e: None if self._escribiendo() else self.ir(0))
+        b("<End>", lambda e: None if self._escribiendo() else self.ir(len(self.doc) - 1 if self.doc else 0))
+        b("<Alt-Up>", lambda e: self.mover(-1))
+        b("<Alt-Down>", lambda e: self.mover(1))
+        b("<Delete>", lambda e: None if self._escribiendo() else self.eliminar())
+        b("<F3>", lambda e: self.siguiente_resultado(1))
+        b("<F1>", lambda e: self.ayuda())
+        b("<Escape>", lambda e: self.cerrar_configuracion() if self.vista_actual == "config" else
+          (self.set_modo("ver") if self.doc else None))
+
+    def _escribiendo(self):
+        return isinstance(self.focus_get(), (tk.Entry, ttk.Entry, tk.Text, ttk.Spinbox))
+
+    def _activar_soltar(self):
+        if not DND_FILES or not getattr(self, "dnd_disponible", False):
+            return
+        try:
+            self.drop_target_register(DND_FILES)
+            self.dnd_bind("<<Drop>>", self._soltar)
+            self.dnd_bind("<<DropEnter>>", lambda e: (setattr(self, "_zona_activa", True), self._dibujar_zona(), e.action)[2])
+            self.dnd_bind("<<DropLeave>>", lambda e: (setattr(self, "_zona_activa", False), self._dibujar_zona(), e.action)[2])
+        except Exception:
+            pass
+
+    def _soltar(self, e):
+        self._zona_activa = False
+        self._dibujar_zona()
+        todas = list(self.tk.splitlist(e.data))
+        if not any(r.lower().endswith((".pdf",) + EXT_FOTOS + EXT_WORD) for r in todas):
+            self.aviso("Solo se pueden abrir PDF, documentos de Word o fotos.", "error")
+            return e.action
+        self._abrir_varios(todas)
+        return e.action
+
+    def recibir_rutas(self, rutas):
+        """Archivos enviados desde otra ventana (doble clic en un PDF con el programa abierto)."""
+        def hacer():
+            try:
+                self.deiconify()
+                self.lift()
+                self.focus_force()
+                self.attributes("-topmost", True)
+                self.after(300, lambda: self.attributes("-topmost", False))
+            except tk.TclError:
+                pass
+            self._abrir_varios([r for r in rutas if os.path.isfile(r)])
+        self.after(0, hacer)
+
+    def _abrir_varios(self, rutas):
+        word = [r for r in rutas if r.lower().endswith(EXT_WORD)]
+        fotos = [r for r in rutas if r.lower().endswith(EXT_FOTOS)]
+        for r in rutas:
+            if r.lower().endswith(".pdf"):
+                self.abrir(r)
+        if word:                                   # Word (y las fotos que vengan con él) → convertir
+            self.convertir_a_pdf(word + fotos)
+        elif fotos:
+            self.fotos_a_pdf(fotos)
+
+    # ================================================================ utilidades
+    def aviso(self, texto, tipo="ok"):
+        self.toast.mostrar(texto, tipo)
+
+    def _titulo(self):
+        if self.doc:
+            nombre = os.path.basename(self.ruta) if self.ruta else "Sin título"
+            self.title(f"{'● ' if self.modificado else ''}{nombre} — {APP}")
+        else:
+            self.title(APP)
+
+    def _necesita_doc(self):
+        if not self.doc:
+            self.aviso("Primero abre un PDF.", "info")
+            return False
+        return True
+
+    # ================================================================ archivo
+    def _confirmar_cambios(self):
+        if self.doc and self.modificado:
+            r = messagebox.askyesnocancel(APP, "Hay cambios sin guardar. ¿Quieres guardarlos?")
+            if r is None:
+                return False
+            if r:
+                return self.guardar()
+        return True
+
+    def abrir(self, ruta=None):
+        if not ruta:
+            ruta = filedialog.askopenfilename(
+                title="Abrir", filetypes=[("PDF", "*.pdf"), ("Word (se convierte a PDF)", " ".join("*" + e for e in EXT_WORD)),
+                                          ("Todos", "*.*")])
+            if not ruta:
+                return False
+        if ruta.lower().endswith(EXT_WORD):
+            self.convertir_a_pdf([ruta])
+            return True
+        for d in self.docs:
+            if d.ruta and os.path.normcase(os.path.abspath(d.ruta)) == os.path.normcase(os.path.abspath(ruta)):
+                self.activar(d)
+                return True
+        try:
+            with open(ruta, "rb") as f:
+                doc = pymupdf.open("pdf", f.read())       # desde memoria: no bloquea el archivo
+        except Exception as ex:
+            messagebox.showerror(APP, f"No se pudo abrir el archivo:\n{ex}")
+            return False
+        if doc.needs_pass:
+            for _ in range(3):
+                clave = simpledialog.askstring(APP, "Este PDF está protegido. Escribe la contraseña:",
+                                               show="•", parent=self)
+                if clave is None:
+                    return False
+                if doc.authenticate(clave):
+                    break
+            else:
+                messagebox.showerror(APP, "Contraseña incorrecta.")
+                return False
+            # se trabaja sin cifrar en memoria; al guardar se vuelve a poner la misma contraseña
+            doc = pymupdf.open("pdf", doc.tobytes(encryption=pymupdf.PDF_ENCRYPT_NONE))
+            self._cargar_doc(doc, ruta)
+            self.actual.cifrado = clave
+            self._agregar_reciente(ruta)
+            estadisticas.sumar(abiertos=1)
+            self.aviso("PDF protegido: al guardarlo conserva su contraseña. Para quitarla: Papelería › Quitar contraseña.",
+                       "info")
+            return True
+        self._cargar_doc(doc, ruta)
+        self._agregar_reciente(ruta)
+        estadisticas.sumar(abiertos=1)
+        sin_texto = all(not p.get_text("text").strip() for p in doc.pages(0, min(3, len(doc))))
+        if sin_texto:
+            self.aviso("Este PDF parece escaneado. Usa «Reconocer texto (OCR)» para poder buscar y copiar.", "info")
+        return True
+
+    def _cargar_doc(self, doc, ruta):
+        d = Documento(doc, ruta)
+        self.docs.append(d)
+        self.activar(d, nuevo=True)
+
+    def cerrar_documento(self, d=None):
+        d = d or self.actual
+        if d is None:
+            return
+        if d.modificado:
+            if d is not self.actual:
+                self.activar(d)
+            if not self._confirmar_cambios():
+                return
+        i = self.docs.index(d)
+        self.docs.remove(d)
+        d.doc.close()
+        if d is self.actual:
+            self.actual = None
+            self._img_pagina = None
+            self.cv.delete("all")
+            self.cv_mini.delete("all")
+            for f in (self.f_busq, self.f_prop, self.pastilla):
+                f.place_forget()
+            self._busq_vis = self._prop_vis = False
+            if self.docs:
+                self.activar(self.docs[min(i, len(self.docs) - 1)])
+                return
+            self.mostrar("inicio")
+        else:
+            self._marcar_pestanas()
+
+    def guardar(self):
+        if not self._necesita_doc():
+            return False
+        if not self.ruta:
+            return self.guardar_como()
+        return self._guardar_en(self.ruta)
+
+    def guardar_como(self):
+        if not self._necesita_doc():
+            return False
+        base = os.path.splitext(os.path.basename(self.ruta or "documento.pdf"))[0]
+        ruta = filedialog.asksaveasfilename(title="Guardar como", defaultextension=".pdf",
+                                            initialfile=f"{base}_editado.pdf" if self.ruta else
+                                            f"{getattr(self.actual, 'sugerido', None) or 'Combinado'}.pdf",
+                                            filetypes=[("PDF", "*.pdf")])
+        if not ruta:
+            return False
+        if self._guardar_en(ruta):
+            self.ruta = ruta
+            self._agregar_reciente(ruta)
+            self._marcar_pestanas()
+            self._titulo()
+            return True
+        return False
+
+    def _guardar_en(self, ruta):
+        try:
+            fd, tmp = tempfile.mkstemp(suffix=".pdf", dir=os.path.dirname(os.path.abspath(ruta)))
+            os.close(fd)
+            if self.actual.cifrado:
+                core.guardar_con_contrasena(self.doc, tmp, self.actual.cifrado)
+            else:
+                self.doc.save(tmp, garbage=3, deflate=True)
+            os.replace(tmp, ruta)
+        except PermissionError:
+            messagebox.showerror(APP, "No se pudo guardar: el archivo está abierto en otro programa "
+                                      "(Acrobat, navegador…). Ciérralo o usa «Guardar como».")
+            return False
+        except Exception as ex:
+            messagebox.showerror(APP, f"No se pudo guardar:\n{ex}")
+            return False
+        self.modificado = False
+        self._marcar_pestanas()
+        self._titulo()
+        self.aviso(f"Guardado: {os.path.basename(ruta)}")
+        return True
+
+    def salir(self):
+        for d in list(self.docs):
+            if d.modificado:
+                self.activar(d)
+                if not self._confirmar_cambios():
+                    return
+        if getattr(self, "servidor", None):
+            self.servidor.cerrar()
+        self.destroy()
+
+    # ================================================================ deshacer
+    def _instantanea(self):
+        self.deshacer.append((self.doc.tobytes(), self.pagina))
+        # máximo de pasos, y sin pasar de cierta memoria (PDF grandes guardan menos pasos)
+        while len(self.deshacer) > 1 and (len(self.deshacer) > MAX_DESHACER or
+                                          sum(len(d) for d, _ in self.deshacer) > int(self.cfg.get('mem_deshacer_mb', MAX_DESHACER_MB)) * 1024 * 1024):
+            self.deshacer.pop(0)
+
+    def _invalidar(self):
+        if self.actual is not None:
+            self.actual.version += 1
+            self.actual.cache_pag.clear()
+
+    def _cambio(self, miniaturas=False):
+        self._invalidar()
+        self.modificado = True
+        self._marcar_pestanas()
+        self._titulo()
+        self._refrescar(miniaturas=miniaturas)
+
+    def deshacer_accion(self):
+        if not self.doc:
+            return
+        if not self.deshacer:
+            self.aviso("No hay nada que deshacer.", "info")
+            return
+        datos, pag = self.deshacer.pop()
+        self.doc.close()
+        self.doc = pymupdf.open("pdf", datos)
+        self.pagina = min(pag, len(self.doc) - 1)
+        self.resultados = []
+        self._cambio(miniaturas=True)
+        self.aviso("Acción deshecha.")
+
+    # ================================================================ dibujo de la página
+    def _refrescar(self, miniaturas=False):
+        if not self.doc:
+            return
+        self.pagina = max(0, min(self.pagina, len(self.doc) - 1))
+        self.var_pag.set(str(self.pagina + 1))
+        self.lbl_total.config(text=f"/ {len(self.doc)}")
+        self.lbl_zoom.config(text=f"{round(self.zoom * 100)}%")
+        self._img_pagina, self._tam_pix = self._render(self.pagina)
+        self.cv.delete("all")
+        self._dibujar_pagina()
+        if miniaturas:
+            self._crear_miniaturas()
+        self._marcar_miniatura()
+        self._programar_precarga()
+
+    def _render(self, n):
+        """Dibuja la página n al zoom actual, reutilizando lo ya dibujado si no ha cambiado."""
+        d = self.actual
+        clave = (n, round(self.zoom, 4), d.version)
+        if clave in d.cache_pag:
+            valor = d.cache_pag.pop(clave)
+            d.cache_pag[clave] = valor                 # la más reciente al final
+            return valor
+        pix = self.doc[n].get_pixmap(matrix=pymupdf.Matrix(self.zoom, self.zoom), annots=True)
+        valor = (tk.PhotoImage(data=pix.tobytes("ppm")), (pix.width, pix.height))
+        d.cache_pag[clave] = valor
+        limite = int(self.cfg.get('cache_paginas_mb', CACHE_PAGINAS_MB)) * 1024 * 1024 // 4   # tk guarda 4 bytes por punto
+        while len(d.cache_pag) > 3 and (len(d.cache_pag) > 8 or
+                                        sum(w * h for _, (w, h) in d.cache_pag.values()) > limite):
+            d.cache_pag.pop(next(iter(d.cache_pag)))
+        return valor
+
+    def _programar_precarga(self):
+        """Mientras lees, prepara en segundo plano la página siguiente y la anterior."""
+        if getattr(self, "_id_precarga", None):
+            self.after_cancel(self._id_precarga)
+        self._id_precarga = self.after(120, self._precargar)
+
+    def _precargar(self):
+        self._id_precarga = None
+        if not self.doc:
+            return
+        for n in (self.pagina + 1, self.pagina - 1):
+            if 0 <= n < len(self.doc):
+                self._render(n)
+
+    def _dibujar_pagina(self):
+        w, h = self._tam_pix
+        ancho_cv = max(self.cv.winfo_width(), w + 2 * MARGEN)
+        x0 = (ancho_cv - w) // 2
+        self._origen = (x0, MARGEN)
+        for d, col in ((6, C["sombra1"]), (4, C["sombra2"]), (2, C["sombra3"])):     # sombra suave sobre papel
+            self.cv.create_rectangle(x0 - d + 1, MARGEN - d + 3, x0 + w + d - 1, MARGEN + h + d + 2,
+                                     fill=col, outline="")
+        self.cv.create_image(x0, MARGEN, image=self._img_pagina, anchor="nw")
+        alto_total = max(h + 2 * MARGEN + 64, self.cv.winfo_height())
+        self.cv.configure(scrollregion=(0, 0, ancho_cv, alto_total))
+        ui.cuadricula(self.cv, ancho_cv, alto_total)
+        self._dibujar_resultados()
+
+    def _recentrar(self):
+        if self.doc and self._img_pagina is not None and self.vista_actual == "visor":
+            self.cv.delete("all")
+            self._dibujar_pagina()
+        self._colocar_pastilla()
+
+    def _colocar_pastilla(self):
+        if self.doc:
+            self.pastilla.place(relx=0.5, rely=1.0, y=-26, anchor="s")
+            self.pastilla.lift()
+
+    def _a_lienzo(self, rect):
+        page = self.doc[self.pagina]
+        r = rect * page.rotation_matrix * pymupdf.Matrix(self.zoom, self.zoom)
+        x0, y0 = self._origen
+        return r.x0 + x0, r.y0 + y0, r.x1 + x0, r.y1 + y0
+
+    def _a_pagina(self, x, y):
+        page = self.doc[self.pagina]
+        x0, y0 = self._origen
+        return pymupdf.Point((x - x0) / self.zoom, (y - y0) / self.zoom) * page.derotation_matrix
+
+    def _dibujar_resultados(self):
+        for i, (num, r) in enumerate(self.resultados):
+            if num != self.pagina:
+                continue
+            x0, y0, x1, y1 = self._a_lienzo(r)
+            if i == self.idx_resultado:
+                self.cv.create_rectangle(x0 - 2, y0 - 2, x1 + 2, y1 + 2, outline=C["azul"], width=3)
+            else:
+                self.cv.create_rectangle(x0 - 1, y0 - 1, x1 + 1, y1 + 1, outline="#F5A623", width=2)
+
+    # ================================================================ miniaturas
+    def _tam_mini(self, n):
+        r = self.doc[n].rect
+        esc = 110 * self._esc_ui / max(r.width, r.height * 0.77, 1)
+        return esc, max(1, int(r.width * esc)), max(1, int(r.height * esc))
+
+    def _crear_miniaturas(self, usar_cache=False):
+        """Dibuja el panel de miniaturas al instante con marcos vacíos y las va llenando poco a poco,
+        empezando por las cercanas a la página actual (así un PDF grande abre sin esperar)."""
+        self.cv_mini.delete("all")
+        n = len(self.doc)
+        cache = self.actual.mini if (usar_cache and self.actual and self.actual.mini
+                                     and len(self.actual.mini) == n) else None
+        imgs = list(cache) if cache else [None] * n
+        self._miniaturas, self._pos_mini = imgs, []
+        AN = int(180 * self._esc_ui)
+        CX = AN // 2
+        y = 10
+        if n > MAX_MINIATURAS:
+            for i in range(n):
+                self.cv_mini.create_rectangle(10, y, AN - 10, y + 24, fill=C["panel"], outline="", tags=(f"borde{i}",))
+                self.cv_mini.create_text(CX, y + 12, text=f"Página {i + 1}", font=F(9), tags=(f"num{i}",))
+                self._pos_mini.append((y, y + 24))
+                y += 28
+        else:
+            for i in range(n):
+                _, tw, th = self._tam_mini(i)
+                x = (AN - tw) // 2
+                self.cv_mini.create_rectangle(x - 5, y - 5, x + tw + 5, y + th + 5,
+                                              outline="", fill=C["panel"], tags=(f"borde{i}",))
+                self.cv_mini.create_rectangle(x - 1, y - 1, x + tw + 1, y + th + 1, outline="#D0D0D0",
+                                              fill="white", tags=(f"marco{i}",))
+                self.cv_mini.create_image(x, y, anchor="nw", tags=(f"im{i}",))
+                if imgs[i] is not None:
+                    self.cv_mini.itemconfigure(f"im{i}", image=imgs[i])
+                self.cv_mini.create_text(CX, y + th + 14, text=str(i + 1), font=F(9),
+                                         fill=C["texto2"], tags=(f"num{i}",))
+                self._pos_mini.append((y - 5, y + th + 24))
+                y += th + 34
+        self.cv_mini.configure(scrollregion=(0, 0, AN, y))
+        if self.actual is not None:
+            self.actual.mini = imgs
+        self._gen_mini = getattr(self, "_gen_mini", 0) + 1
+        if n <= MAX_MINIATURAS and any(im is None for im in imgs):
+            orden = sorted(range(n), key=lambda k: abs(k - self.pagina))
+            self.after(30, lambda g=self._gen_mini, o=orden: self._llenar_minis(g, o, 0))
+
+    def _llenar_minis(self, gen, orden, k):
+        if gen != getattr(self, "_gen_mini", 0) or not self.doc or self._miniaturas is not getattr(self.actual, "mini", None):
+            return
+        inicio = time.perf_counter()
+        while k < len(orden) and time.perf_counter() - inicio < 0.025:   # trocitos cortos: la ventana no se congela
+            i = orden[k]
+            k += 1
+            if i < len(self._miniaturas) and self._miniaturas[i] is None:
+                self._pintar_mini(i)
+        if k < len(orden):
+            self.after(1, lambda: self._llenar_minis(gen, orden, k))
+
+    def _pintar_mini(self, i):
+        esc, _, _ = self._tam_mini(i)
+        pix = self.doc[i].get_pixmap(matrix=pymupdf.Matrix(esc, esc), annots=True)
+        if self._miniaturas[i] is None:
+            self._miniaturas[i] = tk.PhotoImage(data=pix.tobytes("ppm"))
+            self.cv_mini.itemconfigure(f"im{i}", image=self._miniaturas[i])
+        else:
+            self._miniaturas[i].configure(data=pix.tobytes("ppm"))
+
+    def _actualizar_miniatura(self):
+        if len(self.doc) > MAX_MINIATURAS or self.pagina >= len(self._miniaturas):
+            return
+        self._pintar_mini(self.pagina)
+
+    def _marcar_miniatura(self):
+        if not self._pos_mini:
+            return
+        for i in range(len(self._pos_mini)):
+            self.cv_mini.itemconfigure(f"borde{i}", fill=C["panel"])
+            self.cv_mini.itemconfigure(f"num{i}", fill=C["texto2"])
+        self.cv_mini.itemconfigure(f"borde{self.pagina}", fill=C["sel_mini"])
+        self.cv_mini.itemconfigure(f"num{self.pagina}", fill=C["goma"])
+        y0, y1 = self._pos_mini[self.pagina]
+        total = float(self.cv_mini.cget("scrollregion").split()[3] or 1)
+        vis0, vis1 = self.cv_mini.yview()
+        if y0 / total < vis0 or y1 / total > vis1:
+            self.cv_mini.yview_moveto(max(0, (y0 - 20) / total))
+
+    def _indice_mini(self, y):
+        y = self.cv_mini.canvasy(y)
+        for i, (a, b) in enumerate(self._pos_mini):
+            if a <= y <= b + 10:
+                return i
+        return len(self._pos_mini) - 1 if self._pos_mini and y > self._pos_mini[-1][1] else None
+
+    def _mini_abajo(self, e):
+        i = self._indice_mini(e.y)
+        self._arr_mini = (i, e.y, False) if i is not None else None
+
+    def _mini_mueve(self, e):
+        if not self._arr_mini:
+            return
+        i, y0, mov = self._arr_mini
+        if not mov and abs(e.y - y0) < 8:
+            return
+        self._arr_mini = (i, y0, True)
+        self.cv_mini.config(cursor="fleur")
+        self.cv_mini.delete("guia")
+        j = self._indice_mini(e.y)
+        if j is not None:
+            a, b = self._pos_mini[j]
+            yy = a - 4 if j <= i else b + 2
+            self.cv_mini.create_line(14, yy, 166, yy, fill=C["goma"], width=3, tags="guia")
+        if e.y < 20:
+            self.cv_mini.yview_scroll(-1, "units")
+        elif e.y > self.cv_mini.winfo_height() - 20:
+            self.cv_mini.yview_scroll(1, "units")
+
+    def _mini_arriba(self, e):
+        self.cv_mini.config(cursor="")
+        self.cv_mini.delete("guia")
+        if not self._arr_mini:
+            return
+        i, _, mov = self._arr_mini
+        self._arr_mini = None
+        if not mov:
+            self.ir(i)
+            return
+        j = self._indice_mini(e.y)
+        if j is None or j == i:
+            return
+        self._instantanea()
+        core.mover(self.doc, i, j)
+        self.pagina = j
+        self._cambio(miniaturas=True)
+        self.aviso(f"Página {i + 1} movida a la posición {j + 1}.")
+
+    def _mini_menu(self, e):
+        i = self._indice_mini(e.y)
+        if i is None:
+            return
+        self.ir(i)
+        m = tk.Menu(self, tearoff=0)
+        m.add_command(label="Rotar a la derecha", command=lambda: self.rotar(90))
+        m.add_command(label="Rotar a la izquierda", command=lambda: self.rotar(-90))
+        m.add_separator()
+        m.add_command(label="Mover arriba", command=lambda: self.mover(-1))
+        m.add_command(label="Mover abajo", command=lambda: self.mover(1))
+        m.add_command(label="Mover a posición…", command=self.mover_a)
+        m.add_separator()
+        m.add_command(label="Extraer esta página…", command=lambda: self._extraer_lista([i]))
+        m.add_command(label="Imprimir esta página…", command=lambda: self.imprimir(rango="actual"))
+        m.add_separator()
+        m.add_command(label="Eliminar página", command=self.eliminar)
+        m.tk_popup(e.x_root, e.y_root)
+
+    def _menu_lienzo(self, e):
+        if not self.doc:
+            return
+        m = tk.Menu(self, tearoff=0)
+        m.add_command(label="Copiar texto de la página", command=self.copiar_texto)
+        m.add_command(label="Buscar…", accelerator="Ctrl+F", command=self.abrir_busqueda)
+        m.add_separator()
+        m.add_command(label="Resaltar", command=lambda: self.set_modo("resaltar"))
+        m.add_command(label="Agregar comentario", command=lambda: self.set_modo("nota"))
+        m.add_command(label="Firmar", command=lambda: self.set_modo("firma"))
+        m.add_separator()
+        m.add_command(label="Rotar página", accelerator="Ctrl+R", command=lambda: self.rotar(90))
+        m.add_command(label="Imprimir…", accelerator="Ctrl+P", command=self.atajo_imprimir)
+        m.tk_popup(e.x_root, e.y_root)
+
+    # ================================================================ navegación y zoom
+    def ir(self, n, arriba=True):
+        if not self.doc:
+            return
+        n = max(0, min(n, len(self.doc) - 1))
+        if n != self.pagina:
+            self.pagina = n
+            self._refrescar()
+            self.cv.yview_moveto(0 if arriba else 1)
+        else:
+            self._marcar_miniatura()
+
+    def _ir_entrada(self):
+        try:
+            self.ir(int(self.var_pag.get()) - 1)
+        except ValueError:
+            self.var_pag.set(str(self.pagina + 1))
+
+    def set_zoom(self, z):
+        if not self.doc:
+            return
+        self.zoom = max(0.25, min(z, 6.0))
+        self._refrescar()
+
+    def _ajustar_inicial(self):
+        page = self.doc[0]
+        modo = self.cfg.get("zoom_inicial", "ancho")
+        if modo == "100":
+            self.zoom = 1.0
+            return
+        if modo == "pagina":
+            r = page.rect
+            self.zoom = max(0.25, min((max(self.cv.winfo_width(), 600) - 2 * MARGEN) / r.width,
+                                      (max(self.cv.winfo_height(), 400) - 2 * MARGEN - 60) / r.height))
+            return
+        ancho = max(self.cv.winfo_width(), 600) - 2 * MARGEN - 20
+        self.zoom = max(0.25, min(ancho / page.rect.width, 1.6 * ui.escala_pantalla(self) ** 0.5))
+
+    def ajustar_ancho(self):
+        if self.doc:
+            self.set_zoom((self.cv.winfo_width() - 2 * MARGEN - 20) / self.doc[self.pagina].rect.width)
+
+    def ajustar_pagina(self):
+        if self.doc:
+            r = self.doc[self.pagina].rect
+            self.set_zoom(min((self.cv.winfo_width() - 2 * MARGEN) / r.width,
+                              (self.cv.winfo_height() - 2 * MARGEN - 60) / r.height))
+
+    def _rueda(self, e, delta=None):
+        if not self.doc:
+            return
+        d = delta if delta is not None else e.delta
+        if e.state & 0x0004:
+            self.set_zoom(self.zoom * (1.1 if d > 0 else 1 / 1.1))
+            return
+        y0, y1 = self.cv.yview()
+        if d < 0 and y1 >= 0.999:
+            self.ir(self.pagina + 1, arriba=True)
+        elif d > 0 and y0 <= 0.001:
+            if self.pagina > 0:
+                self.ir(self.pagina - 1, arriba=False)
+        else:
+            self.cv.yview_scroll(-2 if d > 0 else 2, "units")
+
+    # ================================================================ búsqueda
+    def buscar(self):
+        if not self._necesita_doc():
+            return
+        texto = self.var_buscar.get().strip()
+        if not texto:
+            return
+        self.resultados = core.buscar(self.doc, texto)
+        self.idx_resultado = -1
+        if not self.resultados:
+            self.lbl_busq.config(text="Sin resultados", fg=C["bad"])
+            self._refrescar()
+            return
+        self.lbl_busq.config(fg=C["texto2"])
+        for i, (num, _) in enumerate(self.resultados):
+            if num >= self.pagina:
+                self.idx_resultado = i - 1
+                break
+        self.siguiente_resultado(1)
+
+    def siguiente_resultado(self, paso):
+        if not self.resultados:
+            if self.var_buscar.get().strip():
+                self.buscar()
+            return
+        self.idx_resultado = (self.idx_resultado + paso) % len(self.resultados)
+        num, r = self.resultados[self.idx_resultado]
+        self.lbl_busq.config(text=f"{self.idx_resultado + 1} de {len(self.resultados)}")
+        self.pagina = num
+        self._refrescar()
+        x0, y0, _, _ = self._a_lienzo(r)
+        region = [float(v) for v in self.cv.cget("scrollregion").split()]
+        self.cv.yview_moveto(max(0, (y0 - self.cv.winfo_height() / 3) / (region[3] or 1)))
+        self.cv.xview_moveto(max(0, (x0 - self.cv.winfo_width() / 3) / (region[2] or 1)))
+
+    def resaltar_todos(self):
+        if not self._necesita_doc():
+            return
+        if not self.resultados:
+            self.buscar()
+            if not self.resultados:
+                return
+        self._instantanea()
+        n = core.resaltar_resultados(self.doc, self.resultados, self._color())
+        self.resultados = []
+        self.lbl_busq.config(text="")
+        self._cambio(miniaturas=True)
+        self.aviso(f"Se resaltaron {n} coincidencias. Recuerda guardar.")
+
+    # ================================================================ páginas
+    def rotar(self, grados):
+        if not self._necesita_doc():
+            return
+        self._instantanea()
+        core.rotar(self.doc, self.pagina, grados)
+        self._cambio(miniaturas=True)
+        self.ajustar_ancho()
+
+    def rotar_todas(self):
+        if not self._necesita_doc():
+            return
+        self._instantanea()
+        for n in range(len(self.doc)):
+            core.rotar(self.doc, n, 90)
+        self._cambio(miniaturas=True)
+        self.ajustar_ancho()
+
+    def mover(self, paso):
+        if not self._necesita_doc():
+            return
+        destino = self.pagina + paso
+        if not 0 <= destino < len(self.doc):
+            return
+        self._instantanea()
+        core.mover(self.doc, self.pagina, destino)
+        self.pagina = destino
+        self._cambio(miniaturas=True)
+
+    def mover_a(self):
+        if not self._necesita_doc():
+            return
+        n = simpledialog.askinteger(APP, f"Mover la página {self.pagina + 1} a la posición (1-{len(self.doc)}):",
+                                    minvalue=1, maxvalue=len(self.doc), parent=self)
+        if not n:
+            return
+        self._instantanea()
+        core.mover(self.doc, self.pagina, n - 1)
+        self.pagina = n - 1
+        self._cambio(miniaturas=True)
+
+    def eliminar(self):
+        if not self._necesita_doc():
+            return
+        if len(self.doc) <= 1:
+            self.aviso("El PDF debe conservar al menos una página.", "error")
+            return
+        self._instantanea()
+        core.eliminar(self.doc, self.pagina)
+        self.resultados = []
+        self._cambio(miniaturas=True)
+        self.aviso("Página eliminada · Ctrl+Z para recuperarla.")
+
+    def unir(self):
+        if not self._necesita_doc():
+            return
+        rutas = filedialog.askopenfilenames(title="Elige los PDF a agregar (en orden)", filetypes=[("PDF", "*.pdf")])
+        if rutas:
+            self._unir_rutas(rutas)
+
+    def _unir_rutas(self, rutas):
+        antes = len(self.doc)
+        self._instantanea()
+        try:
+            core.unir(self.doc, rutas)
+        except Exception as ex:
+            self.deshacer.pop()
+            messagebox.showerror(APP, f"No se pudo combinar:\n{ex}")
+            return
+        self._cambio(miniaturas=True)
+        self.aviso(f"Se agregaron {len(self.doc) - antes} páginas. Usa «Guardar como» para crear el PDF combinado.")
+
+    def extraer_paginas(self):
+        if not self._necesita_doc():
+            return
+        txt = simpledialog.askstring(APP, f"Páginas a extraer (ej. 1-3, 5, 8-{len(self.doc)}):", parent=self)
+        if not txt:
+            return
+        try:
+            paginas = core.parsear_rangos(txt, len(self.doc))
+        except ValueError as ex:
+            messagebox.showerror(APP, str(ex))
+            return
+        self._extraer_lista(paginas)
+
+    def _extraer_lista(self, paginas):
+        base = os.path.splitext(os.path.basename(self.ruta or "documento"))[0]
+        ruta = filedialog.asksaveasfilename(defaultextension=".pdf", initialfile=f"{base}_extracto.pdf",
+                                            filetypes=[("PDF", "*.pdf")])
+        if ruta:
+            core.extraer_paginas(self.doc, paginas, ruta)
+            self.aviso(f"Se guardaron {len(paginas)} página(s) en {os.path.basename(ruta)}")
+
+    def dividir_todo(self):
+        if not self._necesita_doc():
+            return
+        carpeta = filedialog.askdirectory(title="Carpeta donde guardar una página por archivo")
+        if not carpeta:
+            return
+        base = os.path.splitext(os.path.basename(self.ruta or "documento"))[0]
+        rutas = core.dividir_cada_pagina(self.doc, carpeta, base)
+        self.aviso(f"Se crearon {len(rutas)} archivos en {carpeta}")
+
+    # ================================================================ exportar
+    def extraer_texto(self):
+        if not self._necesita_doc():
+            return
+        base = os.path.splitext(os.path.basename(self.ruta or "documento"))[0]
+        ruta = filedialog.asksaveasfilename(defaultextension=".txt", initialfile=f"{base}.txt",
+                                            filetypes=[("Texto", "*.txt")])
+        if not ruta:
+            return
+        core.extraer_texto(self.doc, ruta)
+        if os.path.getsize(ruta) < 30 * len(self.doc):
+            self.aviso("El texto salió casi vacío: el PDF parece escaneado. Aplica OCR primero.", "info")
+        else:
+            self.aviso(f"Texto guardado en {os.path.basename(ruta)}")
+
+    def extraer_tablas(self):
+        if not self._necesita_doc():
+            return
+        base = os.path.splitext(os.path.basename(self.ruta or "documento"))[0]
+        ruta = filedialog.asksaveasfilename(defaultextension=".xlsx", initialfile=f"{base}_tablas.xlsx",
+                                            filetypes=[("Excel", "*.xlsx")])
+        if not ruta:
+            return
+        self.config(cursor="watch")
+        self.update_idletasks()
+        try:
+            n = core.extraer_tablas(self.doc, ruta)
+        except PermissionError:
+            messagebox.showerror(APP, "No se pudo guardar: ese Excel está abierto. Ciérralo e intenta de nuevo.")
+            return
+        finally:
+            self.config(cursor="")
+        if n:
+            if messagebox.askyesno(APP, f"Se encontraron {n} tabla(s).\n¿Abrir el Excel ahora?"):
+                self._abrir_externo(ruta)
+        else:
+            self.aviso("No se detectaron tablas. Si el PDF es escaneado, aplica OCR primero.", "info")
+
+    def copiar_texto(self):
+        if not self._necesita_doc():
+            return
+        t = self.doc[self.pagina].get_text("text")
+        if not t.strip():
+            self.aviso("Esta página no tiene texto. Prueba «Leer esta página (OCR)».", "info")
+            return
+        self.clipboard_clear()
+        self.clipboard_append(t)
+        self.aviso(f"Texto de la página {self.pagina + 1} copiado.")
+
+    def pagina_png(self):
+        if not self._necesita_doc():
+            return
+        base = os.path.splitext(os.path.basename(self.ruta or "documento"))[0]
+        ruta = filedialog.asksaveasfilename(defaultextension=".png", initialfile=f"{base}_pag{self.pagina + 1}.png",
+                                            filetypes=[("PNG", "*.png")])
+        if ruta:
+            self.doc[self.pagina].get_pixmap(dpi=200).save(ruta)
+            self.aviso(f"Imagen guardada: {os.path.basename(ruta)}")
+
+    # ================================================================ comentarios (ratón)
+    def _raton_abajo(self, e):
+        if not self.doc:
+            return
+        self.cv.focus_set()
+        x, y = self.cv.canvasx(e.x), self.cv.canvasy(e.y)
+        m = self.modo.get()
+        if m == "ver":
+            self.cv.scan_mark(e.x, e.y)
+            self._arrastre = ("ver",)
+        elif m == "nota":
+            texto = simpledialog.askstring(APP, "Escribe tu comentario:", parent=self)
+            if texto:
+                self._instantanea()
+                core.anotar_nota(self.doc, self.pagina, self._a_pagina(x, y), texto)
+                self._tras_anotar()
+        else:
+            col = {"resaltar": ui.COLORES_MARCADOR[self.color_idx][1], "subrayar": C["rojo"]}.get(m, C["azul"])
+            self._arrastre = (x, y, self.cv.create_rectangle(x, y, x, y, outline=col, dash=(4, 2), width=2))
+
+    def _raton_mueve(self, e):
+        if not self._arrastre:
+            return
+        if self._arrastre[0] == "ver":
+            self.cv.config(cursor="fleur")
+            self.cv.scan_dragto(e.x, e.y, gain=1)
+            return
+        x0, y0, item = self._arrastre
+        self.cv.coords(item, x0, y0, self.cv.canvasx(e.x), self.cv.canvasy(e.y))
+
+    def _raton_arriba(self, e):
+        if not self._arrastre or self._arrastre[0] == "ver":
+            self._arrastre = None
+            if self.modo.get() == "ver":
+                self.cv.config(cursor="")
+            return
+        x0, y0, item = self._arrastre
+        self._arrastre = None
+        self.cv.delete(item)
+        x1, y1 = self.cv.canvasx(e.x), self.cv.canvasy(e.y)
+        if abs(x1 - x0) < 5 or abs(y1 - y0) < 5:
+            return
+        p0, p1 = self._a_pagina(x0, y0), self._a_pagina(x1, y1)
+        rect = pymupdf.Rect(min(p0.x, p1.x), min(p0.y, p1.y), max(p0.x, p1.x), max(p0.y, p1.y))
+        m = self.modo.get()
+        try:
+            if m == "resaltar":
+                self._instantanea()
+                core.anotar_resaltado(self.doc, self.pagina, rect, self._color())
+            elif m == "subrayar":
+                self._instantanea()
+                core.anotar_subrayado(self.doc, self.pagina, rect)
+            elif m == "texto":
+                texto = simpledialog.askstring(APP, "Texto a escribir en el recuadro:", parent=self)
+                if not texto:
+                    return
+                self._instantanea()
+                core.anotar_texto_libre(self.doc, self.pagina, rect, texto)
+            elif m == "firma":
+                if not self._ruta_firma:
+                    self.dibujar_firma()
+                    return
+                self._instantanea()
+                core.poner_imagen(self.doc, self.pagina, rect, self._ruta_firma)
+        except ValueError as ex:
+            if self.deshacer:
+                self.deshacer.pop()
+            self.aviso(str(ex), "error")
+            return
+        self._tras_anotar()
+
+    def _tras_anotar(self):
+        self._invalidar()
+        self.modificado = True
+        self._marcar_pestanas()
+        self._titulo()
+        self._refrescar()
+        self._actualizar_miniatura()
+
+    def quitar_anotaciones(self):
+        if not self._necesita_doc():
+            return
+        self._instantanea()
+        n = core.quitar_anotaciones(self.doc, self.pagina)
+        if n:
+            self._cambio(miniaturas=True)
+            self.aviso(f"Se quitaron {n} comentario(s) de esta página.")
+        else:
+            self.deshacer.pop()
+            self.aviso("Esta página no tiene comentarios.", "info")
+
+    # ================================================================ firma
+    def elegir_firma(self):
+        ruta = filedialog.askopenfilename(title="Imagen de firma o sello",
+                                          filetypes=[("Imágenes", "*.png *.jpg *.jpeg"), ("Todos", "*.*")])
+        if ruta:
+            self._ruta_firma = ruta
+            self.set_modo("firma")
+            self.aviso("Firma lista: arrastra un recuadro en la página para colocarla.")
+
+    def dibujar_firma(self):
+        VentanaFirma(self, self._firma_guardada)
+
+    def _firma_guardada(self, ruta):
+        self._ruta_firma = ruta
+        if self.doc:
+            self.set_modo("firma")
+        self.aviso("Firma guardada: arrastra un recuadro en la página para colocarla.")
+
+    # ================================================================ OCR
+    def ocr_documento(self):
+        if not self._necesita_doc():
+            return
+        if not core.buscar_tesseract():
+            self._falta_tesseract()
+            return
+        base = os.path.splitext(os.path.basename(self.ruta or "documento"))[0]
+        ruta = filedialog.asksaveasfilename(title="Guardar PDF buscable", defaultextension=".pdf",
+                                            initialfile=f"{base}_OCR.pdf", filetypes=[("PDF", "*.pdf")])
+        if not ruta:
+            return
+        datos = self.doc.tobytes()
+        prog = VentanaProgreso(self, "Reconociendo texto…", len(self.doc))
+        res = {}
+
+        def trabajo():
+            try:
+                with pymupdf.open("pdf", datos) as copia:
+                    res["hechas"] = core.ocr_documento(copia, ruta,
+                                                       progreso=lambda i, t: self.after(0, prog.avanzar, i))
+            except Exception as ex:
+                res["error"] = ex
+            self.after(0, fin)
+
+        def fin():
+            prog.destroy()
+            if "error" in res:
+                messagebox.showerror(APP, f"Error en OCR:\n{res['error']}")
+            elif res["hechas"] == 0:
+                messagebox.showinfo(APP, "Todas las páginas ya tenían texto: no hizo falta reconocer nada.\n"
+                                         f"Se guardó una copia en:\n{ruta}")
+            elif messagebox.askyesno(APP, f"Listo: se reconoció el texto de {res['hechas']} página(s).\n"
+                                          f"Ahora puedes buscar, copiar y extraer tablas.\n\n{ruta}\n\n¿Abrirlo ahora?"):
+                self.abrir(ruta)
+
+        threading.Thread(target=trabajo, daemon=True).start()
+
+    def ocr_pagina(self):
+        if not self._necesita_doc():
+            return
+        if not core.buscar_tesseract():
+            self._falta_tesseract()
+            return
+        self.config(cursor="watch")
+        self.update_idletasks()
+        try:
+            texto = core.ocr_texto_pagina(self.doc, self.pagina)
+        except Exception as ex:
+            messagebox.showerror(APP, f"Error en OCR:\n{ex}")
+            return
+        finally:
+            self.config(cursor="")
+        VentanaTexto(self, f"Texto reconocido — página {self.pagina + 1}", texto)
+
+    def _falta_tesseract(self):
+        messagebox.showerror(APP, "No se encontraron los datos de idioma del OCR (carpeta «tessdata»).\n"
+                                  "Vuelve a generar el programa con 1_CREAR_EXE.bat.")
+
+    # ================================================================ papelería
+    # ================================================================ asistente e historial
+    def asistente(self, tarea=None):
+        from asistente import VentanaAsistente
+        VentanaAsistente(self, tarea)
+
+    def historial(self):
+        from ventanas_papeleria import VentanaHistorial
+        VentanaHistorial(self)
+
+    def ejecutar_tarea(self, clave):
+        """Acción directa (Acciones rápidas o «Usar el documento abierto» del asistente)."""
+        import tareas
+        tareas.contar_uso(clave)
+        directas = {
+            "imprimir": self.atajo_imprimir,
+            "varios": self.imprimir_varios,
+            "convertir": self.convertir_a_pdf,
+            "fotos": self.fotos_a_pdf,
+            "juntar": self.unir_desde_inicio,
+        }
+        con_doc = {
+            "folleto": lambda: self.imprimir(modo="folleto"),
+            "poster": lambda: self.imprimir(modo="poster"),
+            "aword": self.a_word,
+            "separar": self.extraer_paginas,
+            "tamano": self.cambiar_tamano,
+            "ligero": self.comprimir,
+            "firmar": self._empezar_firma,
+            "proteger": self.proteger,
+            "quitar": self.quitar_contrasena,
+        }
+        if clave in directas:
+            directas[clave]()
+        elif clave in con_doc:
+            if self.doc and self.vista_actual != "visor":
+                self.mostrar("visor")
+            self._con_doc(con_doc[clave])
+
+    def _empezar_firma(self):
+        self.set_modo("firma")
+        self.aviso("Arrastra un recuadro donde quieras la firma. Luego presiona «Guardar».", "info")
+
+    def hacer_tarea(self, clave, rutas):
+        """Lo que hace el asistente después de que la persona eligió sus archivos."""
+        import convertir
+        import tareas
+        tareas.contar_uso(clave)
+        if clave == "imprimir":
+            ruta = rutas[0]
+            if convertir.tipo_de(ruta) == "pdf":
+                if self.abrir(ruta):
+                    self.imprimir()
+            else:                                   # Word o foto: se convierte y se abre para imprimir
+                self.config(cursor="watch")
+                self.update()
+                try:
+                    doc, avisos = convertir.convertir_lista([ruta])
+                finally:
+                    self.config(cursor="")
+                if not len(doc):
+                    messagebox.showerror(APP, "No se pudo abrir el archivo:\n" + "\n".join(avisos))
+                    return
+                self._convertido(doc, os.path.splitext(os.path.basename(ruta))[0], avisos)
+                self.imprimir()
+        elif clave == "varios":
+            self.imprimir_varios(rutas)
+        elif clave == "fotos":
+            self.fotos_a_pdf(rutas)
+        elif clave == "convertir":
+            self.convertir_a_pdf(rutas)
+        elif clave == "juntar":
+            self.unir_desde_inicio(rutas)
+        else:                                       # tareas sobre un PDF: se abre y se hace
+            if not self.abrir(rutas[0]):
+                return
+            acciones = {"folleto": lambda: self.imprimir(modo="folleto"),
+                        "poster": lambda: self.imprimir(modo="poster"), "aword": self.a_word,
+                        "separar": self.extraer_paginas, "tamano": self.cambiar_tamano, "ligero": self.comprimir,
+                        "firmar": self._empezar_firma, "proteger": self.proteger,
+                        "quitar": self.quitar_contrasena}
+            if clave in acciones:
+                acciones[clave]()
+
+    # ================================================================ nuevas herramientas de papelería
+    def imprimir_varios(self, rutas=None):
+        VentanaLote(self, rutas, cfg=self.cfg)
+
+    def a_word(self):
+        if not self._necesita_doc():
+            return
+        VentanaAWord(self, self.doc, self.ruta if not self.actual.cifrado else None,
+                     al_terminar=self._word_listo)
+        
+    def _word_listo(self, ruta):
+        estadisticas.sumar(convertidos=1)
+        self.aviso(f"✓ Word creado: {os.path.basename(ruta)}")
+        if messagebox.askyesno(APP, f"Se creó el documento de Word:\n{ruta}\n\n¿Abrirlo ahora?"):
+            try:
+                os.startfile(ruta)
+            except Exception:
+                pass
+
+    def cambiar_tamano(self):
+        if not self._necesita_doc():
+            return
+        VentanaTamano(self, self.doc, al_aplicar=self._tamano_listo)
+
+    def _tamano_listo(self, nuevo, texto):
+        self._instantanea()
+        self.doc.close()
+        self.doc = nuevo
+        self._cambio(miniaturas=True)
+        self.ajustar_ancho()
+        self.aviso(f"✓ {texto}. Guárdalo con Ctrl+S (Ctrl+Z para deshacer).")
+
+    def proteger(self):
+        if not self._necesita_doc():
+            return
+        VentanaContrasena(self, al_aceptar=self._proteger_guardar)
+
+    def _proteger_guardar(self, clave):
+        base = os.path.splitext(os.path.basename(self.ruta or "documento.pdf"))[0]
+        ruta = filedialog.asksaveasfilename(title="Guardar copia protegida", defaultextension=".pdf",
+                                            initialfile=f"{base}_protegido.pdf", filetypes=[("PDF", "*.pdf")])
+        if not ruta:
+            return
+        try:
+            core.guardar_con_contrasena(self.doc, ruta, clave)
+        except Exception as ex:
+            messagebox.showerror(APP, f"No se pudo guardar:\n{ex}")
+            return
+        self.aviso(f"✓ Copia protegida guardada: {os.path.basename(ruta)}")
+
+    def quitar_contrasena(self):
+        if not self._necesita_doc():
+            return
+        if not self.actual.cifrado:
+            messagebox.showinfo(APP, "Este PDF no tiene contraseña para abrirse.\n\n"
+                                     "(Abre el PDF protegido escribiendo su contraseña y luego usa esta opción.)")
+            return
+        base = os.path.splitext(os.path.basename(self.ruta or "documento.pdf"))[0]
+        ruta = filedialog.asksaveasfilename(title="Guardar copia sin contraseña", defaultextension=".pdf",
+                                            initialfile=f"{base}_sin_contraseña.pdf", filetypes=[("PDF", "*.pdf")])
+        if not ruta:
+            return
+        try:
+            core.guardar_sin_contrasena(self.doc, ruta)
+        except Exception as ex:
+            messagebox.showerror(APP, f"No se pudo guardar:\n{ex}")
+            return
+        self.aviso(f"✓ Copia sin contraseña guardada: {os.path.basename(ruta)}")
+
+    def convertir_a_pdf(self, rutas=None):
+        VentanaConvertir(self, rutas, al_crear=self._convertido, cfg=self.cfg)
+
+    def _convertido(self, doc, nombre, avisos):
+        estadisticas.sumar(convertidos=1)
+        self._cargar_doc(doc, None)
+        self.actual.sugerido = nombre
+        self.actual.modificado = True
+        self._marcar_pestanas()
+        if avisos:
+            messagebox.showwarning(APP, "Algunos archivos no se pudieron convertir:\n\n" + "\n".join(avisos))
+        self.aviso(f"PDF creado ({len(doc)} página(s)). Guárdalo con Ctrl+S o imprímelo.")
+
+    def fotos_a_pdf(self, rutas=None):
+        VentanaFotos(self, rutas, al_crear=self._fotos_listas)
+
+    def _fotos_listas(self, doc):
+        self._cargar_doc(doc, None)
+        self.actual.modificado = True
+        self._marcar_pestanas()
+        self.aviso(f"PDF creado con {len(doc)} foto(s). Guárdalo con Ctrl+S o imprímelo.")
+
+    def comprimir(self):
+        if not self._necesita_doc():
+            return
+        VentanaComprimir(self, self.doc, self.ruta, al_abrir=self.abrir)
+
+    def configuracion(self):
+        if self.vista_actual != "config":
+            self._vista_antes_config = self.vista_actual
+        if self.doc:
+            self._cerrar_flotantes()
+        self.mostrar("config")
+
+    def cerrar_configuracion(self):
+        """Tache de la pestaña Configuración: regresa a donde estabas (inicio o el documento)."""
+        destino = getattr(self, "_vista_antes_config", "inicio")
+        if destino == "visor" and self.doc:
+            self.mostrar("visor")
+        else:
+            self.mostrar("inicio")
+
+    def guardar_config(self):
+        config.guardar(self.cfg)
+        self._aplicar_ajustes_modulos()
+
+    def _aplicar_ajustes_modulos(self):
+        import pdf_impresion
+        pdf_impresion.SOLO_BN.clear()
+        pdf_impresion.SOLO_BN.update(self.cfg.get("impresoras_solo_bn", []))
+        core.AJUSTES_OCR.update(dpi=int(self.cfg.get("ocr_dpi", 300)), idioma=self.cfg.get("ocr_idioma", "spa+eng"),
+                                nucleos=int(self.cfg.get("ocr_nucleos", 0) or 0))
+
+    def apariencia(self):
+        VentanaTemas(self, self.cfg.get("tema", "auto"), self._cambiar_tema)
+
+    def _cambiar_tema(self, clave):
+        if clave == self.cfg.get("tema", "auto"):
+            return
+        self.cfg["tema"] = clave
+        config.guardar(self.cfg)
+        self.reiniciar()
+
+    def reiniciar(self):
+        abiertos = [d.ruta for d in self.docs if d.ruta]
+        for d in list(self.docs):
+            if d.modificado:
+                self.activar(d)
+                if not self._confirmar_cambios():
+                    return
+        if getattr(self, "servidor", None):
+            self.servidor.cerrar()
+        import subprocess
+        if getattr(sys, "frozen", False):
+            instalador.lanzar([sys.executable] + abiertos)
+        else:
+            subprocess.Popen([sys.executable, os.path.abspath(__file__)] + abiertos, close_fds=True)
+        self.destroy()
+
+    def instalar(self):
+        self.config(cursor="watch")
+        self.aviso("Instalando… (unos segundos)")
+        self.update()
+        try:
+            instalador.instalar(escritorio=True)
+        except Exception as ex:
+            self.config(cursor="")
+            messagebox.showerror(APP, f"No se pudo instalar:\n{ex}")
+            return
+        self.config(cursor="")
+        if messagebox.askyesno(APP, f"{APP} quedó instalado:\n• Menú Inicio y escritorio\n• «Abrir con» para archivos PDF\n"
+                                    "• Agregar o quitar programas\n\n¿Quieres que sea tu visor de PDF predeterminado?\n"
+                                    "(Se abrirá Configuración de Windows: busca «.pdf» y elige " + APP + ")"):
+            instalador.abrir_predeterminadas()
+        if messagebox.askyesno(APP, "¿Abrir ahora la versión instalada?"):
+            abiertos = [d.ruta for d in self.docs if d.ruta and not d.modificado]
+            if getattr(self, "servidor", None):
+                self.servidor.cerrar()
+            instalador.lanzar_instalado(abiertos)
+            self.destroy()
+
+    def desinstalar(self):
+        if not messagebox.askyesno(APP, f"¿Desinstalar {APP} de este equipo?\n\nTus PDF no se tocan. "
+                                        "Tu firma guardada y tu configuración se conservan por si lo vuelves a instalar."):
+            return
+        for d in list(self.docs):
+            if d.modificado:
+                self.activar(d)
+                if not self._confirmar_cambios():
+                    return
+        instalador.desinstalar()
+        messagebox.showinfo(APP, "Listo. El programa se cerrará y se quitará de este equipo.")
+        if getattr(self, "servidor", None):
+            self.servidor.cerrar()
+        self.destroy()
+
+    # ================================================================ imprimir y varios
+    def atajo_imprimir(self):
+        """Ctrl+P: imprime el documento abierto; si no hay ninguno, pide el archivo (PDF, Word o foto)."""
+        if self.doc:
+            if self.vista_actual != "visor":
+                self.mostrar("visor")
+            self.imprimir()
+            return "break"
+        from asistente import EXT_TODO
+        ruta = filedialog.askopenfilename(title="¿Qué quieres imprimir?", filetypes=EXT_TODO)
+        if ruta:
+            self.hacer_tarea("imprimir", [ruta])
+        return "break"
+
+    def imprimir(self, modo="normal", rango="todas"):
+        if not self._necesita_doc():
+            return
+        VentanaImprimir(self, self.doc, self.pagina, os.path.basename(self.ruta) if self.ruta else
+                        f"{getattr(self.actual, 'sugerido', None) or 'Sin título'}.pdf",
+                        modo=modo, rango=rango)
+
+    def _abrir_externo(self, ruta):
+        try:
+            if sys.platform.startswith("win"):
+                os.startfile(ruta)
+            elif sys.platform == "darwin":
+                os.system(f'open "{ruta}"')
+            else:
+                os.system(f'xdg-open "{ruta}"')
+        except Exception:
+            pass
+
+    def ayuda(self):
+        VentanaTexto(self, "Guía rápida", AYUDA)
+
+
+# ==================================================================== ventanas auxiliares
+class VentanaFirma(tk.Toplevel):
+    ANCHO, ALTO = 600, 230
+
+    def __init__(self, padre, al_guardar):
+        super().__init__(padre)
+        self.title("Crear firma")
+        self.configure(bg=C["barra"])
+        self.resizable(False, False)
+        self.transient(padre)
+        self.al_guardar = al_guardar
+        self.trazos, self.trazo = [], None
+        self.color = "#2F5BD3"
+        tk.Label(self, text="Dibuja tu firma", bg=C["barra"], fg=C["texto"], font=F(14, "bold"),
+                 anchor="w").pack(fill="x", padx=20, pady=(18, 0))
+        tk.Label(self, text="Usa el mouse, un lápiz o el panel táctil. Se guardará para usarla en cualquier PDF.",
+                 bg=C["barra"], fg=C["texto2"], font=F(9), anchor="w").pack(fill="x", padx=20, pady=(2, 10))
+        self.cv = tk.Canvas(self, width=self.ANCHO, height=self.ALTO, bg="#FFFFFF", highlightthickness=1,
+                            highlightbackground=C["borde"], cursor="pencil")
+        self.cv.pack(padx=20)
+        self.cv.create_line(40, self.ALTO - 55, self.ANCHO - 40, self.ALTO - 55, fill="#C8C8C8")
+        self.cv.create_text(48, self.ALTO - 70, text="✕", fill="#B0B0B0", font=F(12))
+        self.cv.bind("<ButtonPress-1>", self._inicio)
+        self.cv.bind("<B1-Motion>", self._mueve)
+        pie = tk.Frame(self, bg=C["barra"])
+        pie.pack(fill="x", padx=20, pady=14)
+        tk.Label(pie, text="Color:", bg=C["barra"], fg=C["texto2"], font=F(9)).pack(side="left")
+        for hexa in ("#2F5BD3", "#1E2230"):
+            c = tk.Canvas(pie, width=24, height=24, bg=C["barra"], highlightthickness=0, cursor="hand2")
+            c.pack(side="left", padx=2)
+            c.create_oval(4, 4, 20, 20, fill=hexa, outline="")
+            c.bind("<Button-1>", lambda e, h=hexa: setattr(self, "color", h))
+        borrar = tk.Label(pie, text="Borrar", bg=C["barra"], fg=C["azul"], font=F(10, "bold"), cursor="hand2")
+        borrar.pack(side="left", padx=16)
+        borrar.bind("<Button-1>", lambda e: self._borrar())
+        ui.BotonPrimario(pie, "Aplicar", self._guardar).pack(side="right")
+        ui.BotonPrimario(pie, "Cancelar", self.destroy, secundario=True).pack(side="right", padx=8)
+        self.grab_set()
+
+    def _inicio(self, e):
+        self.trazo = [(e.x, e.y)]
+        self.trazos.append((self.color, self.trazo))
+
+    def _mueve(self, e):
+        x0, y0 = self.trazo[-1]
+        self.trazo.append((e.x, e.y))
+        self.cv.create_line(x0, y0, e.x, e.y, width=3, capstyle="round", smooth=True, fill=self.color, tags="t")
+
+    def _borrar(self):
+        self.trazos = []
+        self.cv.delete("t")
+
+    def _guardar(self):
+        if not self.trazos:
+            messagebox.showinfo(APP, "Dibuja tu firma primero.", parent=self)
+            return
+        from PIL import Image, ImageDraw
+        esc = 3
+        img = Image.new("RGBA", (self.ANCHO * esc, self.ALTO * esc), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        for hexa, t in self.trazos:
+            col = tuple(int(hexa[i:i + 2], 16) for i in (1, 3, 5)) + (255,)
+            pts = [(x * esc, y * esc) for x, y in t]
+            if len(pts) > 1:
+                d.line(pts, fill=col, width=3 * esc, joint="curve")
+            for x, y in pts:
+                d.ellipse((x - 1.5 * esc, y - 1.5 * esc, x + 1.5 * esc, y + 1.5 * esc), fill=col)
+        caja = img.getbbox()
+        if caja:
+            img = img.crop((max(0, caja[0] - 10), max(0, caja[1] - 10),
+                            min(img.width, caja[2] + 10), min(img.height, caja[3] + 10)))
+        os.makedirs(CARPETA_CONFIG, exist_ok=True)
+        img.save(RUTA_FIRMA)
+        self.destroy()
+        self.al_guardar(RUTA_FIRMA)
+
+
+class VentanaProgreso(tk.Toplevel):
+    def __init__(self, padre, titulo, total):
+        super().__init__(padre)
+        self.title(titulo)
+        self.configure(bg=C["barra"])
+        self.resizable(False, False)
+        self.transient(padre)
+        self.protocol("WM_DELETE_WINDOW", lambda: None)
+        self.total = total
+        tk.Label(self, text=titulo, bg=C["barra"], fg=C["texto"], font=F(12, "bold"), anchor="w").pack(fill="x", padx=20, pady=(18, 4))
+        self.lbl = tk.Label(self, text=f"Página 0 de {total}", bg=C["barra"], fg=C["texto2"], font=F(9), anchor="w")
+        self.lbl.pack(fill="x", padx=20)
+        self.barra = ttk.Progressbar(self, length=360, maximum=total)
+        self.barra.pack(padx=20, pady=(8, 20))
+        self.grab_set()
+
+    def avanzar(self, i):
+        self.barra["value"] = i
+        self.lbl.config(text=f"Página {i} de {self.total} · puede tardar unos segundos por página")
+
+
+class VentanaTexto(tk.Toplevel):
+    def __init__(self, padre, titulo, texto):
+        super().__init__(padre)
+        self.title(titulo)
+        self.configure(bg=C["barra"])
+        ui.ventana_a_medida(self, 720, 580)
+        tk.Label(self, text=titulo, bg=C["barra"], fg=C["texto"], font=F(13, "bold"), anchor="w").pack(fill="x", padx=20, pady=(16, 8))
+        pie = tk.Frame(self, bg=C["barra"])
+        pie.pack(side="bottom", fill="x", padx=20, pady=12)
+        cuerpo = tk.Frame(self, bg=C["barra"], highlightthickness=1, highlightbackground=C["borde"])
+        cuerpo.pack(fill="both", expand=True, padx=20)
+        t = tk.Text(cuerpo, wrap="word", font=F(10), padx=14, pady=12, relief="flat", bg=C["barra"],
+                    fg=C["texto"], spacing1=2, spacing3=2, insertbackground=C["texto"])
+        sb = ttk.Scrollbar(cuerpo, command=t.yview)
+        t.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        t.pack(fill="both", expand=True)
+        t.insert("1.0", texto or "(sin texto)")
+        ui.BotonPrimario(pie, "Cerrar", self.destroy, secundario=True).pack(side="right")
+        ui.BotonPrimario(pie, "Copiar todo", lambda: (self.clipboard_clear(),
+                                                      self.clipboard_append(t.get("1.0", "end")))).pack(side="right", padx=8)
+
+
+AYUDA = """PAPELERÍA
+• Word e imágenes a PDF: convierte .docx, fotos e imágenes y los une en un solo PDF.
+• Fotos a PDF: recorta, endereza y limpia fotos del celular (también puedes arrastrarlas a la ventana).
+• Comprimir PDF: para correo, SAT y portales con límite de tamaño.
+• Configuración: pestaña con el engrane (Ctrl+,) — impresora y opciones de impresión, OCR, colores…
+
+TECLAS RÁPIDAS (pantalla de inicio)
+• Ctrl+P Imprimir (si no hay documento abierto, te pide cuál) · Ctrl+P otra vez en la ventana de imprimir = Imprimir
+• F2 Convertir a PDF · F4 Imprimir varios · F5 Fotos a PDF · F6 Combinar · F7 PDF a Word
+  F8 Comprimir · F9 Folleto · Ctrl+, Configuración · Ctrl+O Abrir
+
+PESTAÑAS
+• Cada PDF se abre en su pestaña. Ctrl+Tab cambia de pestaña · Ctrl+W cierra la actual.
+• Si das doble clic en un PDF con el programa abierto, se agrega como pestaña.
+
+INICIO
+• Arrastra un PDF a la ventana o usa «Seleccionar archivo». Tus archivos recientes aparecen en Inicio.
+
+NAVEGAR
+• Barra flotante inferior: página anterior/siguiente, zoom y ajustar al ancho. Clic en el % para elegir zoom.
+• Rueda = desplazar (pasa de página al llegar al final) · Ctrl + rueda = zoom · RePág / AvPág · Inicio / Fin.
+• En modo «Seleccionar», arrastra la página con el mouse para moverte.
+
+HERRAMIENTAS RÁPIDAS (barra izquierda)
+• Seleccionar · Resaltar (elige color arriba) · Subrayar · Comentario · Agregar texto · Firmar.
+• Pulsa «Listo» o Esc para volver a Seleccionar.
+
+MINIATURAS
+• Clic para ir a la página. Arrastra una miniatura para reordenar. Clic derecho: rotar, mover, extraer,
+  imprimir o eliminar.
+
+TODAS LAS HERRAMIENTAS (botón de la derecha)
+• Organizar páginas · Comentar · Rellenar y firmar · Exportar (Excel, texto, imagen) · OCR · Imprimir.
+
+BUSCAR (Ctrl+F)
+• Enter = siguiente · Mayús+Enter = anterior · «Resaltar todo» marca cada coincidencia con el color elegido.
+
+IMPRIMIR (Ctrl+P)
+• Vista previa, rango (ej. 4-20, 40-60), pares/impares, copias, varias páginas por hoja y FOLLETO.
+• Color por rangos: ej. 1-6 a color y 7-12 en blanco y negro (o todo B/N con varios rangos).
+• Dos impresoras: una para las hojas a color y otra para las de blanco y negro (por rangos o automático).
+  Al terminar aparece la guía para juntarlas en orden; puedes numerar las hojas en la esquina.
+• Libro (2 en 1): dos páginas seguidas por hoja, como libro abierto, con portada sola y lomo.
+• Póster: amplía una página en un mosaico de 2×2 hasta 12×12 hojas (o el que quieras: 4×2, 3×5…),
+  con traslape para pegar, marcas de corte y hoja guía (A1, A2, B1…).
+• Folleto: doble cara por borde corto, o «Manual» si tu impresora no imprime por ambos lados.
+• «Guardar como PDF…» crea el archivo ya acomodado para imprenta o papelería.
+
+OCR
+• Ya viene integrado (español e inglés); no hay que instalar nada. Solo procesa las páginas que no tienen texto.
+
+ATAJOS
+Ctrl+O abrir · Ctrl+S guardar · Ctrl+Mayús+S guardar como · Ctrl+P imprimir · Ctrl+W cerrar
+Ctrl+Z deshacer · Ctrl+F buscar · Ctrl+R rotar · Alt+↑/↓ mover página · Supr eliminar página · F1 ayuda
+"""
+
+
+def _delegar(nombre, defecto):
+    def get(self):
+        return getattr(self.actual, nombre) if self.actual is not None else (
+            defecto() if callable(defecto) else defecto)
+
+    def set_(self, valor):
+        if self.actual is not None:
+            setattr(self.actual, nombre, valor)
+    return property(get, set_)
+
+
+for _n, _d in (("doc", None), ("ruta", None), ("pagina", 0), ("zoom", 1.0), ("modificado", False),
+               ("deshacer", list), ("resultados", list), ("idx_resultado", -1)):
+    setattr(LectorPDF, _n, _delegar(_n, _d))
+
+
+def _actualizar_sin_preguntar(app, instalada):
+    """El .exe nuevo reemplaza a la copia instalada (la de los accesos directos y el doble clic en PDF)."""
+    app.config(cursor="watch")
+    app.aviso(f"Actualizando de la versión {instalada} a la {VERSION}…", "info")
+    app.update()
+    try:
+        instalador.instalar(escritorio=True)
+    except Exception as ex:
+        app.config(cursor="")
+        messagebox.showerror(APP, f"No se pudo actualizar la versión instalada:\n{ex}")
+        return
+    app.config(cursor="")
+    app.aviso(f"✓ Actualizado a la versión {VERSION}. Los accesos directos ya abren la nueva.")
+
+
+def _ofrecer_instalacion(app):
+    """Primera vez que se abre el .exe fuera de la carpeta de programas: ofrece instalarlo."""
+    if not (instalador.es_windows() and instalador.es_exe()) or instalador.corriendo_instalado():
+        return
+    instalada = instalador.version_instalada()
+    if instalada and instalada != VERSION:
+        _actualizar_sin_preguntar(app, instalada)          # versión nueva: se actualiza sola
+        return
+    if app.cfg.get("no_preguntar_instalar"):
+        return
+    v = tk.Toplevel(app)
+    v.title("Instalar")
+    v.configure(bg=C["barra"])
+    v.resizable(False, False)
+    v.transient(app)
+    try:
+        v._logo = ui.imagen_logo(30)
+        tk.Label(v, image=v._logo, bg=C["barra"]).pack(anchor="w", padx=24, pady=(22, 0))
+    except Exception:
+        pass
+    ya = instalador.esta_instalado()
+    tk.Label(v, text="¿Actualizar la versión instalada?" if ya else f"¿Instalar {APP} en este equipo?",
+             bg=C["barra"], fg=C["texto"], font=F(14, "bold"), anchor="w").pack(fill="x", padx=24, pady=(10, 4))
+    tk.Label(v, text="Queda en el menú Inicio y el escritorio, aparece en «Abrir con» para los PDF\n"
+                     "y se puede quitar desde Agregar o quitar programas. No pide permisos de administrador.",
+             bg=C["barra"], fg=C["texto2"], font=F(10), justify="left", anchor="w").pack(fill="x", padx=24)
+    var = tk.BooleanVar(value=False)
+    ttk.Checkbutton(v, text="No volver a preguntar", variable=var).pack(anchor="w", padx=24, pady=(12, 0))
+    pie = tk.Frame(v, bg=C["barra"])
+    pie.pack(fill="x", padx=24, pady=18)
+
+    def cerrar(instalar):
+        if var.get():
+            app.cfg["no_preguntar_instalar"] = True
+            config.guardar(app.cfg)
+        v.destroy()
+        if instalar:
+            app.instalar()
+    ui.BotonPrimario(pie, "Actualizar" if ya else "Instalar", lambda: cerrar(True)).pack(side="right")
+    ui.BotonPrimario(pie, "Usar sin instalar", lambda: cerrar(False), secundario=True).pack(side="right", padx=8)
+    v.grab_set()
+
+
+def main():
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("LaGoma.LectorPDF")
+        except Exception:
+            pass
+    if "--desinstalar" in sys.argv:
+        raiz = tk.Tk()
+        raiz.withdraw()
+        if messagebox.askyesno(APP, f"¿Desinstalar {APP} de este equipo?\n\nTus PDF no se tocan."):
+            instalador.desinstalar()
+            messagebox.showinfo(APP, "Listo, se desinstaló.")
+        raiz.destroy()
+        return
+    rutas = [os.path.abspath(a) for a in sys.argv[1:] if os.path.isfile(a)]
+    abierta = instancia.version_abierta()
+    if abierta == VERSION and instancia.enviar_a_existente(rutas, VERSION):
+        return                                    # ya estaba abierto: los archivos se abren allá
+    if abierta is not None and abierta != VERSION:
+        # hay abierta OTRA versión (la vieja): si no se cierra, Windows seguiría usando esa
+        raiz = tk.Tk()
+        raiz.withdraw()
+        cerrar = messagebox.askyesno(
+            APP, f"Hay una ventana de {APP} de otra versión abierta ({abierta}).\n\n"
+                 f"Para usar la versión {VERSION} hay que cerrarla.\n"
+                 "¿Cerrarla ahora? (si tenía cambios sin guardar, se perderán)")
+        raiz.destroy()
+        if not cerrar:
+            return
+        instalador.cerrar_otras_ventanas()
+    app = LectorPDF()
+    app.servidor = instancia.Servidor(app.recibir_rutas, VERSION)
+    if rutas:
+        app.after(300, lambda: app._abrir_varios(rutas))
+    app.after(800, lambda: _ofrecer_instalacion(app))
+    app.mainloop()
+
+
+def _arrancar():
+    try:
+        main()
+    except Exception:
+        import traceback
+        detalle = traceback.format_exc()
+        try:
+            os.makedirs(CARPETA_CONFIG, exist_ok=True)
+            with open(os.path.join(CARPETA_CONFIG, "error.log"), "a", encoding="utf-8") as f:
+                f.write(time.strftime("\n==== %Y-%m-%d %H:%M:%S ====\n") + detalle)
+        except Exception:
+            pass
+        try:
+            r = tk.Tk()
+            r.withdraw()
+            messagebox.showerror(APP, "El programa encontró un error y tuvo que cerrarse.\n\n"
+                                      f"{detalle.strip().splitlines()[-1]}\n\n"
+                                      f"Se guardó el detalle en:\n{os.path.join(CARPETA_CONFIG, 'error.log')}")
+            r.destroy()
+        except Exception:
+            pass
+
+
+if __name__ == "__main__":
+    import multiprocessing
+    multiprocessing.freeze_support()          # necesario para el OCR en varios núcleos dentro del .exe
+    _arrancar()

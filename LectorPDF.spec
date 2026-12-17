@@ -1,0 +1,79 @@
+# -*- mode: python ; coding: utf-8 -*-
+# Receta de compilación de «Lector PDF La Goma.exe».
+# Deja fuera todo lo que el programa no usa para que el .exe pese poco y abra rápido.
+import os
+import sys
+from PyInstaller.utils.hooks import collect_all, collect_submodules
+
+datas = [("icono.ico", "."), ("fuentes", "fuentes"), ("tessdata", "tessdata")]
+binaries = []
+hidden = ["win32print", "win32gui", "pywintypes", "papeleria", "convertir", "pdf_a_word", "ventana_config", "estadisticas", "asistente", "tareas"]
+
+d, b, h = collect_all("tkinterdnd2")
+datas += d; binaries += b; hidden += h
+try:
+    hidden += collect_submodules("pillow_heif")
+except Exception:
+    pass
+
+EXCLUIR = [
+    "numpy", "cv2", "scipy", "pandas", "matplotlib", "onnxruntime", "IPython", "jupyter",
+    "pymupdf.layout", "pymupdf4llm", "fitz_new", "unittest", "pydoc_data", "test", "tkinter.test",
+    "lib2to3", "win32ui", "pythonwin", "setuptools", "pkg_resources", "distutils", "xmlrpc", "email.test",
+]
+
+a = Analysis(
+    ["lector_pdf.py"],
+    pathex=[],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hidden,
+    excludes=EXCLUIR,
+    noarchive=False,
+    optimize=1,
+)
+
+
+def _sobra(ruta):
+    r = ruta.replace("\\", "/").lower()
+    return ("pymupdf/layout/" in r or "pymupdf/mupdf-devel" in r or "/tests/" in r
+            or "opencv" in r or r.startswith("cv2/") or r.startswith("numpy"))
+
+
+a.datas = [x for x in a.datas if not _sobra(x[0])]
+a.binaries = [x for x in a.binaries if not _sobra(x[0])]
+
+pyz = PYZ(a.pure)
+
+# 1) Versión «en carpeta» (la que se instala): abre mucho más rápido porque no tiene que
+#    descomprimirse cada vez que se abre. Solo se compila el lanzador; sus archivos son los mismos
+#    que lleva dentro el .exe portátil, y el instalador los copia de ahí.
+lanzador = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="lanzador_instalado",
+    icon="icono.ico",
+    console=False,
+    debug=False,
+    strip=False,
+    upx=False,
+)
+ruta_lanzador = os.path.join(workpath, "lanzador_instalado" + (".exe" if sys.platform.startswith("win") else ""))
+
+# 2) Versión portátil de un solo archivo (para copiar a otra PC y para instalar/actualizar).
+exe = EXE(
+    pyz,
+    a.scripts,
+    a.binaries,
+    a.datas + [("lanzador_instalado.bin", ruta_lanzador, "DATA")],
+    [],
+    name="Lector PDF La Goma",
+    icon="icono.ico",
+    console=False,
+    debug=False,
+    strip=False,
+    upx=False,
+    runtime_tmpdir=None,
+)

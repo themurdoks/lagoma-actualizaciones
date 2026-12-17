@@ -1,0 +1,6 @@
+pymupdf>=1.24
+openpyxl
+pillow
+tkinterdnd2
+pillow-heif
+pywin32; sys_platform == "win32"
