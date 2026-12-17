@@ -245,6 +245,21 @@ class PanelConfig(tk.Frame):
         self._grupo("Archivos recientes")
         self._boton("Borrar la lista de recientes", "Solo se quita de la lista; los archivos no se tocan.",
                     "Borrar lista", self._borrar_recientes)
+        import instalador
+        if instalador.es_windows() and instalador.es_exe():
+            self._grupo("Este equipo")
+            if instalador.corriendo_instalado():
+                self._boton("Visor de PDF predeterminado", "Que los PDF se abran con este programa al darles "
+                            "doble clic.", "Elegir…", instalador.abrir_predeterminadas)
+                self._boton("Desinstalar", "Quita el programa de este equipo (tus archivos no se tocan).",
+                            "Desinstalar…", self.app.desinstalar)
+            else:
+                self._boton("Instalar en este equipo", "Para abrirlo desde el menú Inicio y como visor de PDF.",
+                            "Instalar…", self.app.instalar)
+        if self.app.cfg.get("residente", False):
+            self._boton("Cerrar del todo", "Con «Abrir al instante» el programa se queda listo en segundo plano "
+                        "al salir. Esto lo cierra por completo esta vez.", "Salir del todo",
+                        lambda: self.app.salir(del_todo=True))
 
     def _sec_apariencia(self):
         self._titulo("Apariencia", "Colores, tamaño de letra y cómo se ve el programa.")

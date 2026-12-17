@@ -1,4 +1,18 @@
-LECTOR PDF LA GOMA — versión 8.0 (para la papelería)
+LECTOR PDF LA GOMA — versión 8.1 (para la papelería)
+
+NOVEDADES DE LA VERSIÓN 8.1 — menú «⋯» nuevo
+  • El menú de «⋯» ya no es el de Windows: es una tarjeta de papel con esquinas redondeadas y sombra,
+    con íconos, atajos en gris y la opción iluminada en tu color al pasar el mouse. Se cierra con Esc
+    o con un clic fuera.
+  • Más corto y sin submenús: Documento (Abrir, Guardar, Guardar como, Imprimir), Recientes (los 3
+    últimos con miniatura y «Ver más»), Herramientas («Todas las herramientas… Ctrl+K» e Historial) y
+    Programa (Configuración, Guía rápida y Salir). Organizar, Exportar, Comentarios, Papelería y OCR
+    están todos en el buscador Ctrl+K.
+  • «Usar como visor de PDF predeterminado», «Desinstalar» y «Salir del todo» pasaron a
+    Configuración › General › Este equipo.
+  • Recientes que ya no existen (se movieron, se borraron o estaban en una USB): se ven apagados con
+    «Ya no está aquí» y un enlace «Quitar» para sacarlos de la lista.
+  • El estilo Clásico conserva el menú de antes.
 
 NOVEDADES DE LA VERSIÓN 8.0 — estilo «La Goma» (minimalista)
   • Nuevo estilo propio: fondo color papel bond, tinta casi negra y el rosa goma solo para lo

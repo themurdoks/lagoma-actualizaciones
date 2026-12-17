@@ -619,6 +619,14 @@ class LectorPDF(Base):
         self.menu = m
 
     def _abrir_menu(self):
+        if ui.GOMA:                                   # tarjeta propia en vez del menú nativo de Windows
+            import menu_goma
+            actual = self.__dict__.get("_menu_goma")
+            if actual is not None:
+                actual.cerrar()
+                return
+            self._menu_goma = menu_goma.MenuGoma(self)
+            return
         try:                                          # «Salir del todo» solo tiene sentido si queda listo
             self.menu.entryconfigure(self._idx_salir_todo,
                                      state="normal" if self.cfg.get("residente", False) else "disabled")
@@ -1039,14 +1047,26 @@ class LectorPDF(Base):
         lienzo = tk.Canvas(f, width=150, height=150, bg=C["barra"], highlightthickness=0)
         lienzo.pack()
         ui.rect_redondeado(lienzo, 1, 1, 149, 149, ui.RADIO_CH, fill=C["suave"], outline="", tags="hoja")
-        lienzo.create_text(75, 75, text="PDF" if existe else "No se\nencontró", fill=C["texto3"],
+        lienzo.create_text(75, 75, text="PDF" if existe else "Ya no\nestá aquí", fill=C["texto3"],
                            font=F(12 if existe else 9, "bold"), justify="center", tags="txt")
         nombre = os.path.basename(r["ruta"])
         corto = nombre if len(nombre) <= 22 else nombre[:20] + "…"
         tk.Label(f, text=corto, bg=C["barra"], fg=C["texto"] if existe else C["texto3"], font=F(9, "bold"),
                  anchor="w", width=20).pack(fill="x", pady=(6, 0))
-        info = tk.Label(f, text=self._hace(r.get("t", 0)), bg=C["barra"], fg=C["texto2"], font=F(8), anchor="w")
-        info.pack(fill="x")
+        if existe:
+            info = tk.Label(f, text=self._hace(r.get("t", 0)), bg=C["barra"], fg=C["texto2"], font=F(8),
+                            anchor="w")
+            info.pack(fill="x")
+        else:   # se movió, se borró o estaba en una USB: se ve apagada y se puede quitar de la lista
+            fila = tk.Frame(f, bg=C["barra"])
+            fila.pack(fill="x")
+            info = tk.Label(fila, text="Se movió o se borró · ", bg=C["barra"], fg=C["texto3"], font=F(8),
+                            anchor="w")
+            info.pack(side="left")
+            q = tk.Label(fila, text="Quitar", bg=C["barra"], fg=C["goma"], font=F(8, "bold"), cursor="hand2")
+            q.pack(side="left")
+            q.bind("<Button-1>", lambda e, p=r["ruta"]: self._quitar_reciente(p))
+            ui.Tooltip(lienzo, r["ruta"])
         panel._lienzo, panel._info, panel._ruta = lienzo, info, r["ruta"]
         if existe:
             ui.Tooltip(panel, r["ruta"])
@@ -1150,6 +1170,41 @@ class LectorPDF(Base):
                 json.dump(rec[:20], f, ensure_ascii=False, indent=1)
         except Exception:
             pass
+
+    def _quitar_reciente(self, ruta):
+        """Quita un archivo de la lista (el archivo no se toca)."""
+        rec = [r for r in self._recientes() if os.path.normcase(r["ruta"]) != os.path.normcase(ruta)]
+        try:
+            with open(RUTA_RECIENTES, "w", encoding="utf-8") as f:
+                json.dump(rec, f, ensure_ascii=False, indent=1)
+        except Exception:
+            pass
+        if getattr(self, "lista_rec", None) is not None and self.lista_rec.winfo_exists():
+            self._llenar_recientes()
+
+    def _mini_reciente(self, ruta, alto=34):
+        """Miniatura chiquita de la primera página (de la caché del inicio), o None si aún no existe."""
+        import hashlib
+        try:
+            st = os.stat(ruta)
+        except OSError:
+            return None
+        clave = hashlib.sha1(f"{ruta}|{st.st_mtime}|{st.st_size}".encode("utf-8")).hexdigest()[:20]
+        png = os.path.join(CARPETA_CONFIG, "miniaturas", clave + ".png")
+        cache = self.__dict__.setdefault("_minis_menu", {})
+        if png in cache:
+            return cache[png]
+        if not os.path.exists(png):
+            return None
+        try:
+            from PIL import Image, ImageTk
+            im = Image.open(png)
+            im.thumbnail((round(alto * 0.8 * ui.ESCALA_TEXTO), round(alto * ui.ESCALA_TEXTO)))
+            foto = ImageTk.PhotoImage(im, master=self)
+        except Exception:
+            return None
+        cache[png] = foto
+        return foto
 
     def _borrar_recientes(self):
         try:
