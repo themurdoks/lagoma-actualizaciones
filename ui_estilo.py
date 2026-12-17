@@ -758,8 +758,8 @@ def estilo_redondeado(raiz, st):
     abajo_ch = tk.PhotoImage(master=raiz, file=_png_flecha(round(12 * esc), C["texto2"]))
     _IMG_TTK.extend([abajo, arriba_, abajo_ch])
     st.element_create("Campo.flecha", "image", abajo, sticky="", padding=(4, 0))
-    st.element_create("Campo.arriba", "image", arriba_, sticky="")
-    st.element_create("Campo.abajo", "image", abajo_ch, sticky="")
+    st.element_create("Campo.uparrow", "image", arriba_, sticky="")
+    st.element_create("Campo.downarrow", "image", abajo_ch, sticky="")
     st.layout("TCombobox", [("Campo.field", {"sticky": "nsew", "children": [
         ("Campo.flecha", {"side": "right", "sticky": "ns"}),
         ("Combobox.padding", {"sticky": "nsew", "children": [("Combobox.textarea", {"sticky": "nsew"})]})]})])
@@ -768,8 +768,8 @@ def estilo_redondeado(raiz, st):
     st.configure("TEntry", padding=(2, 4))
     st.layout("TSpinbox", [("Campo.field", {"sticky": "nsew", "children": [
         ("null", {"side": "right", "sticky": "ns", "children": [
-            ("Campo.arriba", {"side": "top", "sticky": "e"}),
-            ("Campo.abajo", {"side": "bottom", "sticky": "e"})]}),
+            ("Campo.uparrow", {"side": "top", "sticky": "e"}),
+            ("Campo.downarrow", {"side": "bottom", "sticky": "e"})]}),
         ("Spinbox.padding", {"sticky": "nsew", "children": [("Spinbox.textarea", {"sticky": "nsew"})]})]})])
     st.configure("TSpinbox", background=C["barra"], padding=(2, 4))
 
@@ -1107,6 +1107,7 @@ class Toast:  # noqa
         self.lbl.pack(side="left")
         self._id = None
         self._anim = None
+        self.fondo = None                 # función(frame) → color de lo que tiene detrás
 
     def mostrar(self, texto, tipo="ok", ms=3200):
         colores = {"ok": ("check", "#4FD197"), "info": ("ayuda", "#7EA0FF"), "error": ("cerrar", "#FF7070")}
@@ -1132,6 +1133,13 @@ class Toast:  # noqa
             self._anim = self.raiz.after(14, lambda: self._deslizar(max(destino, y - 9), destino, paso + 1))
         else:
             self._anim = None
+            fondo = getattr(self, "fondo", None)          # lo que queda detrás (hoja blanca o mesa)
+            if fondo:
+                self.raiz.update_idletasks()
+                try:
+                    self.frame.fondo_detras(fondo(self.frame))
+                except Exception:
+                    pass
 
     def ocultar(self):
         self.frame.place_forget()

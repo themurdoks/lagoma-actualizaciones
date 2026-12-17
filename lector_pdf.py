@@ -163,6 +163,7 @@ class LectorPDF(Base):
         self._visor_listo = False
         self._construir_menu()
         self.toast = ui.Toast(self)
+        self.toast.fondo = self._fondo_toast
         estadisticas.AL_IMPRIMIR.append(self._al_imprimir)       # pestaña «✓ Impreso»
         self._atajos()
         self._activar_soltar()
@@ -322,7 +323,7 @@ class LectorPDF(Base):
         partes = [f, cuerpo, i, t, pan]
         f.marca = None
         if marca:                                  # «✓ Impreso»: ya salió por la impresora (etiqueta píldora)
-            m = ui.Pildora(cuerpo, marca, fg=C["ok"], bg=C["ok2"], tam=8, padx=7, pady=1, cursor="hand2",
+            m = ui.Pildora(cuerpo, marca, fg="white", bg=C["ok"], tam=8, padx=5, pady=1, cursor="hand2",
                            comando=cmd)
             m.pack(side="left", padx=(8, 0))
             f.marca = m
@@ -383,7 +384,7 @@ class LectorPDF(Base):
         """Ancho aproximado de una pestaña (sin crearla): margen + ícono + texto + marca + tache."""
         ancho = 2 * 2 + 2 * self._pad_tab + 22 + 6 + fuente.measure(texto) + 28 + 10
         if marca:
-            ancho += 8 + 12 + fuente.measure(marca) * 0.85
+            ancho += 8 + 10 + fuente.measure(marca) * 0.85
         return ancho
 
     def _marcar_pestanas(self):
@@ -411,7 +412,7 @@ class LectorPDF(Base):
                 nombre = self._nombre_doc(d)
                 if len(nombre) > largo:
                     nombre = nombre[:largo - 1] + "…"
-                marca, tip = self._marca_impreso(d, corta)
+                marca, tip = self._marca_impreso(d, corta=True)     # la leyenda completa va en la cápsula
                 textos.append((("● " if d.modificado else "") + nombre, marca, tip))
             anchos = [self._medir_pestana(t, m, fuente) for t, m, _ in textos]
             elegido = (largo, pad, corta, textos, anchos)
@@ -480,6 +481,7 @@ class LectorPDF(Base):
         """Se acaba de imprimir un archivo: su pestaña muestra «✓ Impreso»."""
         if any(self._nombre_doc(d) == nombre for d in self.docs):
             self.after(0, self._marcar_pestanas)
+            self.after(0, self._actualizar_pastilla)
 
     def activar(self, d, nuevo=False):
         if self.actual is not None and self.actual is not d and self._img_pagina is not None:
@@ -1495,29 +1497,93 @@ class LectorPDF(Base):
 
     # --- pastilla flotante de navegación / zoom
     def _pastilla(self):
-        # cápsula flotante con sombra (antes era un rectángulo con línea de contorno)
-        self.pastilla = ui.Panel(self.centro, bg=C["barra"], radio=ui.PILDORA, padx=10, pady=2, sombra=True,
+        """Cápsula flotante de abajo: [✓ Impreso 20:36] · páginas · zoom · ajustar.
+        Lo que no aplica se esconde (sin impresión hoy, o un PDF de una sola hoja)."""
+        self.pastilla = ui.Panel(self.centro, bg=C["barra"], radio=ui.PILDORA, padx=10, pady=3, sombra=True,
                                  borde=True)
         p = self.pastilla.cuerpo
-        kw = dict(bg=C["barra"], tam=11, padx=6, pady=5, lado_tip="arriba")
-        ui.BotonIcono(p, "arriba", lambda: self.ir(self.pagina - 1), tip="Página anterior  (RePág)", **kw).pack(side="left", padx=(4, 0))
+        kw = dict(bg=C["barra"], tam=12, padx=8, pady=6, lado_tip="arriba")
+        # leyenda de impreso (solo si ya salió hoy)
+        self.f_impreso = tk.Frame(p, bg=C["barra"])
+        self.pil_impreso = ui.Pildora(self.f_impreso, "✓ Impreso", fg=C["ok"], bg=C["ok2"], tam=9, padx=10,
+                                      pady=3, cursor="hand2", comando=self.atajo_imprimir)
+        self.pil_impreso.pack(side="left", padx=(4, 0))
+        self.tip_impreso = ui.Tooltip(self.pil_impreso, "", "arriba")
+        tk.Frame(self.f_impreso, bg=C["borde"], width=1, height=22).pack(side="left", padx=(10, 4))
+        # páginas (solo si hay más de una)
+        self.f_nav_pag = tk.Frame(p, bg=C["barra"])
+        n = self.f_nav_pag
+        ui.BotonIcono(n, "arriba", lambda: self.ir(self.pagina - 1), tip="Página anterior  (RePág)", **kw).pack(side="left")
         self.var_pag = tk.StringVar(value="1")
-        e = tk.Entry(p, textvariable=self.var_pag, width=4, justify="center", relief="flat", bg=C["suave"],
-                     font=F(10), highlightthickness=1, highlightbackground=C["borde"], highlightcolor=C["goma"],
-                     fg=C["texto"], insertbackground=C["texto"])
-        e.pack(side="left", padx=(2, 0), ipady=3)
+        e = tk.Entry(n, textvariable=self.var_pag, width=3, justify="center", relief="flat", bg=C["suave"],
+                     font=F(11, "bold"), highlightthickness=1, highlightbackground=C["borde"],
+                     highlightcolor=C["goma"], fg=C["texto"], insertbackground=C["texto"])
+        e.pack(side="left", padx=(2, 0), ipady=4)
         e.bind("<Return>", lambda ev: (self._ir_entrada(), self.cv.focus_set()))
-        self.lbl_total = tk.Label(p, text="/ 1", bg=C["barra"], fg=C["texto2"], font=F(10))
-        self.lbl_total.pack(side="left", padx=(4, 2))
-        ui.BotonIcono(p, "abajo", lambda: self.ir(self.pagina + 1), tip="Página siguiente  (AvPág)", **kw).pack(side="left")
-        tk.Frame(p, bg=C["borde"], width=1, height=20).pack(side="left", padx=4)
-        ui.BotonIcono(p, "zoom_menos", lambda: self.set_zoom(self.zoom / 1.2), tip="Alejar  (Ctrl −)", **kw).pack(side="left")
-        self.lbl_zoom = tk.Label(p, text="100%", bg=C["barra"], fg=C["texto"], font=F(10), width=5, cursor="hand2")
+        e.bind("<FocusIn>", lambda ev: e.select_range(0, "end"))
+        self.lbl_total = tk.Label(n, text="de 1", bg=C["barra"], fg=C["texto2"], font=F(10))
+        self.lbl_total.pack(side="left", padx=(6, 0))
+        ui.BotonIcono(n, "abajo", lambda: self.ir(self.pagina + 1), tip="Página siguiente  (AvPág)", **kw).pack(side="left")
+        tk.Frame(n, bg=C["borde"], width=1, height=22).pack(side="left", padx=4)
+        # zoom
+        self.f_zoom = tk.Frame(p, bg=C["barra"])
+        z = self.f_zoom
+        ui.BotonIcono(z, "zoom_menos", lambda: self.set_zoom(self.zoom / 1.2), tip="Alejar  (Ctrl −)", **kw).pack(side="left")
+        self.lbl_zoom = tk.Label(z, text="100% ▾", bg=C["barra"], fg=C["texto"], font=F(10, "bold"), width=7,
+                                 cursor="hand2", pady=4)
         self.lbl_zoom.pack(side="left")
         self.lbl_zoom.bind("<Button-1>", self._menu_zoom)
-        ui.Tooltip(self.lbl_zoom, "Elegir nivel de zoom", "arriba")
-        ui.BotonIcono(p, "zoom_mas", lambda: self.set_zoom(self.zoom * 1.2), tip="Acercar  (Ctrl +)", **kw).pack(side="left")
-        ui.BotonIcono(p, "ajustar", self.ajustar_ancho, tip="Ajustar al ancho  (Ctrl+0)", **kw).pack(side="left", padx=(0, 4))
+        self.lbl_zoom.bind("<Enter>", lambda ev: self.lbl_zoom.configure(bg=C["hover"]))
+        self.lbl_zoom.bind("<Leave>", lambda ev: self.lbl_zoom.configure(bg=C["barra"]))
+        ui.Tooltip(self.lbl_zoom, "Elegir zoom, ajustar al ancho o ver la página completa", "arriba")
+        ui.BotonIcono(z, "zoom_mas", lambda: self.set_zoom(self.zoom * 1.2), tip="Acercar  (Ctrl +)", **kw).pack(side="left")
+        ui.BotonIcono(z, "ajustar", self.alternar_ajuste,
+                      tip="Ajustar: al ancho ↔ página completa  (Ctrl+0)", **kw).pack(side="left", padx=(0, 2))
+        self.f_nav_pag.pack(side="left")
+        self.f_zoom.pack(side="left")
+        self._ajuste = None
+
+    def alternar_ajuste(self):
+        """Un solo botón: si ya está al ancho, muestra la página completa (y al revés)."""
+        if self._ajuste is None and self.doc:            # recién abierto: ¿el zoom ya es «al ancho»?
+            ancho = (self.cv.winfo_width() - 2 * MARGEN - 20) / self.doc[self.pagina].rect.width
+            self._ajuste = "ancho" if abs(self.zoom - ancho) / ancho < 0.08 else "pagina"
+        if self._ajuste == "ancho":
+            self.ajustar_pagina()
+            self._ajuste = "pagina"
+        else:
+            self.ajustar_ancho()
+            self._ajuste = "ancho"
+
+    def _actualizar_pastilla(self):
+        """Muestra u oculta las partes de la cápsula según el documento actual."""
+        if not self.doc:
+            return
+        antes = (self.f_nav_pag.winfo_manager(), self.f_impreso.winfo_manager(), self.pil_impreso._t)
+        self._partes_pastilla()
+        if antes != (self.f_nav_pag.winfo_manager(), self.f_impreso.winfo_manager(), self.pil_impreso._t):
+            self.pastilla._ultimo = None
+            self.pastilla.reajustar()                   # la cápsula mide lo que ahora tiene adentro
+            self.after_idle(self._colocar_pastilla)
+
+    def _partes_pastilla(self):
+        varias = len(self.doc) > 1
+        if varias and not self.f_nav_pag.winfo_manager():
+            self.f_nav_pag.pack(side="left", before=self.f_zoom)
+        elif not varias and self.f_nav_pag.winfo_manager():
+            self.f_nav_pag.pack_forget()
+        texto, tip = self._marca_impreso(self.actual) if self.actual is not None else (None, None)
+        if texto:
+            info = estadisticas.impresos_hoy().get(self._nombre_doc(self.actual))
+            veces, hora = int(info[0]), info[1]
+            leyenda = f"✓ Impreso {hora}" + (f" · ×{veces}" if veces > 1 else "")
+            if self.pil_impreso._t != leyenda:
+                self.pil_impreso.texto(leyenda)
+            self.tip_impreso.texto = tip + "\nClic para imprimir otra vez"
+            if not self.f_impreso.winfo_manager():
+                self.f_impreso.pack(side="left", before=self.f_nav_pag if varias else self.f_zoom)
+        elif self.f_impreso.winfo_manager():
+            self.f_impreso.pack_forget()
 
     def _menu_zoom(self, e):
         m = tk.Menu(self, tearoff=0)
@@ -1526,7 +1592,8 @@ class LectorPDF(Base):
         m.add_separator()
         m.add_command(label="Ajustar al ancho", command=self.ajustar_ancho)
         m.add_command(label="Página completa", command=self.ajustar_pagina)
-        m.tk_popup(e.x_root, e.y_root - 240)
+        self.update_idletasks()
+        m.tk_popup(self.lbl_zoom.winfo_rootx(), self.lbl_zoom.winfo_rooty() - m.winfo_reqheight() - 6)
 
     # --- barra de búsqueda flotante
     def _barra_busqueda(self):
@@ -1693,7 +1760,7 @@ class LectorPDF(Base):
         b("<Control-plus>", lambda e: self.set_zoom(self.zoom * 1.2))
         b("<Control-equal>", lambda e: self.set_zoom(self.zoom * 1.2))
         b("<Control-minus>", lambda e: self.set_zoom(self.zoom / 1.2))
-        b("<Control-0>", lambda e: self.ajustar_ancho())
+        b("<Control-0>", lambda e: self.alternar_ajuste())
         b("<Prior>", lambda e: self.ir(self.pagina - 1))
         b("<Next>", lambda e: self.ir(self.pagina + 1))
         b("<Home>", lambda e: None if self._escribiendo() else self.ir(0))
@@ -2092,8 +2159,9 @@ class LectorPDF(Base):
             return
         self.pagina = max(0, min(self.pagina, len(self.doc) - 1))
         self.var_pag.set(str(self.pagina + 1))
-        self.lbl_total.config(text=f"/ {len(self.doc)}")
-        self.lbl_zoom.config(text=f"{round(self.zoom * 100)}%")
+        self.lbl_total.config(text=f"de {len(self.doc)}")
+        self.lbl_zoom.config(text=f"{round(self.zoom * 100)}% ▾")
+        self._actualizar_pastilla()
         if self.form.editor is not None:                 # cambió la página o el zoom: se guarda lo escrito
             self.form.cerrar_editor(guardar=True)
         antes = (self._tam_pix, self.cv.winfo_width()) if self._img_pagina is not None else None
@@ -2169,6 +2237,27 @@ class LectorPDF(Base):
             self.pastilla.place(relx=0.5, rely=1.0, y=-26, anchor="s")
             self.pastilla.lift()
             self.after_idle(self._fondo_flotantes)
+
+    def _fondo_toast(self, frame):
+        """Color detrás del aviso (sus esquinas redondas): la hoja blanca, la mesa o el fondo de la ventana."""
+        if self.vista_actual != "visor" or not self.doc or self._img_pagina is None:
+            return self.cget("bg")
+        try:
+            x = frame.winfo_rootx() - self.cv.winfo_rootx()
+            y = frame.winfo_rooty() - self.cv.winfo_rooty()
+            w, h = frame.winfo_reqwidth(), frame.winfo_reqheight()
+            if x < 0 or y < 0 or x + w > self.cv.winfo_width() or y + h > self.cv.winfo_height():
+                return self.cget("bg")
+            px, py = self._origen
+            tx, ty = self._tam_pix
+            cx, cy = self.cv.canvasx(x), self.cv.canvasy(y)
+            if px <= cx and cx + w <= px + tx and py <= cy and cy + h <= py + ty:
+                return "#FFFFFF"
+            if cx + w < px or cx > px + tx or cy + h < py or cy > py + ty:
+                return C["lienzo"]
+        except (tk.TclError, TypeError):
+            pass
+        return C["lienzo"]
 
     def _fondo_flotantes(self):
         """Las tarjetas flotantes (cápsula de zoom, buscar, resaltar) son redondas: lo que se ve en sus
@@ -2459,10 +2548,12 @@ class LectorPDF(Base):
         self.zoom = max(0.25, min(ancho / page.rect.width, 1.6 * ui.escala_pantalla(self) ** 0.5))
 
     def ajustar_ancho(self):
+        self._ajuste = "ancho"
         if self.doc:
             self.set_zoom((self.cv.winfo_width() - 2 * MARGEN - 20) / self.doc[self.pagina].rect.width)
 
     def ajustar_pagina(self):
+        self._ajuste = "pagina"
         if self.doc:
             r = self.doc[self.pagina].rect
             self.set_zoom(min((self.cv.winfo_width() - 2 * MARGEN) / r.width,

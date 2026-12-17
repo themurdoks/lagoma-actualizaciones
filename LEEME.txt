@@ -1,4 +1,22 @@
-LECTOR PDF LA GOMA — versión 8.6 (para la papelería)
+LECTOR PDF LA GOMA — versión 8.8 (para la papelería)
+NOVEDADES 8.8
+  • Arreglado: las flechitas ▲▼ de los campos de número (cantidad de fotos, margen, separación,
+    copias…) no hacían nada. Ya suben y bajan en todo el programa.
+  • Fotos para documentos → «Si queda vacío»: cuando alejas o mueves la foto y una parte del marco
+    queda sin foto, se rellena con el color de la pared, estirando la orilla o en blanco.
+    Aparece un aviso amarillo sobre el marco y el enlace «Acercar para que no quede vacío»,
+    que acerca y mueve lo justo para que la foto cubra todo el marco.
+
+NOVEDADES 8.7 — BOTONES DE ABAJO Y LEYENDA DE IMPRESO
+  • La cápsula de abajo tiene botones más grandes y fáciles de atinar.
+  • Si el PDF es de una sola hoja, se esconden las flechas de página (no estorban).
+  • «Página 3 de 10»: al hacer clic en el número se selecciona para escribir otro.
+  • El zoom muestra «▾»: clic para elegir 50 %… 300 %, al ancho o página completa.
+  • El botón ⤢ (y Ctrl+0) alterna entre «al ancho» y «página completa».
+  • Leyenda de impreso: en la cápsula dice «✓ Impreso 20:36 · ×2» (hora y veces). Clic en ella
+    para imprimir otra vez. En la pestaña queda solo una palomita verde para ahorrar espacio.
+  • Los avisos ya no dejan esquinas de otro color encima de la hoja.
+
 NOVEDADES 8.6 — FOTOS PARA DOCUMENTOS
   • Inicio → Imprimir → «Fotos para documentos» (o Ctrl+K y escribe «infantil»).
   • Agrega una o varias personas; a cada una le pones nombre y cuántas fotos quiere.

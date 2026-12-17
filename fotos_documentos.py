@@ -40,6 +40,10 @@ class Persona:
         self.prev = img if self.f_prev >= 1 else img.resize(
             (max(1, round(img.width * self.f_prev)), max(1, round(img.height * self.f_prev))), Image.BILINEAR)
         self.ang = 0.0
+        self.relleno = "pared"              # qué poner donde la foto no alcanza a cubrir el marco
+        self.mascara = Image.new("L", self.prev.size, 255)
+        self._pared = None
+        self._estirada = None
         self.encuadrar_inicial()
 
     def encuadrar_inicial(self):
@@ -59,7 +63,54 @@ class Persona:
         self.k *= viejo / self.alto_mm             # que la cara conserve su tamaño relativo
 
     def firma(self):
-        return (self.cx, self.cy, self.k, self.ang, self.luz, self.fondo, self.bn, self.ancho_mm, self.alto_mm)
+        return (self.cx, self.cy, self.k, self.ang, self.luz, self.fondo, self.bn, self.ancho_mm, self.alto_mm,
+                self.relleno)
+
+    def color_pared(self):
+        """Color de la pared: mediana de las orillas de arriba y de los lados (abajo suele ser la ropa)."""
+        if self._pared is None:
+            im = self.prev
+            w, h = im.size
+            b = max(2, min(w, h) // 40)
+            tiras = [im.crop((0, 0, w, b)), im.crop((0, 0, b, h * 2 // 3)), im.crop((w - b, 0, w, h * 2 // 3))]
+            pix = []
+            for t in tiras:
+                pix.extend(t.resize((max(1, t.width // 4), max(1, t.height // 4))).getdata())
+            self._pared = tuple(sorted(c[i] for c in pix)[len(pix) // 2] for i in range(3))
+        return self._pared
+
+    def estirada(self):
+        """La vista reducida con las orillas estiradas hacia afuera (para rellenar sin cortes)."""
+        if self._estirada is None:
+            im = self.prev
+            w, h = im.size
+            m = max(w, h) // 2
+            g = Image.new("RGB", (w + 2 * m, h + 2 * m))
+            g.paste(im, (m, m))
+            g.paste(im.crop((0, 0, w, 1)).resize((w, m)), (m, 0))
+            g.paste(im.crop((0, h - 1, w, h)).resize((w, m)), (m, m + h))
+            g.paste(g.crop((m, 0, m + 1, h + 2 * m)).resize((m, h + 2 * m)), (0, 0))
+            g.paste(g.crop((m + w - 1, 0, m + w, h + 2 * m)).resize((m, h + 2 * m)), (m + w, 0))
+            self._estirada = (g.filter(ImageFilter.GaussianBlur(3)), m)
+        return self._estirada
+
+    def hueco(self):
+        """¿El marco queda con partes vacías (la foto no alcanza)? Con el mismo cálculo que el recorte."""
+        a = math.radians(self.ang)
+        bw = self.k * (self.ancho_mm / 2 * abs(math.cos(a)) + self.alto_mm / 2 * abs(math.sin(a)))
+        bh = self.k * (self.ancho_mm / 2 * abs(math.sin(a)) + self.alto_mm / 2 * abs(math.cos(a)))
+        w, h = self.img.size
+        return self.cx - bw < -0.5 or self.cy - bh < -0.5 or self.cx + bw > w + 0.5 or self.cy + bh > h + 0.5
+
+    def llenar_marco(self):
+        """Acerca y mueve lo mínimo para que la foto cubra todo el marco (sin huecos)."""
+        a = math.radians(self.ang)
+        fa = self.ancho_mm / 2 * abs(math.cos(a)) + self.alto_mm / 2 * abs(math.sin(a))
+        fb = self.ancho_mm / 2 * abs(math.sin(a)) + self.alto_mm / 2 * abs(math.cos(a))
+        w, h = self.img.size
+        self.k = min(self.k, w / (2 * fa), h / (2 * fb))
+        self.cx = min(max(self.cx, self.k * fa), w - self.k * fa)
+        self.cy = min(max(self.cy, self.k * fb), h - self.k * fb)
 
 
 def _matriz(cx, cy, s, ang, ancho, alto):
@@ -90,15 +141,37 @@ def ajustar(im, p):
     return im
 
 
+RELLENOS = [("pared", "Color de la pared"), ("estirar", "Estirar la orilla"), ("blanco", "Blanco")]
+
+
+def componer(p, ancho, alto, s, completa=True, resample=Image.BICUBIC):
+    """La foto encuadrada a (ancho × alto) px; s = px de la foto original por px de salida.
+    Donde la foto no alcanza a cubrir, se rellena según p.relleno (color de pared, orilla estirada o blanco)."""
+    fuente, f = (p.img, 1.0) if completa else (p.prev, p.f_prev)
+    im = fuente.transform((ancho, alto), Image.AFFINE, _matriz(p.cx * f, p.cy * f, s * f, p.ang, ancho, alto),
+                          resample=resample, fillcolor=(255, 255, 255))
+    if not p.hueco():
+        return im
+    fp = p.f_prev
+    mascara = p.mascara.transform((ancho, alto), Image.AFFINE,
+                                  _matriz(p.cx * fp, p.cy * fp, s * fp, p.ang, ancho, alto),
+                                  resample=Image.BILINEAR, fillcolor=0)
+    if p.relleno == "estirar":
+        g, m = p.estirada()
+        fondo = g.transform((ancho, alto), Image.AFFINE,
+                            _matriz(p.cx * fp + m, p.cy * fp + m, s * fp, p.ang, ancho, alto),
+                            resample=Image.BILINEAR, fillcolor=p.color_pared())
+    else:
+        fondo = Image.new("RGB", (ancho, alto), p.color_pared() if p.relleno == "pared" else (255, 255, 255))
+    return Image.composite(im, fondo, mascara)
+
+
 def recorte(p, dpi=600):
     """La foto ya encuadrada al tamaño exacto (ancho_mm × alto_mm) a la resolución pedida."""
     ancho = max(8, round(p.ancho_mm / 25.4 * dpi))
     alto = max(8, round(p.alto_mm / 25.4 * dpi))
     s = p.k * p.ancho_mm / ancho
-    fuente, f = (p.img, 1.0) if dpi > 200 else (p.prev, p.f_prev)
-    data = _matriz(p.cx * f, p.cy * f, s * f, p.ang, ancho, alto)
-    im = fuente.transform((ancho, alto), Image.AFFINE, data, resample=Image.BICUBIC, fillcolor=(255, 255, 255))
-    return ajustar(im, p)
+    return ajustar(componer(p, ancho, alto, s, completa=dpi > 200), p)
 
 
 # ====================================================================== acomodo en la hoja
@@ -311,6 +384,24 @@ class VentanaFotosDoc(tk.Toplevel):
                                                                                          padx=(0, 10))
         ui.Info(f, "«Aclarar fondo» deja blanca una pared clara o grisácea. Para un fondo con cosas "
                    "(cortinas, muebles) lo mejor es tomar la foto contra una pared blanca.").pack(side="left")
+        f = tk.Frame(izq, bg=C["barra"])
+        f.pack(fill="x", pady=(8, 0))
+        tk.Label(f, text="Si queda vacío:", bg=C["barra"], fg=C["texto2"], font=F(10)).pack(side="left")
+        self.v_relleno = tk.StringVar()
+        self.cb_relleno = ttk.Combobox(f, textvariable=self.v_relleno, state="readonly", width=18,
+                                       values=[n for _c, n in RELLENOS])
+        self.cb_relleno.pack(side="left", padx=6)
+        self.cb_relleno.bind("<<ComboboxSelected>>", lambda e: self._cambiar_relleno())
+        ui.Info(f, "Si al alejar o mover la foto queda un pedazo del marco sin foto, se rellena así:\n"
+                   "• Color de la pared: el color de las orillas de la foto.\n"
+                   "• Estirar la orilla: alarga lo que hay en la orilla (hombros, pared).\n"
+                   "• Blanco: hoja blanca.\n"
+                   "O usa «Acercar para que no quede vacío».").pack(side="left")
+        self.lbl_llenar = tk.Label(izq, text="⤢ Acercar para que no quede vacío", bg=C["barra"], fg=C["azul"],
+                                   font=F(9, "bold"), cursor="hand2", anchor="w")
+        self.lbl_llenar.bind("<Button-1>", lambda e: self._llenar_marco())
+        self._ancla_llenar = tk.Frame(izq, bg=C["barra"], height=1)
+        self._ancla_llenar.pack(fill="x")
 
         self._titulo(izq, "HOJA")
         g = tk.Frame(izq, bg=C["barra"])
@@ -455,6 +546,8 @@ class VentanaFotosDoc(tk.Toplevel):
             base = self.personas[-1] if self.personas else None
             p = Persona(r, img, f"Persona {len(self.personas) + 1}",
                         base.tamano if base else "infantil", base.cantidad if base else 6)
+            if base:
+                p.relleno = base.relleno
             if base and base.tamano == "otra":
                 p.poner_tamano("otra", base.ancho_mm, base.alto_mm)
             self.personas.append(p)
@@ -550,6 +643,8 @@ class VentanaFotosDoc(tk.Toplevel):
         self.v_luz.set(p.luz)
         self.v_fondo.set(p.fondo)
         self.v_bn.set(p.bn)
+        self.cb_relleno.current([c for c, _n in RELLENOS].index(p.relleno))
+        self._avisar_hueco(p.hueco())
         self.v_ang.set(p.ang)
         self.lbl_ang.configure(text=f"{p.ang:.0f}°")
         self.v_modo.set("encuadre")
@@ -599,6 +694,26 @@ class VentanaFotosDoc(tk.Toplevel):
         p.luz, p.fondo, p.bn = self.v_luz.get(), self.v_fondo.get(), self.v_bn.get()
         self._tras_cambio_foto()
 
+    def _cambiar_relleno(self):
+        p = self._actual()
+        if p is None:
+            return
+        i = self.cb_relleno.current()
+        p.relleno = RELLENOS[i][0] if i >= 0 else "pared"
+        self._tras_cambio_foto()
+
+    def _llenar_marco(self):
+        p = self._actual()
+        if p:
+            p.llenar_marco()
+            self._tras_cambio_foto()
+
+    def _avisar_hueco(self, hueco):
+        if hueco and not self.lbl_llenar.winfo_manager():
+            self.lbl_llenar.pack(fill="x", pady=(4, 0), before=self._ancla_llenar)
+        elif not hueco and self.lbl_llenar.winfo_manager():
+            self.lbl_llenar.pack_forget()
+
     def _tras_cambio_foto(self):
         self._pedir_editor()
         self._pedir_vista()
@@ -628,10 +743,7 @@ class VentanaFotosDoc(tk.Toplevel):
             return
         W, H, fx, fy, fw, fh, esc = self._marco()
         s = p.k / esc                                         # px de foto (original) por px de pantalla
-        data = _matriz(p.cx * p.f_prev, p.cy * p.f_prev, s * p.f_prev, p.ang, W, H)
-        # el centro del marco debe caer en (cx, cy): _matriz centra en el medio del lienzo
-        im = p.prev.transform((W, H), Image.AFFINE, data, resample=Image.BILINEAR, fillcolor=(42, 51, 80))
-        im = ajustar(im, p)
+        im = ajustar(componer(p, W, H, s, completa=False, resample=Image.BILINEAR), p)
         velo = Image.new("L", (W, H), 150)
         ImageDraw.Draw(velo).rectangle((fx, fy, fx + fw, fy + fh), fill=0)
         im = Image.composite(Image.new("RGB", (W, H), (20, 26, 43)), im, velo)
@@ -649,6 +761,12 @@ class VentanaFotosDoc(tk.Toplevel):
             cv.create_text(fx + 6, y - 4, text=txt, fill=amarillo, anchor="sw", font=F(8))
         cv.create_text(fx + fw / 2, fy + fh + 18, text=f"{p.ancho_mm / 10:g} × {p.alto_mm / 10:g} cm",
                        fill="#FFFFFF", font=F(10, "bold"))
+        hueco = p.hueco()
+        if hueco:
+            nombre = dict(RELLENOS)[p.relleno].lower()
+            cv.create_text(fx + fw / 2, fy - 16, fill="#FFE07A", font=F(9, "bold"),
+                           text=f"La foto no alcanza a cubrir el marco: se rellena con {nombre}")
+        self._avisar_hueco(hueco)
 
     def _ed_abajo(self, e):
         p = self._actual()
