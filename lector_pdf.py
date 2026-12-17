@@ -181,7 +181,8 @@ class LectorPDF(Base):
             self._construir_visor()
             if not self.cfg.get("mostrar_miniaturas", True):
                 self.alternar_miniaturas()
-            if not self.cfg.get("mostrar_herramientas", True):
+            clave = "mostrar_herramientas_goma" if ui.GOMA else "mostrar_herramientas"
+            if not self.cfg.get(clave, not ui.GOMA):
                 self.alternar_herramientas()
         finally:
             self._armando_visor = False
@@ -199,6 +200,9 @@ class LectorPDF(Base):
 
     # ================================================================ barra superior y pestañas
     def _barra_superior(self):
+        if ui.GOMA:
+            return self._barra_superior_goma()
+        self.BG_BARRA = C["barra"]
         b = tk.Frame(self, bg=C["barra"], height=int((48 if ui.COMPACTA else 58) * ui.ESCALA_TEXTO))
         b.pack(side="top", fill="x")
         b.pack_propagate(False)
@@ -247,17 +251,58 @@ class LectorPDF(Base):
         ui.BotonIcono(der, "abrir", self.abrir, tip="Abrir archivo  (Ctrl+O)", texto="Abrir",
                       bg=C["barra"]).pack(side="left")
 
+    def _barra_superior_goma(self):
+        """Estilo La Goma: logo, pestañas y, a la derecha, solo el buscador (Ctrl+K), Imprimir y «⋯».
+        Sin línea divisoria: la barra es parte del mismo papel."""
+        bgb = self.BG_BARRA = C["app"]
+        b = tk.Frame(self, bg=bgb, height=int((50 if ui.COMPACTA else 60) * ui.ESCALA_TEXTO))
+        b.pack(side="top", fill="x")
+        b.pack_propagate(False)
+        logo = tk.Frame(b, bg=bgb, cursor="hand2")
+        logo.pack(side="left", padx=(20, 18))
+        try:
+            self._img_logo = ui.imagen_logo(20)
+            tk.Label(logo, image=self._img_logo, bg=bgb).pack(side="left", padx=(0, 9))
+        except Exception:
+            tk.Label(logo, text="  ", bg=C["goma"]).pack(side="left", padx=(0, 9))
+        tk.Label(logo, text="La Goma", bg=bgb, fg=C["texto"], font=ui.FT(14)).pack(side="left")
+        for w in [logo] + list(logo.winfo_children()):
+            w.bind("<Button-1>", lambda e: self.mostrar("inicio"))      # clic en el logo = página principal
+        ui.Tooltip(logo, f"Página principal  (Ctrl+I)\nLector PDF La Goma · v{VERSION}")
+
+        der = tk.Frame(b, bg=bgb)
+        der.pack(side="right", padx=(8, 14))
+        self.pestanas = tk.Frame(b, bg=bgb)
+        self.pestanas.pack(side="left", fill="both", expand=True)
+        self.tab_inicio = self._pestana("inicio", "Inicio", self.ir_inicio)
+        self.tab_inicio.pack(side="left", fill="y")
+        ui.Tooltip(self.tab_inicio.partes[1], "Página principal  (Ctrl+I  o  Alt+Inicio)")
+        self.tabs_docs = []
+        self._id_tabs = None
+        self._ancho_tabs = 0
+        self.pestanas.bind("<Configure>", self._al_cambiar_ancho_tabs)
+        self.tab_config = None
+        self.btns_doc = []
+        self.btn_buscar_acc = ui.BotonBuscar(der, self.buscador_acciones)
+        self.btn_buscar_acc.pack(side="left", padx=(0, 10))
+        self.btn_imprimir_top = ui.BotonPrimario(der, "Imprimir", self.atajo_imprimir, tam=10, padx=18, pady=7,
+                                                 radio=ui.PILDORA)
+        ui.Tooltip(self.btn_imprimir_top, "Imprimir  (Ctrl+P)")
+        self.btn_menu = ui.BotonIcono(der, "mas", self._abrir_menu, tip="Más: abrir, guardar, configuración…",
+                                      bg=bgb, tam=13)
+        self.btn_menu.pack(side="right", padx=(6, 0))
+
     def _pestana(self, ico, texto, cmd, al_cerrar=None, padre=None, marca=None, padx=12):
         """Pestaña en forma de píldora: la activa se rellena con el color de acento suave, las demás
         quedan sin fondo (se ilumina al pasar el mouse)."""
-        f = tk.Frame(padre or self.pestanas, bg=C["barra"], cursor="hand2", padx=2)
-        pan = ui.Panel(f, bg=C["barra"], radio=ui.PILDORA, padx=max(2, padx - 6), pady=1, sombra=False,
+        f = tk.Frame(padre or self.pestanas, bg=self.BG_BARRA, cursor="hand2", padx=2)
+        pan = ui.Panel(f, bg=self.BG_BARRA, radio=ui.PILDORA, padx=max(2, padx - 6), pady=1, sombra=False,
                        borde=False, cursor="hand2")
         pan.pack(fill="x", expand=True, pady=6)
         cuerpo = pan.cuerpo
-        i = tk.Label(cuerpo, text=icono(ico), font=fuente_icono(11), bg=C["barra"], fg=C["texto2"])
+        i = tk.Label(cuerpo, text=icono(ico), font=fuente_icono(11), bg=self.BG_BARRA, fg=C["texto2"])
         i.pack(side="left", pady=3)
-        t = tk.Label(cuerpo, text=texto, font=F(10, "bold"), bg=C["barra"], fg=C["texto2"])
+        t = tk.Label(cuerpo, text=texto, font=F(10, "bold"), bg=self.BG_BARRA, fg=C["texto2"])
         t.pack(side="left", padx=(6, 0))
         partes = [f, cuerpo, i, t, pan]
         f.marca = None
@@ -267,7 +312,7 @@ class LectorPDF(Base):
             m.pack(side="left", padx=(8, 0))
             f.marca = m
         if al_cerrar:
-            x = tk.Label(cuerpo, text=icono("cerrar"), font=fuente_icono(8), bg=C["barra"], fg=C["texto3"],
+            x = tk.Label(cuerpo, text=icono("cerrar"), font=fuente_icono(8), bg=self.BG_BARRA, fg=C["texto3"],
                          padx=4, cursor="hand2")
             x.pack(side="left", padx=(8, 0))
             x.bind("<Button-1>", lambda e: (al_cerrar(), "break")[1])
@@ -283,7 +328,7 @@ class LectorPDF(Base):
             x_, y_ = f.winfo_pointerxy()
             dentro = f.winfo_containing(x_, y_)
             if not f.activa and not (dentro is not None and str(dentro).startswith(str(f))):
-                pan.configure_fondo(C["barra"])
+                pan.configure_fondo(self.BG_BARRA)
         for w in partes:
             w.bind("<Button-1>", lambda e: cmd())
             w.bind("<Enter>", entra, add="+")
@@ -293,7 +338,7 @@ class LectorPDF(Base):
 
     def _activar_pestana(self, tab, activa):
         tab.activa = activa
-        tab.panel.configure_fondo(C["goma2"] if activa else C["barra"])
+        tab.panel.configure_fondo(C["goma2"] if activa else self.BG_BARRA)
         for w in tab.partes[2:4]:
             w.configure(fg=C["goma"] if activa else C["texto2"])
 
@@ -389,13 +434,19 @@ class LectorPDF(Base):
                                            comando=lambda: self._menu_mas_tabs(ocultas))
             self.btn_mas_tabs.pack(side="left", padx=(6, 0), pady=12)
             ui.Tooltip(self.btn_mas_tabs, "Más documentos abiertos")
-        pares = [(self.tab_inicio, self.vista_actual == "inicio"),
-                 (self.tab_config, self.vista_actual == "config")] + \
+        pares = [(self.tab_inicio, self.vista_actual == "inicio")] + \
+                ([(self.tab_config, self.vista_actual == "config")] if self.tab_config is not None else []) + \
                 [(t, self.vista_actual == "visor" and t.doc_ref is self.actual) for t in self.tabs_docs]
         for tab, activa in pares:
             self._activar_pestana(tab, activa)
         for bt in self.btns_doc:
             bt.set_habilitado(bool(self.doc))
+        if getattr(self, "btn_imprimir_top", None) is not None:          # estilo La Goma
+            if self.doc and self.vista_actual == "visor":
+                if not self.btn_imprimir_top.winfo_manager():
+                    self.btn_imprimir_top.pack(side="left", padx=(0, 4), before=self.btn_menu.panel)
+            else:
+                self.btn_imprimir_top.pack_forget()
 
     def _menu_mas_tabs(self, ocultas):
         m = tk.Menu(self, tearoff=0)
@@ -580,6 +631,9 @@ class LectorPDF(Base):
         for r in rec[:10]:
             self.menu_rec.add_command(label=os.path.basename(r["ruta"]), command=lambda p=r["ruta"]: self.abrir(p))
         x, y = self.btn_menu.winfo_rootx(), self.btn_menu.winfo_rooty() + self.btn_menu.winfo_height()
+        if ui.GOMA:                                   # el «⋯» está a la derecha: el menú se abre hacia la izquierda
+            self.menu.update_idletasks()
+            x = max(0, x + self.btn_menu.winfo_width() - self.menu.winfo_reqwidth())
         self.menu.tk_popup(x, y)
 
     # ================================================================ pantalla de inicio
@@ -588,6 +642,8 @@ class LectorPDF(Base):
         self.imprimir(modo="folleto")
 
     def _construir_inicio(self):
+        if ui.GOMA:
+            return self._construir_inicio_goma()
         f = self.f_inicio = tk.Frame(self.contenedor, bg=C["app"])
         self.cv_inicio = cv = tk.Canvas(f, bg=C["app"], highlightthickness=0)
         sb = ttk.Scrollbar(f, orient="vertical", command=cv.yview)
@@ -711,6 +767,108 @@ class LectorPDF(Base):
             w.bind("<Button-5>", rueda, add="+")
         self._teclas_inicio()
 
+    def _construir_inicio_goma(self):
+        """Inicio del estilo La Goma: saludo grande, zona para soltar, 4 atajos, recientes como hojas
+        y el ticket del día a la derecha. Sin tarjetas alrededor de todo: el fondo es el papel."""
+        bg = C["app"]
+        f = self.f_inicio = tk.Frame(self.contenedor, bg=bg)
+        self.cv_inicio = cv = tk.Canvas(f, bg=bg, highlightthickness=0)
+        sb = ttk.Scrollbar(f, orient="vertical", command=cv.yview)
+        cv.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        cv.pack(side="left", fill="both", expand=True)
+        centro = tk.Frame(cv, bg=bg)
+        self._win_inicio = cv.create_window(0, 0, window=centro, anchor="n")
+
+        def ajustar(_=None):
+            w = cv.winfo_width()
+            ancho = min(int(w * 0.88), 1280)
+            cv.itemconfigure(self._win_inicio, width=ancho)
+            cv.coords(self._win_inicio, w // 2, ui.E(34))
+            alto = max(cv.winfo_height(), centro.winfo_reqheight() + 60)
+            cv.configure(scrollregion=(0, 0, w, alto))
+            ui.cuadricula(cv, w, alto)
+        cv.bind("<Configure>", ajustar)
+        centro.bind("<Configure>", ajustar)
+
+        def rueda(e):
+            if centro.winfo_reqheight() + 60 > cv.winfo_height():
+                arriba = getattr(e, "delta", 0) > 0 or getattr(e, "num", 0) == 4
+                cv.yview_scroll(-2 if arriba else 2, "units")
+        self._rueda_inicio = rueda
+
+        facil = self.cfg.get("modo_facil", False)
+        centro.grid_columnconfigure(0, weight=1)
+        izq = tk.Frame(centro, bg=bg)
+        izq.grid(row=0, column=0, sticky="new")
+        der = tk.Frame(centro, bg=bg, width=290)
+        der.grid(row=0, column=1, sticky="n", padx=(ui.E(48), 0), pady=(ui.E(96), 0))
+        self.caja_ticket = der
+        if facil:
+            der.grid_remove()
+
+        # --- saludo
+        self.lbl_saludo = tk.Label(izq, text="", bg=bg, fg=C["texto"], font=ui.FT(34), anchor="w")
+        self.lbl_saludo.pack(fill="x")
+        self.lbl_fecha = tk.Label(izq, text="", bg=bg, fg=C["texto2"], font=F(12), anchor="w")
+        self.lbl_fecha.pack(fill="x", pady=(2, 0))
+
+        # --- zona para soltar: hoja con borde punteado rosa
+        self.zona = tk.Canvas(izq, bg=bg, highlightthickness=0, height=max(84, ui.E(124)), cursor="hand2")
+        self.zona.pack(fill="x", pady=(ui.E(24), 0))
+        fz = C["barra"]
+        dentro = tk.Frame(self.zona, bg=fz)
+        self._zona_win = self.zona.create_window(0, 0, window=dentro, anchor="center")
+        tk.Label(dentro, text=icono("abrir"), font=fuente_icono(24), bg=fz, fg=C["goma"]).pack(side="left",
+                                                                                              padx=(0, 18))
+        t = tk.Frame(dentro, bg=fz)
+        t.pack(side="left")
+        tk.Label(t, text="Suelta aquí el archivo del cliente", bg=fz, fg=C["texto"], font=ui.FT(16),
+                 anchor="w").pack(fill="x")
+        tk.Label(t, text="PDF, Word o fotos · o haz clic para buscarlo", bg=fz, fg=C["texto2"], font=F(11),
+                 anchor="w").pack(fill="x")
+        self._zona_activa = False
+        self.zona.bind("<Configure>", lambda e: self._dibujar_zona())
+        for w in (self.zona, dentro, t) + tuple(t.winfo_children()) + tuple(dentro.winfo_children()):
+            w.bind("<Button-1>", lambda e: self.abrir())
+
+        # --- tus atajos (4) — o, en modo fácil, todas las tareas
+        if facil:
+            from asistente import catalogo
+            caja = catalogo(izq, lambda t: self.asistente(t.clave), self.cfg,
+                            3 if self.winfo_screenwidth() >= 1600 else 2, bg=bg)
+            caja.pack(fill="x", pady=(ui.E(20), 0))
+            self.rejilla_acc = None
+        else:
+            cab = tk.Frame(izq, bg=bg)
+            cab.pack(fill="x", pady=(ui.E(22), 8))
+            for texto, cmd in (("✎ Personalizar", self.personalizar_acciones),
+                               ("Más tareas  Ctrl+K", self.buscador_acciones)):
+                l = tk.Label(cab, text=texto, bg=bg, fg=C["texto3"], font=F(9, "bold"), cursor="hand2")
+                l.pack(side="right", padx=(14, 0))
+                l.bind("<Button-1>", lambda e, c=cmd: c())
+                l.bind("<Enter>", lambda e, w=l: w.configure(fg=C["goma"]))
+                l.bind("<Leave>", lambda e, w=l: w.configure(fg=C["texto3"]))
+            self.rejilla_acc = tk.Frame(izq, bg=bg)
+            self.rejilla_acc.pack(fill="x")
+            self._llenar_acciones()
+
+        # --- recientes como hojas de papel
+        cab = tk.Frame(izq, bg=bg)
+        cab.pack(fill="x", pady=(ui.E(26), 10))
+        tk.Label(cab, text="Recientes", bg=bg, fg=C["texto"], font=ui.FT(16)).pack(side="left")
+        lim = tk.Label(cab, text="Borrar lista", bg=bg, fg=C["texto3"], font=F(9, "bold"), cursor="hand2")
+        lim.pack(side="right")
+        lim.bind("<Button-1>", lambda e: self._borrar_recientes())
+        self.lista_rec = tk.Frame(izq, bg=bg)
+        self.lista_rec.pack(fill="both", expand=True)
+
+        for w in (cv, centro, izq, der, cab, self.lista_rec):
+            w.bind("<MouseWheel>", rueda, add="+")
+            w.bind("<Button-4>", rueda, add="+")
+            w.bind("<Button-5>", rueda, add="+")
+        self._teclas_inicio()
+
     def _teclas_inicio(self):
         pass                                          # las teclas F se asignan en _llenar_acciones
 
@@ -726,6 +884,11 @@ class LectorPDF(Base):
             self.unbind(f"<{tecla}>")
         claves = tareas.acciones_rapidas(self.cfg)
         por_fila = 8 if self.winfo_screenwidth() >= 1600 else 4
+        if ui.GOMA:                                   # se ven 4; las 8 teclas F siguen funcionando
+            por_fila = 4
+            for i, clave in enumerate(claves[4:], start=4):
+                self.bind(f"<{tareas.TECLAS[i]}>", lambda e, c=clave: self.ejecutar_tarea(c))
+            claves = claves[:4]
         for i, clave in enumerate(claves):
             t = tareas.POR_CLAVE[clave]
             tecla = tareas.TECLAS[i]
@@ -760,6 +923,12 @@ class LectorPDF(Base):
         dias = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
         meses = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
                  "noviembre", "diciembre"]
+        if ui.GOMA:
+            corto = saludo.strip("¡!")
+            self.lbl_saludo.config(text=f"{corto}.")
+            self.lbl_fecha.config(text=f"{dias[h.tm_wday].capitalize()} {h.tm_mday} de {meses[h.tm_mon - 1]} · "
+                                       "¿Qué te trajeron hoy?")
+            return
         self.lbl_saludo.config(text=f"{saludo} ¿Qué trabajamos hoy?")
         self.lbl_fecha.config(text=f"{dias[h.tm_wday].capitalize()} {h.tm_mday} de {meses[h.tm_mon - 1]} · "
                                    "Papelería La Goma")
@@ -769,10 +938,11 @@ class LectorPDF(Base):
         w, h = z.winfo_width(), z.winfo_height()
         z.delete("marco")
         col = C["goma"] if self._zona_activa else C["zona_borde"]
-        r, x1, y1, x2, y2 = 12, 2, 2, w - 2, h - 2
+        r, x1, y1, x2, y2 = (20 if ui.GOMA else 12), 2, 2, w - 2, h - 2
         pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2, x2 - r, y2,
                x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
-        z.create_polygon(pts, smooth=True, fill=C["zona"], outline=col, width=2, dash=(7, 5), tags="marco")
+        z.create_polygon(pts, smooth=True, fill=C["barra"] if ui.GOMA else C["zona"], outline=col, width=2,
+                         dash=(7, 5), tags="marco")
         z.tag_lower("marco")
         z.coords(self._zona_win, w / 2, h / 2)
 
@@ -783,6 +953,8 @@ class LectorPDF(Base):
         if self.cfg.get("modo_facil", False):
             return
         hoy = estadisticas.leer()
+        if ui.GOMA:
+            return self._ticket_goma(hoy)
         tk_ = ui.Ticket(self.caja_ticket)
         tk_.pack(fill="x")
         tk_.titulo("HOY EN EL MOSTRADOR", time.strftime("%d/%m/%Y"))
@@ -808,6 +980,27 @@ class LectorPDF(Base):
         for w in [tk_, tk_.cuerpo] + list(tk_.cuerpo.winfo_children()):
             w.bind("<MouseWheel>", self._rueda_inicio, add="+")
 
+    def _ticket_goma(self, hoy):
+        """Ticket del día como uno de caja de verdad: letra de caja registradora y borde troquelado."""
+        tk_ = ui.Ticket(self.caja_ticket)
+        tk_.pack(fill="x")
+        tk_.titulo("PAPELERÍA LA GOMA", "Hoy · " + time.strftime("%d/%m/%Y"))
+        tk_.linea()
+        color, bn = int(hoy.get("hojas_color", 0)), int(hoy.get("hojas_bn", 0))
+        tk_.numero_grande(color + bn, "hojas\nimpresas")
+        tk_.linea()
+        tk_.renglon("A color", str(color))
+        tk_.renglon("Blanco y negro", str(bn))
+        tk_.renglon("Trabajos", str(hoy.get("trabajos", 0)))
+        tk_.renglon("Convertidos", str(hoy.get("convertidos", 0)))
+        tk_.enlace("Ver historial →", self.historial)
+        tk_.linea()
+        l = tk.Label(tk_.cuerpo, text="¡Gracias por su preferencia!", bg=C["campo"], fg=C["texto3"],
+                     font=ui.FM(9), anchor="center")
+        l.pack(fill="x")
+        for w in [tk_, tk_.cuerpo] + list(tk_.cuerpo.winfo_children()):
+            w.bind("<MouseWheel>", self._rueda_inicio, add="+")
+
     def _llenar_recientes(self):
         self._saludar()
         self._llenar_ticket()
@@ -818,7 +1011,8 @@ class LectorPDF(Base):
         if not rec:
             ui.ilustracion(lr, "recientes", "Aún no has abierto archivos",
                            "Los que abras aparecerán aquí con su vista previa.\n"
-                           "Arrastra un archivo a la zona de arriba para empezar.", bg=C["vidrio"]).pack(fill="x")
+                           "Arrastra un archivo a la zona de arriba para empezar.",
+                           bg=lr.cget("bg")).pack(fill="x")
             return
         self._img_rec = {}
         self._tarjetas_rec = [self._tarjeta_reciente(lr, r) for r in rec]
@@ -994,26 +1188,36 @@ class LectorPDF(Base):
     def _construir_visor(self):
         v = self.f_visor = tk.Frame(self.contenedor, bg=C["app"])
 
-        # riel izquierdo: herramientas rápidas
-        riel = tk.Frame(v, bg=C["barra"], width=int(78 * ui.ESCALA_TEXTO))
+        # riel izquierdo: herramientas rápidas (estilo La Goma: solo íconos, sobre el mismo papel)
+        goma = ui.GOMA
+        bg_riel = C["app"] if goma else C["barra"]
+        riel = tk.Frame(v, bg=bg_riel, width=int((64 if goma else 78) * ui.ESCALA_TEXTO))
         riel.pack(side="left", fill="y")
         riel.pack_propagate(False)
-        tk.Frame(v, bg=C["borde"], width=1).pack(side="left", fill="y")
+        if not goma:
+            tk.Frame(v, bg=C["borde"], width=1).pack(side="left", fill="y")
         self.btn_modos = {}
-        tk.Frame(riel, bg=C["barra"], height=8).pack()
+        tk.Frame(riel, bg=bg_riel, height=8).pack()
+        kw_riel = dict(bg=bg_riel, vertical=True, lado_tip="derecha", tam=15, padx=6, pady=(9 if goma else 6))
         for clave, ic, tip, nombre in MODOS:
-            b = ui.BotonIcono(riel, ic, lambda c=clave: self.set_modo(c), tip=tip, bg=C["barra"], texto=nombre,
-                              vertical=True, lado_tip="derecha", tam=15, padx=6, pady=6)
-            b.pack(pady=1, fill="x", padx=6)
+            b = ui.BotonIcono(riel, ic, lambda c=clave: self.set_modo(c), tip=tip if not goma else f"{nombre} · {tip}",
+                              texto=None if goma else nombre, **kw_riel)
+            b.pack(pady=1, fill="x", padx=(8 if goma else 6))
             self.btn_modos[clave] = b
-        ui.separador_h(riel, pady=6, padx=10)
+        ui.separador_h(riel, pady=6, padx=(18 if goma else 10))
         self.btn_panel_pags = ui.BotonIcono(riel, "paginas", self.alternar_miniaturas, tip="Miniaturas de página",
-                                            bg=C["barra"], texto="Páginas", vertical=True, lado_tip="derecha",
-                                            tam=15, padx=6, pady=6)
-        self.btn_panel_pags.pack(pady=1, fill="x", padx=6)
+                                            texto=None if goma else "Páginas", **kw_riel)
+        self.btn_panel_pags.pack(pady=1, fill="x", padx=(8 if goma else 6))
         self.btn_panel_pags.set_activo(True)
-        ui.BotonIcono(riel, "buscar", self.abrir_busqueda, tip="Buscar  (Ctrl+F)", bg=C["barra"], texto="Buscar",
-                      vertical=True, lado_tip="derecha", tam=15, padx=6, pady=6).pack(pady=1, fill="x", padx=6)
+        ui.BotonIcono(riel, "buscar", self.abrir_busqueda, tip="Buscar en el documento  (Ctrl+F)",
+                      texto=None if goma else "Buscar", **kw_riel).pack(pady=1, fill="x", padx=(8 if goma else 6))
+        if goma:
+            # el panel «Todas las herramientas» y la guía bajan al riel izquierdo (no hay riel derecho)
+            self.btn_panel_her = ui.BotonIcono(riel, "herramientas", self.alternar_herramientas,
+                                               tip="Todas las herramientas", **kw_riel)
+            self.btn_panel_her.pack(pady=1, fill="x", padx=8)
+            ui.BotonIcono(riel, "ayuda", self.ayuda, tip="Guía rápida  (F1)", **kw_riel).pack(
+                side="bottom", pady=10, fill="x", padx=8)
 
         # panel de miniaturas
         self.panel_pags = tk.Frame(v, bg=C["panel"], width=int(196 * self._esc_ui))
@@ -1045,21 +1249,22 @@ class LectorPDF(Base):
         self.cv_mini.bind("<ButtonRelease-1>", self._mini_arriba)
         self.cv_mini.bind("<Button-3>", self._mini_menu)
 
-        # riel derecho + panel de herramientas
-        rdcho = tk.Frame(v, bg=C["barra"], width=50)
-        rdcho.pack(side="right", fill="y")
-        rdcho.pack_propagate(False)
-        tk.Frame(v, bg=C["borde"], width=1).pack(side="right", fill="y")
-        tk.Frame(rdcho, bg=C["barra"], height=8).pack()
-        self.btn_panel_her = ui.BotonIcono(rdcho, "herramientas", self.alternar_herramientas,
-                                           tip="Todas las herramientas", bg=C["barra"], lado_tip="izquierda",
-                                           tam=15, padx=10, pady=9)
-        self.btn_panel_her.pack(pady=2)
+        # riel derecho + panel de herramientas (el estilo La Goma no tiene riel derecho)
+        if not goma:
+            rdcho = tk.Frame(v, bg=C["barra"], width=50)
+            rdcho.pack(side="right", fill="y")
+            rdcho.pack_propagate(False)
+            tk.Frame(v, bg=C["borde"], width=1).pack(side="right", fill="y")
+            tk.Frame(rdcho, bg=C["barra"], height=8).pack()
+            self.btn_panel_her = ui.BotonIcono(rdcho, "herramientas", self.alternar_herramientas,
+                                               tip="Todas las herramientas", bg=C["barra"], lado_tip="izquierda",
+                                               tam=15, padx=10, pady=9)
+            self.btn_panel_her.pack(pady=2)
+            ui.BotonIcono(rdcho, "imprimir", self.imprimir, tip="Imprimir", bg=C["barra"], lado_tip="izquierda",
+                          tam=15, padx=10, pady=9).pack(pady=2)
+            ui.BotonIcono(rdcho, "ayuda", self.ayuda, tip="Guía rápida  (F1)", bg=C["barra"], lado_tip="izquierda",
+                          tam=15, padx=10, pady=9).pack(side="bottom", pady=8)
         self.btn_panel_her.set_activo(True)
-        ui.BotonIcono(rdcho, "imprimir", self.imprimir, tip="Imprimir", bg=C["barra"], lado_tip="izquierda",
-                      tam=15, padx=10, pady=9).pack(pady=2)
-        ui.BotonIcono(rdcho, "ayuda", self.ayuda, tip="Guía rápida  (F1)", bg=C["barra"], lado_tip="izquierda",
-                      tam=15, padx=10, pady=9).pack(side="bottom", pady=8)
         self.panel_her = tk.Frame(v, bg=C["barra"], width=int(292 * self._esc_ui))
         self.panel_her.pack(side="right", fill="y")
         self.panel_her.pack_propagate(False)
@@ -1372,6 +1577,16 @@ class LectorPDF(Base):
             self.dibujar_firma()
 
     # ================================================================ atajos y soltar archivos
+    def buscador_acciones(self):
+        """Ctrl+K: escribe lo que necesitas («folleto», «a word», un archivo…) y Enter lo hace."""
+        import buscador
+        actual = self.__dict__.get("_buscador")
+        if actual is not None:
+            actual.cerrar()
+            return
+        acciones = buscador.acciones_de(self)
+        self._buscador = buscador.BuscadorAcciones(self, acciones, buscador.sugeridas_de(self, acciones))
+
     def _atajos(self):
         def b(secuencia, accion):
             """Registra el atajo también en mayúscula: así funciona aunque esté activado Bloq Mayús."""
@@ -1379,6 +1594,7 @@ class LectorPDF(Base):
             if secuencia.startswith("<Control-") and len(secuencia) == 11 and secuencia[9].islower():
                 self.bind(secuencia[:9] + secuencia[9].upper() + ">", accion)
         b("<Control-o>", lambda e: self.abrir())
+        b("<Control-k>", lambda e: (self.buscador_acciones(), "break")[1])     # buscador de acciones
         # página principal: Ctrl+I (de «Inicio») o Alt+Inicio, como en el navegador; otra vez = volver al PDF
         b("<Control-i>", lambda e: (self.ir_inicio(), "break")[1])
         self.bind("<Alt-Home>", lambda e: (self.ir_inicio(), "break")[1])
@@ -2920,7 +3136,11 @@ class VentanaTexto(tk.Toplevel):
                                                       self.clipboard_append(t.get("1.0", "end")))).pack(side="right", padx=8)
 
 
-AYUDA = """PAPELERÍA
+AYUDA = """BUSCADOR DE ACCIONES
+• Ctrl+K (o «¿Qué quieres hacer?» arriba): escribe lo que necesitas —folleto, póster, a Word, comprimir,
+  girar, contraseña o el nombre de un archivo— y Enter lo hace.
+
+PAPELERÍA
 • Word e imágenes a PDF: convierte .docx, fotos e imágenes y los une en un solo PDF.
 • Fotos a PDF: recorta, endereza y limpia fotos del celular (también puedes arrastrarlas a la ventana).
 • Comprimir PDF: para correo, SAT y portales con límite de tamaño.

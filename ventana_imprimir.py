@@ -79,7 +79,7 @@ class VentanaImprimir(tk.Toplevel):
         self.bind_all_rueda = rueda
         self.cv_op.bind("<Enter>", lambda e: (self.bind("<MouseWheel>", rueda), self.bind("<Button-4>", rueda),
                                               self.bind("<Button-5>", rueda)))
-        ttk.Label(izq, text="Imprimir", font=F(18, "bold")).pack(anchor="w", pady=(0, 10))
+        ttk.Label(izq, text="Imprimir", font=ui.FT(18)).pack(anchor="w", pady=(0, 10))
         # selector «Sencillo / Todas las opciones»
         self.v_vista = tk.StringVar(value="sencillo" if self._cfg_inicial().get("imprimir_sencillo", True)
                                     else "completo")
@@ -1249,7 +1249,7 @@ class VentanaGuia(tk.Toplevel):
         self.title("Guía para juntar las hojas")
         self.configure(bg=C["barra"])
         ui.ventana_a_medida(self, 560, 520)
-        tk.Label(self, text="Cómo juntar las hojas", bg=C["barra"], fg=C["texto"], font=F(15, "bold"),
+        tk.Label(self, text="Cómo juntar las hojas", bg=C["barra"], fg=C["texto"], font=ui.FT(15),
                  anchor="w").pack(fill="x", padx=22, pady=(18, 0))
         tk.Label(self, text=f"{titulo_doc}\n{resumen}", bg=C["barra"], fg=C["texto2"], font=F(10),
                  anchor="w", justify="left").pack(fill="x", padx=22, pady=(2, 10))

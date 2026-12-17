@@ -46,7 +46,7 @@ class PanelConfig(tk.Frame):
         cerrar.bind("<Enter>", lambda e: cerrar.configure(bg=C["hover"], fg=C["goma"]))
         cerrar.bind("<Leave>", lambda e: cerrar.configure(bg=C["barra"], fg=C["texto2"]))
         ui.Tooltip(cerrar, "Cerrar configuración (Esc)")
-        tk.Label(cab, text="Configuración", bg=C["barra"], fg=C["texto"], font=F(19, "bold"),
+        tk.Label(cab, text="Configuración", bg=C["barra"], fg=C["texto"], font=ui.FT(19),
                  anchor="w").pack(side="left")
         self.lbl_guardado = tk.Label(cab, text="", bg=C["barra"], fg=C["ok"], font=F(10, "bold"))
         self.lbl_guardado.pack(side="right")
@@ -135,7 +135,7 @@ class PanelConfig(tk.Frame):
 
     # bloques de la interfaz
     def _titulo(self, texto, desc=""):
-        tk.Label(self.contenido, text=texto, bg=C["panel"], fg=C["texto"], font=F(15, "bold"),
+        tk.Label(self.contenido, text=texto, bg=C["panel"], fg=C["texto"], font=ui.FT(15),
                  anchor="w").pack(fill="x")
         if desc:
             tk.Label(self.contenido, text=desc, bg=C["panel"], fg=C["texto2"], font=F(10), anchor="w",
@@ -239,7 +239,8 @@ class PanelConfig(tk.Frame):
                                                             ("100", "Tamaño real (100 %)")], defecto="ancho")
         self._si_no("mostrar_miniaturas", "Mostrar el panel de páginas (miniaturas)", "", True,
                     al_cambiar=lambda v: self._panel("pags", v))
-        self._si_no("mostrar_herramientas", "Mostrar el panel «Todas las herramientas»", "", True,
+        self._si_no("mostrar_herramientas_goma" if ui.GOMA else "mostrar_herramientas",
+                    "Mostrar el panel «Todas las herramientas»", "", not ui.GOMA,
                     al_cambiar=lambda v: self._panel("her", v))
         self._grupo("Archivos recientes")
         self._boton("Borrar la lista de recientes", "Solo se quita de la lista; los archivos no se tocan.",
@@ -247,6 +248,11 @@ class PanelConfig(tk.Frame):
 
     def _sec_apariencia(self):
         self._titulo("Apariencia", "Colores, tamaño de letra y cómo se ve el programa.")
+        self._grupo("Estilo")
+        self._lista("estilo", "Estilo del programa",
+                    [("goma", "La Goma (minimalista)"), ("clasico", "Clásico (barras y paneles completos)")],
+                    defecto="goma", ayuda="La Goma: papel y tinta, menos botones y el buscador de acciones "
+                                         "(Ctrl+K). Se aplica al reiniciar.")
         self._grupo("Colores")
         tema = self.cfg.get("tema", "auto")
         nombre = {"auto": "Como Windows (claro u oscuro)", "hora": "Según la hora (claro de día, oscuro de noche)"

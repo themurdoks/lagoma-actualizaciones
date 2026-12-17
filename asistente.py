@@ -93,7 +93,7 @@ class VentanaAsistente(tk.Toplevel):
         self._limpiar()
         cab = tk.Frame(self.marco, bg=C["app"], padx=28, pady=18)
         cab.pack(fill="x")
-        tk.Label(cab, text="¿Qué quieres hacer?", bg=C["app"], fg=C["texto"], font=F(22, "bold"), anchor="w").pack(
+        tk.Label(cab, text="¿Qué quieres hacer?", bg=C["app"], fg=C["texto"], font=ui.FT(22), anchor="w").pack(
             fill="x")
         tk.Label(cab, text="Paso 1 de 2 · Elige una opción. Te guío en lo demás.", bg=C["app"], fg=C["texto2"],
                  font=F(12), anchor="w").pack(fill="x")
@@ -128,7 +128,7 @@ class VentanaAsistente(tk.Toplevel):
                           anchor="w")
         volver.pack(fill="x")
         volver.bind("<Button-1>", lambda e: self.paso1())
-        tk.Label(m, text=t.nombre, bg=C["app"], fg=C["texto"], font=F(22, "bold"), anchor="w").pack(fill="x",
+        tk.Label(m, text=t.nombre, bg=C["app"], fg=C["texto"], font=ui.FT(22), anchor="w").pack(fill="x",
                                                                                                  pady=(8, 0))
         tk.Label(m, text="Paso 2 de 2 · Así funciona:", bg=C["app"], fg=C["texto2"], font=F(12), anchor="w").pack(
             fill="x", pady=(2, 14))
@@ -195,7 +195,7 @@ class VentanaPersonalizar(tk.Toplevel):
 
         m = tk.Frame(self, bg=C["barra"], padx=24, pady=18)
         m.pack(fill="both", expand=True)
-        tk.Label(m, text="Acciones rápidas", bg=C["barra"], fg=C["texto"], font=F(18, "bold"), anchor="w").pack(
+        tk.Label(m, text="Acciones rápidas", bg=C["barra"], fg=C["texto"], font=ui.FT(18), anchor="w").pack(
             fill="x")
         tk.Label(m, text=f"Elige hasta {T.MAX_RAPIDAS}. Cada una tiene su tecla: "
                          + ", ".join(T.TECLAS) + ".", bg=C["barra"], fg=C["texto2"], font=F(11), anchor="w",

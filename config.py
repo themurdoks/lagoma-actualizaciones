@@ -24,6 +24,8 @@ DEFECTO = {
     "zoom_inicial": "ancho",            # ancho | pagina | 100
     "mostrar_miniaturas": True,
     "mostrar_herramientas": True,
+    "mostrar_herramientas_goma": False,  # en el estilo La Goma el panel derecho empieza escondido
+    "estilo": "goma",                   # goma (minimalista) | clasico
     "no_preguntar_instalar": False,
     # impresión (valores con que abre la ventana de imprimir)
     "impresora_pred": "",               # "" = la predeterminada de Windows

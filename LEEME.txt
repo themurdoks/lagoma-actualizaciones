@@ -1,4 +1,23 @@
-LECTOR PDF LA GOMA — versión 7.5 (para la papelería)
+LECTOR PDF LA GOMA — versión 8.0 (para la papelería)
+
+NOVEDADES DE LA VERSIÓN 8.0 — estilo «La Goma» (minimalista)
+  • Nuevo estilo propio: fondo color papel bond, tinta casi negra y el rosa goma solo para lo
+    importante (Imprimir, la pestaña abierta y el contador del día). En modo oscuro, una mesa cálida
+    de noche. Títulos con la letra Bricolage Grotesque (incluida, licencia libre OFL).
+  • Barra de arriba más limpia: logo, pestañas en píldora y, a la derecha, solo el buscador
+    «¿Qué quieres hacer?  Ctrl K», el botón «Imprimir» (cuando hay un PDF abierto) y «⋯», que abre el
+    menú con Abrir, Guardar, Configuración y lo demás. Ctrl+O, Ctrl+S, Ctrl+Z y Ctrl+, siguen igual.
+  • Buscador de acciones (Ctrl+K): escribe «folleto», «póster», «a Word», «comprimir», «girar»,
+    «contraseña» o el nombre de un archivo reciente; flechas para elegir y Enter para hacerlo. Sin
+    escribir nada muestra tus tareas más usadas y los últimos archivos.
+  • Inicio tranquilo: saludo grande, la zona para soltar archivos, 4 atajos (las 8 teclas F siguen
+    funcionando), los recientes como hojas y el ticket del día con letra de caja registradora y borde
+    troquelado.
+  • Visor: el PDF es el protagonista. El riel izquierdo solo con íconos (el nombre aparece al pasar
+    el mouse); «Todas las herramientas» empieza escondido y se abre con su ícono en el riel o con
+    Ctrl+K; ya no hay riel derecho.
+  • ¿Prefieres el de antes? Configuración › Apariencia › Estilo del programa › Clásico (se aplica
+    al reiniciar).
 
 NOVEDADES DE LA VERSIÓN 7.5 — imprimir: «Todas las opciones» más compacta
   • Las explicaciones largas ahora están en un circulito «i»: pasa el mouse encima para leerlas.

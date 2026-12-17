@@ -192,6 +192,24 @@ def _acento_guardado():
 ACENTO = _acento_guardado()
 
 
+def _estilo_guardado():
+    """«goma» (minimalista: papel y tinta, menos botones, buscador Ctrl+K) o «clasico» (el de antes)."""
+    if os.environ.get("LECTOR_ESTILO"):                                 # para pruebas
+        return os.environ["LECTOR_ESTILO"]
+    try:
+        import config
+        return config.cargar().get("estilo", "goma")
+    except Exception:
+        return "goma"
+
+
+ESTILO = _estilo_guardado()
+GOMA = ESTILO != "clasico"
+# estilo La Goma: el tema claro es papel bond y tinta; el oscuro, una mesa de madera de noche
+_PAPEL_GOMA = {"claro": (False, "#F7F3EA", "#E5547D", "#1F1D1A"),
+               "oscuro": (True, "#17150F", "#E5547D", "#F1ECE3")}
+
+
 def con_acento(P, oscuro, clave):
     """Vuelve a pintar todo lo que usa el color principal (botones, selección, marcas, zona de soltar…)."""
     if clave not in ACENTOS or clave == "tema":
@@ -218,6 +236,14 @@ def con_acento(P, oscuro, clave):
 def paleta_de(clave, acento=None):
     nombre, oscuro, fondo, acento_tema, tinta = TEMAS.get(clave, TEMAS["claro"])
     acento = ACENTO if acento is None else acento
+    if GOMA and clave in _PAPEL_GOMA:
+        oscuro, fondo, acento_tema, tinta = _PAPEL_GOMA[clave]
+        P = _paleta(oscuro, fondo, acento_tema, tinta)
+        if not oscuro:
+            P.update({"barra": "#FFFDF8", "campo": "#FFFFFF", "texto2": "#5E584E", "texto3": "#8A8377",
+                      "suave": "#EFE9DD", "hover": "#EAE3D5", "borde": "#E3DCCF", "lienzo": "#EFE9DD",
+                      "toast": "#2A2620", "panel": "#FBF8F1"})
+        return con_acento(P, oscuro, acento), oscuro
     if fondo is None:
         return con_acento(dict(OSCURO_COMPLETO if oscuro else _CLARO), oscuro, acento), oscuro
     P = _paleta(oscuro, fondo, acento_tema, tinta)
@@ -260,6 +286,9 @@ C.update(_P)
 # «vidrio esmerilado»: paneles del inicio con un poco del fondo, como una transparencia ligera
 C["vidrio"] = mezcla(C["barra"], C["app"], 0.0 if MODO_OSCURO else 0.32)
 C["vidrio_borde"] = mezcla(C["borde"], "#FFFFFF", 0.0 if MODO_OSCURO else 0.35)
+if GOMA:                                              # La Goma: tarjetas de papel blanco, sin contorno
+    C["vidrio"] = C["barra"]
+    C["vidrio_borde"] = C["barra"]
 
 # compatibilidad con nombres anteriores
 C["activo"], C["activo_txt"] = C["goma2"], C["goma"]
@@ -281,6 +310,7 @@ COLORES_MARCADOR = [("Amarillo", "#FFE135", (1, 0.88, 0.21)), ("Verde", "#7CE07C
 
 # ------------------------------------------------------------------ íconos (Segoe Fluent / MDL2; alternativa texto)
 _ICONOS = {
+    "mas": ("\ue712", "⋯"),
     "menu": ("", "☰"), "abrir": ("", "📂"), "guardar": ("", "💾"),
     "imprimir": ("", "🖨"), "buscar": ("", "🔍"), "zoom_mas": ("", "+"),
     "zoom_menos": ("", "−"), "ajustar": ("", "⤢"), "rotar": ("", "↻"),
@@ -316,7 +346,7 @@ def _cargar_archivo_windows():
     try:
         import ctypes
         carpeta = os.path.join(_carpeta_recursos(), "fuentes")
-        for f in ("Archivo-Regular.ttf", "Archivo-Bold.ttf"):
+        for f in ("Archivo-Regular.ttf", "Archivo-Bold.ttf", "BricolageGrotesque-Bold.ttf"):
             ruta = os.path.join(carpeta, f)
             if os.path.exists(ruta):
                 ctypes.windll.gdi32.AddFontResourceExW(ruta, 0x10, 0)   # FR_PRIVATE
@@ -347,6 +377,8 @@ def iniciar_fuentes(raiz):
         if f in familias:
             _FAMILIA = f
             break
+    global _FAMILIA_TIT
+    _FAMILIA_TIT = "Bricolage Grotesque" if (GOMA and "Bricolage Grotesque" in familias) else _FAMILIA
     for nombre in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont"):
         try:
             tkfont.nametofont(nombre).configure(family=_FAMILIA, size=10)
@@ -392,6 +424,20 @@ def fuente_icono(tam=14):
 
 def F(tam=10, peso="normal"):
     return (_FAMILIA, round(tam * ESCALA_TEXTO), peso)
+
+
+_FAMILIA_TIT = None
+
+
+def FT(tam=16):
+    """Letra de títulos y números grandes (Bricolage Grotesque en el estilo La Goma)."""
+    return (_FAMILIA_TIT or _FAMILIA, round(tam * ESCALA_TEXTO), "bold")
+
+
+def FM(tam=10, peso="normal"):
+    """Letra de caja registradora para el ticket del día (estilo La Goma)."""
+    fam = "Consolas" if sys.platform.startswith("win") else "DejaVu Sans Mono"
+    return (fam, round(tam * ESCALA_TEXTO), peso)
 
 
 # ------------------------------------------------------------------ logotipo: goma de borrar
@@ -871,6 +917,31 @@ class BotonIcono:
             self.txt.configure(text=t)
 
 
+class BotonBuscar(tk.Canvas):
+    """Píldora «¿Qué quieres hacer?  Ctrl K» de la barra de arriba: abre el buscador de acciones."""
+
+    def __init__(self, padre, comando, texto="¿Qué quieres hacer?", ancho=270):
+        fondo = padre.cget("bg")
+        self.fuente = tkfont.Font(family=_FAMILIA, size=round(10 * ESCALA_TEXTO))
+        self.fk = tkfont.Font(family=_FAMILIA, size=round(8 * ESCALA_TEXTO), weight="bold")
+        h = self.fuente.metrics("linespace") + 18
+        w = round(ancho * ESCALA_TEXTO)
+        super().__init__(padre, width=w, height=h, bg=fondo, highlightthickness=0, bd=0, cursor="hand2")
+        self.texto, self.comando = texto, comando
+        self._pintar(C["suave"])
+        self.bind("<Button-1>", lambda e: comando())
+        self.bind("<Enter>", lambda e: self._pintar(C["hover"]))
+        self.bind("<Leave>", lambda e: self._pintar(C["suave"]))
+
+    def _pintar(self, relleno):
+        self.delete("all")
+        w, h = int(self.cget("width")), int(self.cget("height"))
+        rect_redondeado(self, 0, 0, w, h, PILDORA, fill=relleno, outline="")
+        self.create_text(16, h / 2, text=icono("buscar"), font=fuente_icono(10), fill=C["texto2"], anchor="w")
+        self.create_text(40, h / 2, text=self.texto, font=self.fuente, fill=C["texto2"], anchor="w")
+        self.create_text(w - 16, h / 2, text="Ctrl K", font=self.fk, fill=C["texto3"], anchor="e")
+
+
 class Info(tk.Canvas):
     """Circulito «i»: al pasar el mouse muestra la explicación (en lugar de un párrafo fijo que ocupa lugar)."""
 
@@ -938,6 +1009,8 @@ class BotonPrimario(tk.Canvas):
         self.bind("<Leave>", lambda e: self.itemconfigure(self.forma, fill=self.n))
 
     def _redondo(self, x1, y1, x2, y2, r, **kw):
+        if r >= PILDORA:
+            return rect_redondeado(self, x1, y1, x2, y2, r, **kw)
         pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2, x2 - r, y2,
                x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
         return self.create_polygon(pts, smooth=True, **kw)
@@ -1107,9 +1180,14 @@ class Ticket(tk.Frame):
         super().__init__(padre, bg=padre["bg"], **kw)
         self.cuerpo = tk.Frame(self, bg=C["campo"], padx=E(20), pady=E(16), highlightthickness=0)
         self.cuerpo.pack(fill="x")
-        self.dientes = tk.Canvas(self, height=10, bg=padre["bg"], highlightthickness=0)
+        self.dientes = tk.Canvas(self, height=10, width=1, bg=padre["bg"], highlightthickness=0)
         self.dientes.pack(fill="x")
         self.dientes.bind("<Configure>", self._troquel)
+
+    @staticmethod
+    def _f(tam, peso="normal"):
+        """Estilo La Goma: letra de caja registradora, como un ticket de verdad."""
+        return FM(tam, peso) if GOMA else F(tam, peso)
 
     def _troquel(self, e):
         c = self.dientes
@@ -1124,13 +1202,14 @@ class Ticket(tk.Frame):
         c.create_polygon(pts, fill=C["campo"], outline="")
 
     def titulo(self, texto, sub=""):
-        tk.Label(self.cuerpo, text=texto, bg=C["campo"], fg=C["texto"], font=F(12, "bold"),
+        tk.Label(self.cuerpo, text=texto, bg=C["campo"], fg=C["texto"], font=self._f(12, "bold"),
                  anchor="center").pack(fill="x")
         if sub:
-            tk.Label(self.cuerpo, text=sub, bg=C["campo"], fg=C["texto2"], font=F(9), anchor="center").pack(fill="x")
+            tk.Label(self.cuerpo, text=sub, bg=C["campo"], fg=C["texto2"], font=self._f(9),
+                     anchor="center").pack(fill="x")
 
     def linea(self):
-        c = tk.Canvas(self.cuerpo, height=12, bg=C["campo"], highlightthickness=0)
+        c = tk.Canvas(self.cuerpo, height=12, width=1, bg=C["campo"], highlightthickness=0)
         c.pack(fill="x")
         c.bind("<Configure>", lambda e: (c.delete("all"),
                                          c.create_line(0, 6, e.width, 6, fill=C["texto3"], dash=(3, 3))))
@@ -1138,23 +1217,23 @@ class Ticket(tk.Frame):
     def renglon(self, izq, der, fuerte=False, color=None):
         f = tk.Frame(self.cuerpo, bg=C["campo"])
         f.pack(fill="x", pady=1)
-        fuente = F(11, "bold") if fuerte else F(10)
+        fuente = self._f(11, "bold") if fuerte else self._f(10)
         tk.Label(f, text=izq, bg=C["campo"], fg=C["texto2"] if not fuerte else C["texto"], font=fuente,
                  anchor="w").pack(side="left")
         tk.Label(f, text=der, bg=C["campo"], fg=color or C["texto"], font=fuente, anchor="e").pack(side="right")
         return f
 
     def texto(self, t, color=None, tam=9):
-        tk.Label(self.cuerpo, text=t, bg=C["campo"], fg=color or C["texto2"], font=F(tam), anchor="w",
+        tk.Label(self.cuerpo, text=t, bg=C["campo"], fg=color or C["texto2"], font=self._f(tam), anchor="w",
                  justify="left", wraplength=260).pack(fill="x")
 
     def numero_grande(self, n, texto):
         """El dato principal del día, grande, para verlo de lejos."""
         f = tk.Frame(self.cuerpo, bg=C["campo"])
         f.pack(fill="x", pady=(4, 2))
-        tk.Label(f, text=f"{n:,}".replace(",", " "), bg=C["campo"], fg=C["goma"], font=F(34, "bold")).pack(
-            side="left")
-        tk.Label(f, text=texto, bg=C["campo"], fg=C["texto2"], font=F(10), justify="left",
+        tk.Label(f, text=f"{n:,}".replace(",", " "), bg=C["campo"], fg=C["goma"],
+                 font=FT(40) if GOMA else F(34, "bold")).pack(side="left")
+        tk.Label(f, text=texto, bg=C["campo"], fg=C["texto2"], font=self._f(10), justify="left",
                  wraplength=110).pack(side="left", padx=(10, 0), pady=(12, 0))
 
     def barra_color(self, color, bn):
