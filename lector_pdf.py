@@ -4,6 +4,7 @@ Lector PDF La Goma — visor y editor de PDF con la identidad del Punto de Venta
 Inicio con recientes · pestañas · barra de herramientas rápidas · panel «Todas las herramientas»
 Buscar y resaltar · organizar páginas · extraer texto/tablas · anotar y firmar · OCR · imprimir/folleto
 """
+import arranque                    # primero que todo: mide cuánto tarda en abrir
 import json
 import os
 import sys
@@ -25,6 +26,8 @@ import estadisticas
 from ventanas_papeleria import (VentanaFotos, VentanaComprimir, VentanaTemas, VentanaConvertir, VentanaLote,
                                  VentanaTamano, VentanaContrasena, VentanaAWord)
 from ventana_config import PanelConfig
+
+arranque.marcar("modulos_cargados")
 
 try:                                    # arrastrar y soltar archivos (opcional)
     from tkinterdnd2 import TkinterDnD, DND_FILES
@@ -1389,6 +1392,18 @@ class LectorPDF(Base):
         self.aviso(f"Guardado: {os.path.basename(ruta)}")
         return True
 
+    def _ventana_lista(self):
+        """La ventana ya se ve: anota el tiempo de arranque y prepara en segundo plano lo demás."""
+        arranque.marcar("ventana_visible")
+        self.tiempo_arranque = arranque.guardar(VERSION)
+        import pdf_impresion as _imp
+
+        def impresoras():                      # corre en el hilo de precalentado
+            if _imp.hay_impresion_directa():
+                _imp.listar_impresoras(usar_cache=False)
+        self.after(400, lambda: arranque.precalentar(
+            ["PIL.Image", "papeleria", "asistente", "tareas", "convertir", "pdf_a_word"], [impresoras]))
+
     def salir(self):
         for d in list(self.docs):
             if d.modificado:
@@ -2713,7 +2728,8 @@ def main():
         raiz.destroy()
         return
     rutas = [os.path.abspath(a) for a in sys.argv[1:] if os.path.isfile(a)]
-    abierta = instancia.version_abierta()
+    puerto = instancia.reservar()                 # instantáneo: si se pudo, no hay otra ventana abierta
+    abierta = None if puerto is not None else instancia.version_abierta()
     if abierta == VERSION and instancia.enviar_a_existente(rutas, VERSION):
         return                                    # ya estaba abierto: los archivos se abren allá
     if abierta is not None and abierta != VERSION:
@@ -2728,11 +2744,14 @@ def main():
         if not cerrar:
             return
         instalador.cerrar_otras_ventanas()
+    arranque.marcar("antes_de_ventana")
     app = LectorPDF()
-    app.servidor = instancia.Servidor(app.recibir_rutas, VERSION)
+    arranque.marcar("ventana_construida")
+    app.servidor = instancia.Servidor(app.recibir_rutas, VERSION, sock=puerto)
     if rutas:
-        app.after(300, lambda: app._abrir_varios(rutas))
+        app.after_idle(lambda: app._abrir_varios(rutas))     # en cuanto se vea la ventana
     app.after(800, lambda: _ofrecer_instalacion(app))
+    app.after_idle(lambda: app.after(0, app._ventana_lista))
     app.mainloop()
 
 

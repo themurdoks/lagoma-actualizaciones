@@ -597,8 +597,46 @@ def cola_impresion_activa():
     return None
 
 
-def listar_impresoras():
-    """Devuelve (nombres, predeterminada). Prueba tres caminos para que nunca se quede vacía sin motivo."""
+_CACHE_IMPRESORAS = {"t": 0.0, "res": None, "hilo": None}
+VIGENCIA_CACHE = 120           # segundos que se reutiliza la lista (se renueva sola en segundo plano)
+
+
+def listar_impresoras(usar_cache=True):
+    """Devuelve (nombres, predeterminada).
+    Preguntarle a Windows por las impresoras puede tardar (sobre todo con impresoras compartidas en
+    red), así que el programa la pide en segundo plano al abrir y la ventana de imprimir la toma lista."""
+    import time
+    c = _CACHE_IMPRESORAS
+    if usar_cache and c["res"] is not None and c["res"][0]:
+        if time.time() - c["t"] > VIGENCIA_CACHE:
+            precargar_impresoras()                       # sirve la que hay y se renueva para la próxima
+        return list(c["res"][0]), c["res"][1]
+    res = _listar_impresoras()
+    c["res"], c["t"] = res, time.time()
+    return list(res[0]), res[1]
+
+
+def precargar_impresoras():
+    """Lee la lista de impresoras en un hilo aparte (no bloquea la ventana)."""
+    import threading
+    import time
+    c = _CACHE_IMPRESORAS
+    if c["hilo"] is not None and c["hilo"].is_alive():
+        return c["hilo"]
+
+    def trabajo():
+        try:
+            res = _listar_impresoras()
+            c["res"], c["t"] = res, time.time()
+        except Exception:
+            pass
+    c["hilo"] = threading.Thread(target=trabajo, name="impresoras", daemon=True)
+    c["hilo"].start()
+    return c["hilo"]
+
+
+def _listar_impresoras():
+    """Prueba tres caminos para que la lista nunca se quede vacía sin motivo."""
     global ERROR_IMPRESORAS
     ERROR_IMPRESORAS = ""
     errores = []

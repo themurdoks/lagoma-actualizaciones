@@ -252,7 +252,16 @@ _cargar_archivo_windows()
 
 def iniciar_fuentes(raiz):
     global _FUENTE_ICONOS, _FAMILIA
-    familias = set(tkfont.families(raiz))
+
+    class _Familias:
+        """Pregunta por cada fuente en lugar de pedirle a Windows la lista completa
+        (con Office instalado son cientos y tardaba una fracción de segundo al abrir)."""
+        def __contains__(self, nombre):
+            try:
+                return tkfont.Font(root=raiz, family=nombre, size=10).actual("family").lower() == nombre.lower()
+            except tk.TclError:
+                return False
+    familias = _Familias()
     for f in ("Segoe Fluent Icons", "Segoe MDL2 Assets"):
         if f in familias:
             _FUENTE_ICONOS = f

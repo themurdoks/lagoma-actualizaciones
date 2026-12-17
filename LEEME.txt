@@ -1,4 +1,14 @@
-LECTOR PDF LA GOMA — versión 6.6 (para la papelería)
+LECTOR PDF LA GOMA — versión 6.7.1 (para la papelería)
+
+NOVEDADES DE LA VERSIÓN 6.7 / 6.7.1 — abre más rápido
+  • La ventana aparece hasta 1–2 segundos antes: antes, al abrir, el programa le preguntaba a
+    Windows si ya había otra ventana abierta y esa pregunta tardaba; ahora la respuesta es instantánea.
+  • Al hacer doble clic en un PDF con el programa cerrado, el archivo se abre en cuanto aparece la ventana.
+  • Mientras ya estás usando el programa, en segundo plano (sin estorbar) deja listas las impresoras
+    y las herramientas de fotos, convertir y el asistente: el primer clic en Imprimir responde al instante.
+  • Configuración › Acerca de muestra cuánto tardó en abrir (y el promedio de las últimas veces).
+  • Ya no le pide a Windows la lista completa de fuentes al abrir (con Office son cientos).
+  • El programa pesa un poco menos (se quitaron archivos de otros sistemas que no se usan en Windows).
 
 NOVEDADES DE LA VERSIÓN 6.6
   • Ventana de imprimir (Sencillo): «¿Hoja vertical u horizontal?» con botones grandes:

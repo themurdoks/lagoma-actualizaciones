@@ -37,7 +37,9 @@ a = Analysis(
 def _sobra(ruta):
     r = ruta.replace("\\", "/").lower()
     return ("pymupdf/layout/" in r or "pymupdf/mupdf-devel" in r or "/tests/" in r
-            or "opencv" in r or r.startswith("cv2/") or r.startswith("numpy"))
+            or "opencv" in r or r.startswith("cv2/") or r.startswith("numpy")
+            # arrastrar y soltar: solo hace falta la versión de Windows de 64 bits
+            or ("tkinterdnd2/tkdnd/" in r and "/win-x64" not in r))
 
 
 a.datas = [x for x in a.datas if not _sobra(x[0])]

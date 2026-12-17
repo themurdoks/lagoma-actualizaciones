@@ -370,6 +370,18 @@ class PanelConfig(tk.Frame):
         self._titulo(APP, f"Versión {instalador.VERSION} · Papelería La Goma")
         carpeta = config.CARPETA
         self._boton("Carpeta de configuración", carpeta, "Abrir carpeta", lambda: self._abrir(carpeta))
+        try:
+            import arranque
+            tiempos = arranque.ultimos(5)
+        except Exception:
+            tiempos = []
+        if tiempos:
+            ultimo = tiempos[-1][1]
+            prom = sum(t for _, t in tiempos) / len(tiempos)
+            texto = (f"Esta vez tardó {ultimo:.1f} s en abrir"
+                     + (f" · promedio de las últimas {len(tiempos)}: {prom:.1f} s" if len(tiempos) > 1 else ""))
+            self._boton("Velocidad de arranque", texto, "Ver detalle",
+                        lambda: self._abrir(arranque.RUTA_LOG))
         log = os.path.join(carpeta, "error.log")
         if os.path.exists(log):
             self._boton("Registro de errores", "Si algo falla, el detalle queda aquí.", "Ver registro",

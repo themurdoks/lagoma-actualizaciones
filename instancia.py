@@ -9,6 +9,21 @@ import threading
 PUERTO = 52817
 
 
+def reservar():
+    """Intenta quedarse con el puerto de «ventana única» (instantáneo).
+    Si lo consigue, no hay otra ventana abierta y ya no hace falta preguntar por la red:
+    en Windows, preguntarle a un puerto cerrado tarda 1–2 segundos (reintenta la conexión),
+    y eso era casi todo el tiempo que tardaba en aparecer la ventana."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind(("127.0.0.1", PUERTO))
+        s.listen(5)
+        return s
+    except OSError:
+        s.close()
+        return None
+
+
 def version_abierta():
     """Versión de la ventana que ya está abierta: None si no hay ninguna, "anterior" si es una versión vieja."""
     try:
@@ -36,14 +51,14 @@ def enviar_a_existente(rutas, version=None):
 
 
 class Servidor:
-    def __init__(self, al_recibir, version=""):
+    def __init__(self, al_recibir, version="", sock=None):
         self.al_recibir, self.version = al_recibir, version
-        self.sock = None
+        self.sock = sock
         try:
-            self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            self.sock.bind(("127.0.0.1", PUERTO))
-            self.sock.listen(5)
-            threading.Thread(target=self._bucle, daemon=True).start()
+            if self.sock is None:
+                self.sock = reservar()
+            if self.sock is not None:
+                threading.Thread(target=self._bucle, daemon=True).start()
         except OSError:
             self.sock = None
 
