@@ -205,9 +205,13 @@ def _estilo_guardado():
 
 ESTILO = _estilo_guardado()
 GOMA = ESTILO != "clasico"
+if GOMA:
+    ACENTOS["tema"] = ("Rojo del logo", None, None)
 # estilo La Goma: el tema claro es papel bond y tinta; el oscuro, una mesa de madera de noche
-_PAPEL_GOMA = {"claro": (False, "#F7F3EA", "#E5547D", "#1F1D1A"),
-               "oscuro": (True, "#17150F", "#E5547D", "#F1ECE3")}
+# colores del logo oficial: crema #FFF8EE, tinta azul marino #1E2A4A, rojo goma #E8505B, azul funda #3B82D6
+MARCA = {"crema": "#FFF8EE", "marino": "#1E2A4A", "rojo": "#E8505B", "azul": "#3B82D6"}
+_PAPEL_GOMA = {"claro": (False, "#FBF4EA", "#E8505B", "#1E2A4A"),
+               "oscuro": (True, "#131A2B", "#EE5F69", "#F4EFE7")}
 
 
 def con_acento(P, oscuro, clave):
@@ -240,9 +244,11 @@ def paleta_de(clave, acento=None):
         oscuro, fondo, acento_tema, tinta = _PAPEL_GOMA[clave]
         P = _paleta(oscuro, fondo, acento_tema, tinta)
         if not oscuro:
-            P.update({"barra": "#FFFDF8", "campo": "#FFFFFF", "texto2": "#5E584E", "texto3": "#8A8377",
-                      "suave": "#EFE9DD", "hover": "#EAE3D5", "borde": "#E3DCCF", "lienzo": "#EFE9DD",
-                      "toast": "#2A2620", "panel": "#FBF8F1"})
+            P.update({"barra": "#FFFDF9", "campo": "#FFFFFF", "texto2": "#4F5870", "texto3": "#858B9B",
+                      "suave": "#F3EADD", "hover": "#EEE3D3", "borde": "#E6DCCD", "lienzo": "#F1E8DA",
+                      "toast": MARCA["marino"], "panel": "#FDF8F0", "azul": "#2B6CC4"})
+        else:
+            P.update({"azul": "#6FA6EC"})
         return con_acento(P, oscuro, acento), oscuro
     if fondo is None:
         return con_acento(dict(OSCURO_COMPLETO if oscuro else _CLARO), oscuro, acento), oscuro
@@ -441,47 +447,70 @@ def FM(tam=10, peso="normal"):
 
 
 # ------------------------------------------------------------------ logotipo: goma de borrar
+def ruta_marca(nombre):
+    """Archivo de la carpeta «marca» (logo oficial de la papelería), junto al programa."""
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, "marca", nombre)
+
+
 def imagen_logo(alto=22):
-    """Goma de borrar rosa con funda azul (como en el punto de venta) — devuelve PhotoImage.
-    Se dibuja una sola vez y se guarda en la carpeta del programa: las siguientes veces se carga
-    directo (más rápido al abrir, sobre todo en discos lentos, porque no hace falta cargar Pillow)."""
-    cache = os.path.join(os.path.expanduser("~"), ".lector_pdf_plus", "cache", f"logo_{alto}_v2.png")
+    """La goma del logo oficial (roja con funda azul), al alto pedido — devuelve PhotoImage.
+    Se escala una sola vez y se guarda: las siguientes veces se carga directo, sin Pillow."""
+    cache = os.path.join(os.path.expanduser("~"), ".lector_pdf_plus", "cache", f"logo_{alto}_oficial1.png")
     if os.path.exists(cache):
         try:
             return tk.PhotoImage(file=cache)
         except tk.TclError:
             pass
-    import base64
-    import io
-    from PIL import Image, ImageDraw
-    esc = 4
-    w, h = int(alto * 1.55) * esc, alto * esc
-    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    r = int(h * 0.26)
-    d.rounded_rectangle((0, 0, w - 1, h - 1), radius=r, fill=(229, 84, 125, 255))
-    corte = int(w * 0.62)
-    capa = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    ImageDraw.Draw(capa).rounded_rectangle((0, 0, w - 1, h - 1), radius=r, fill=(47, 91, 211, 255))
-    mascara = Image.new("L", (w, h), 0)
-    ImageDraw.Draw(mascara).rectangle((corte, 0, w, h), fill=255)
-    im.paste(capa, (0, 0), mascara)
-    d.line((corte + 2 * esc, h * 0.28, corte + 2 * esc, h * 0.72), fill=(255, 255, 255, 140), width=esc)
-    d.rounded_rectangle((int(w * 0.1), int(h * 0.22), int(w * 0.42), int(h * 0.36)), radius=esc * 2,
-                        fill=(255, 255, 255, 90))
-    im = im.resize((w // esc, h // esc), Image.LANCZOS)
-    buf = io.BytesIO()
-    im.save(buf, "PNG")
+    from PIL import Image
+    im = Image.open(ruta_marca("goma.png"))
+    h = round(alto * 1.25)
+    im = im.resize((round(im.width * h / im.height), h), Image.LANCZOS)
     try:
         os.makedirs(os.path.dirname(cache), exist_ok=True)
-        with open(cache, "wb") as f:
-            f.write(buf.getvalue())
-    except OSError:
-        pass
-    return tk.PhotoImage(data=base64.b64encode(buf.getvalue()).decode())
+        im.save(cache)
+        return tk.PhotoImage(file=cache)
+    except (OSError, tk.TclError):
+        return foto_de_pil(im)
+
+
+def imagen_logo_completo(alto=160):
+    """Logo completo (goma + «Papelería La Goma» + Iztapalapa · CDMX) para la bienvenida y «Acerca de»."""
+    cache = os.path.join(os.path.expanduser("~"), ".lector_pdf_plus", "cache", f"logo_completo_{alto}_1.png")
+    if not os.path.exists(cache):
+        from PIL import Image
+        im = Image.open(ruta_marca("logo_completo.png"))
+        im = im.resize((round(im.width * alto / im.height), alto), Image.LANCZOS)
+        os.makedirs(os.path.dirname(cache), exist_ok=True)
+        im.save(cache)
+    return tk.PhotoImage(file=cache)
 
 
 # ------------------------------------------------------------------ fondo cuadriculado
+def foto_de_pix(pix, master=None):
+    """Pixmap de PyMuPDF → imagen de Tk. Copiando los puntos directo (Pillow) es ~40 % más rápido que
+    pasarlo como texto PPM, y es lo que más tarda al cambiar de página."""
+    try:
+        from PIL import Image, ImageTk
+        modo = {1: "L", 3: "RGB", 4: "RGBA"}[pix.n]
+        im = Image.frombuffer(modo, (pix.width, pix.height), pix.samples, "raw", modo, pix.stride, 1)
+        return ImageTk.PhotoImage(im, master=master)
+    except Exception:
+        return tk.PhotoImage(data=pix.tobytes("ppm"), master=master)
+
+
+def foto_de_pil(im, master=None):
+    try:
+        from PIL import ImageTk
+        return ImageTk.PhotoImage(im, master=master)
+    except Exception:
+        import io
+        import base64
+        buf = io.BytesIO()
+        im.save(buf, "PNG")
+        return tk.PhotoImage(data=base64.b64encode(buf.getvalue()).decode(), master=master)
+
+
 def cuadricula(canvas, ancho, alto, paso=22, tag="cuadro"):
     """Dibuja la hoja cuadriculada del punto de venta sobre un Canvas (si está activada)."""
     canvas.delete(tag)

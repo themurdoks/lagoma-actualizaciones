@@ -32,9 +32,7 @@ APP = "Lector PDF La Goma"
 
 
 def _foto_tk(im):
-    buf = io.BytesIO()
-    im.save(buf, "PNG")
-    return tk.PhotoImage(data=base64.b64encode(buf.getvalue()).decode())
+    return ui.foto_de_pil(im)
 
 
 class _Base(tk.Toplevel):

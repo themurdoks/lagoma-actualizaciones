@@ -220,9 +220,13 @@ class LectorPDF(Base):
         marca = tk.Frame(logo, bg=C["barra"])
         marca.pack(side="left")
         logo.configure(cursor="hand2")
-        tk.Label(marca, text="La Goma", bg=C["barra"], fg=C["texto"], font=F(13, "bold")).pack(anchor="w")
+        fila_m = tk.Frame(marca, bg=C["barra"])
+        fila_m.pack(anchor="w")
+        tk.Label(fila_m, text="La", bg=C["barra"], fg=C["texto"], font=F(13, "bold")).pack(side="left")
+        tk.Label(fila_m, text="Goma", bg=C["barra"], fg=ui.MARCA["rojo"], font=F(13, "bold")).pack(side="left")
         tk.Label(marca, text=f"Lector PDF · v{VERSION}", bg=C["barra"], fg=C["texto2"], font=F(8)).pack(anchor="w")
-        for w in [logo, marca] + list(logo.winfo_children()) + list(marca.winfo_children()):
+        for w in [logo, marca, fila_m] + list(logo.winfo_children()) + list(marca.winfo_children()) + \
+                list(fila_m.winfo_children()):
             w.bind("<Button-1>", lambda e: self.mostrar("inicio"))      # clic en el logo = página principal
 
         # los botones de la derecha se acomodan PRIMERO: así siempre se ven, aunque haya muchas pestañas
@@ -261,11 +265,13 @@ class LectorPDF(Base):
         logo = tk.Frame(b, bg=bgb, cursor="hand2")
         logo.pack(side="left", padx=(20, 18))
         try:
-            self._img_logo = ui.imagen_logo(20)
-            tk.Label(logo, image=self._img_logo, bg=bgb).pack(side="left", padx=(0, 9))
+            self._img_logo = ui.imagen_logo(22)
+            tk.Label(logo, image=self._img_logo, bg=bgb).pack(side="left", padx=(0, 10))
         except Exception:
             tk.Label(logo, text="  ", bg=C["goma"]).pack(side="left", padx=(0, 9))
-        tk.Label(logo, text="La Goma", bg=bgb, fg=C["texto"], font=ui.FT(14)).pack(side="left")
+        # la marca como en el logo oficial: «La» en tinta y «Goma» en el rojo de la goma
+        tk.Label(logo, text="La", bg=bgb, fg=C["texto"], font=ui.FT(15)).pack(side="left")
+        tk.Label(logo, text="Goma", bg=bgb, fg=ui.MARCA["rojo"], font=ui.FT(15)).pack(side="left", padx=(5, 0))
         for w in [logo] + list(logo.winfo_children()):
             w.bind("<Button-1>", lambda e: self.mostrar("inicio"))      # clic en el logo = página principal
         ui.Tooltip(logo, f"Página principal  (Ctrl+I)\nLector PDF La Goma · v{VERSION}")
@@ -2027,9 +2033,18 @@ class LectorPDF(Base):
         self.var_pag.set(str(self.pagina + 1))
         self.lbl_total.config(text=f"/ {len(self.doc)}")
         self.lbl_zoom.config(text=f"{round(self.zoom * 100)}%")
+        antes = (self._tam_pix, self.cv.winfo_width()) if self._img_pagina is not None else None
         self._img_pagina, self._tam_pix = self._render(self.pagina)
-        self.cv.delete("all")
-        self._dibujar_pagina()
+        hoja = self.cv.find_withtag("hoja_img")
+        if hoja and antes == (self._tam_pix, self.cv.winfo_width()):
+            # misma medida que la anterior (lo normal): solo se cambia la imagen; la sombra, la cuadrícula
+            # y el tamaño del lienzo se quedan como están
+            self.cv.itemconfigure(hoja[0], image=self._img_pagina)
+            self.cv.delete("res")
+            self._dibujar_resultados()
+        else:
+            self.cv.delete("all")
+            self._dibujar_pagina()
         if miniaturas:
             self._crear_miniaturas()
         self._marcar_miniatura()
@@ -2044,7 +2059,7 @@ class LectorPDF(Base):
             d.cache_pag[clave] = valor                 # la más reciente al final
             return valor
         pix = self.doc[n].get_pixmap(matrix=pymupdf.Matrix(self.zoom, self.zoom), annots=True)
-        valor = (tk.PhotoImage(data=pix.tobytes("ppm")), (pix.width, pix.height))
+        valor = (ui.foto_de_pix(pix, self), (pix.width, pix.height))
         d.cache_pag[clave] = valor
         limite = int(self.cfg.get('cache_paginas_mb', CACHE_PAGINAS_MB)) * 1024 * 1024 // 4   # tk guarda 4 bytes por punto
         while len(d.cache_pag) > 3 and (len(d.cache_pag) > 8 or
@@ -2072,7 +2087,7 @@ class LectorPDF(Base):
         x0 = (ancho_cv - w) // 2
         self._origen = (x0, MARGEN)
         ui.sombra_hoja(self.cv, x0, MARGEN, w, h, capas=8)          # como una hoja real sobre la mesa
-        self.cv.create_image(x0, MARGEN, image=self._img_pagina, anchor="nw")
+        self.cv.create_image(x0, MARGEN, image=self._img_pagina, anchor="nw", tags="hoja_img")
         alto_total = max(h + 2 * MARGEN + 64, self.cv.winfo_height())
         self.cv.configure(scrollregion=(0, 0, ancho_cv, alto_total))
         ui.cuadricula(self.cv, ancho_cv, alto_total)
@@ -2125,9 +2140,10 @@ class LectorPDF(Base):
                 continue
             x0, y0, x1, y1 = self._a_lienzo(r)
             if i == self.idx_resultado:
-                self.cv.create_rectangle(x0 - 2, y0 - 2, x1 + 2, y1 + 2, outline=C["azul"], width=3)
+                self.cv.create_rectangle(x0 - 2, y0 - 2, x1 + 2, y1 + 2, outline=C["azul"], width=3, tags="res")
             else:
-                self.cv.create_rectangle(x0 - 1, y0 - 1, x1 + 1, y1 + 1, outline="#F5A623", width=2)
+                self.cv.create_rectangle(x0 - 1, y0 - 1, x1 + 1, y1 + 1, outline="#F5A623", width=2,
+                                         tags="res")
 
     # ================================================================ miniaturas
     def _tam_mini(self, n):
@@ -2201,11 +2217,8 @@ class LectorPDF(Base):
     def _pintar_mini(self, i):
         esc, _, _ = self._tam_mini(i)
         pix = self.doc[i].get_pixmap(matrix=pymupdf.Matrix(esc, esc), annots=True)
-        if self._miniaturas[i] is None:
-            self._miniaturas[i] = tk.PhotoImage(data=pix.tobytes("ppm"))
-            self.cv_mini.itemconfigure(f"im{i}", image=self._miniaturas[i])
-        else:
-            self._miniaturas[i].configure(data=pix.tobytes("ppm"))
+        self._miniaturas[i] = ui.foto_de_pix(pix, self)
+        self.cv_mini.itemconfigure(f"im{i}", image=self._miniaturas[i])
 
     def _actualizar_miniatura(self):
         if len(self.doc) > MAX_MINIATURAS or self.pagina >= len(self._miniaturas):

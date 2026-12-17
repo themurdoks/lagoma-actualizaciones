@@ -43,6 +43,7 @@ class VentanaImprimir(tk.Toplevel):
         self.cfg = getattr(padre, "cfg", None) or {}
         self._construir()
         self._construir_sencillo()
+        self._domar_rueda(self)
         for sec in ("<Control-p>", "<Control-P>"):          # Ctrl+P otra vez = Imprimir
             self.bind(sec, lambda e: (self._imprimir(), "break")[1])
         self._valores_guardados()
@@ -54,40 +55,69 @@ class VentanaImprimir(tk.Toplevel):
         self.bind("<Destroy>", lambda e: imp.limpiar_cache() if e.widget is self else None, add="+")
         self.grab_set()
 
+    def _domar_rueda(self, w):
+        """Que la rueda del mouse sobre una lista o un número NO cambie su valor sin querer (así no se
+        cambia la impresora o las copias al recorrer las opciones): solo recorre."""
+        for h in w.winfo_children():
+            if h.winfo_class() in ("TCombobox", "TSpinbox"):
+                for sec in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+                    h.bind(sec, self.bind_all_rueda)
+            self._domar_rueda(h)
+
     # ------------------------------------------------------------ interfaz
     def _construir(self):
-        # columna de opciones desplazable (cabe en pantallas de 768 px de alto)
-        cont = tk.Frame(self, bg=C["barra"])
+        # columna de opciones: solo se recorre si de verdad no cabe (Póster, pantallas chicas).
+        # La rueda mueve lo que está bajo el mouse: aquí las opciones, en la vista previa las caras.
+        self._cont_op = cont = tk.Frame(self, bg=C["barra"])
         cont.pack(side="left", fill="y")
-        self.cv_op = tk.Canvas(cont, bg=C["barra"], highlightthickness=0, width=520)
-        sb = ttk.Scrollbar(cont, orient="vertical", command=self.cv_op.yview)
-        self.cv_op.configure(yscrollcommand=sb.set)
-        sb.pack(side="right", fill="y")
+        self.cv_op = tk.Canvas(cont, bg=C["barra"], highlightthickness=0, width=440, yscrollincrement=24)
+        self._sb_op = ttk.Scrollbar(cont, orient="vertical", command=self.cv_op.yview)
+        self.cv_op.configure(yscrollcommand=self._sb_op.set)
         self.cv_op.pack(side="left", fill="y", expand=True)
-        izq = ttk.Frame(self.cv_op, padding=(18, 14, 14, 14))
+        izq = ttk.Frame(self.cv_op, padding=(16, 10, 12, 10))
         self.cv_op.create_window(0, 0, window=izq, anchor="nw")
 
         raiz_op = izq                         # (ojo: más abajo «izq» pasa a ser otra cosa)
 
         def ajustar(_=None):
-            self.cv_op.configure(scrollregion=self.cv_op.bbox("all"), width=raiz_op.winfo_reqwidth())
+            alto_cont = raiz_op.winfo_reqheight()
+            alto_vis = self.cv_op.winfo_height()
+            self.cv_op.configure(width=raiz_op.winfo_reqwidth())
+            if alto_cont <= alto_vis + 1:        # cabe todo: nada que recorrer, siempre desde arriba
+                self.cv_op.configure(scrollregion=(0, 0, raiz_op.winfo_reqwidth(), alto_vis))
+                self.cv_op.yview_moveto(0)
+                if self._sb_op.winfo_manager():
+                    self._sb_op.pack_forget()
+            else:
+                self.cv_op.configure(scrollregion=(0, 0, raiz_op.winfo_reqwidth(), alto_cont))
+                if not self._sb_op.winfo_manager():
+                    self._sb_op.pack(side="right", fill="y", before=self.cv_op)
         izq.bind("<Configure>", ajustar)
+        self.cv_op.bind("<Configure>", ajustar)
+        self._ajustar_op = ajustar
 
         def rueda(e):
             arriba = getattr(e, "delta", 0) > 0 or getattr(e, "num", 0) == 4
-            self.cv_op.yview_scroll(-2 if arriba else 2, "units")
+            w = self.winfo_containing(e.x_root, e.y_root)
+            if w is None:
+                return
+            if str(w).startswith(str(self.cv)):            # vista previa: hojear las caras
+                self._mover_vista(-1 if arriba else 1)
+            elif str(w).startswith(str(cont)) and self._sb_op.winfo_manager():
+                self.cv_op.yview_scroll(-2 if arriba else 2, "units")
+            return "break"
         self.bind_all_rueda = rueda
-        self.cv_op.bind("<Enter>", lambda e: (self.bind("<MouseWheel>", rueda), self.bind("<Button-4>", rueda),
-                                              self.bind("<Button-5>", rueda)))
-        ttk.Label(izq, text="Imprimir", font=ui.FT(18)).pack(anchor="w", pady=(0, 10))
+        for sec in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.bind(sec, rueda)
+        ttk.Label(izq, text="Imprimir", font=ui.FT(15)).pack(anchor="w", pady=(0, 6))
         # selector «Sencillo / Todas las opciones»
         self.v_vista = tk.StringVar(value="sencillo" if self._cfg_inicial().get("imprimir_sencillo", True)
                                     else "completo")
-        p_seg = ui.Panel(izq, bg=C["suave"], padx=3, pady=3, radio=ui.PILDORA, sombra=False, borde=False)
-        p_seg.pack(anchor="w", pady=(0, 12))
+        p_seg = ui.Panel(izq, bg=C["suave"], padx=2, pady=2, radio=ui.PILDORA, sombra=False, borde=False)
+        p_seg.pack(anchor="w", pady=(0, 8))
         seg = p_seg.cuerpo
         for val, txt in (("sencillo", "Sencillo"), ("completo", "Todas las opciones")):
-            ttk.Radiobutton(seg, text=txt, value=val, variable=self.v_vista, style="Seg.TRadiobutton",
+            ttk.Radiobutton(seg, text=txt, value=val, variable=self.v_vista, style="SegChico.TRadiobutton",
                             command=self._cambiar_vista).pack(side="left")
         self._raiz_op = izq
         self.f_simple = ttk.Frame(izq)
@@ -149,7 +179,7 @@ class VentanaImprimir(tk.Toplevel):
 
         # --- páginas, copias, color y doble cara
         f = ttk.LabelFrame(izq, text="Páginas", padding=6)
-        f.pack(fill="x", pady=(8, 0))
+        f.pack(fill="x", pady=(6, 0))
         fila = ttk.Frame(f)
         fila.pack(fill="x")
         ttk.Radiobutton(fila, text="Todas", value="todas", variable=self.v["rango"]).pack(side="left")
@@ -221,7 +251,7 @@ class VentanaImprimir(tk.Toplevel):
 
         # --- diseño: los cinco modos en un solo renglón de píldoras
         f = ttk.LabelFrame(izq, text="Diseño", padding=6)
-        f.pack(fill="x", pady=(8, 0))
+        f.pack(fill="x", pady=(6, 0))
         p_dis = ui.Panel(f, bg=C["suave"], padx=2, pady=2, radio=ui.PILDORA, sombra=False, borde=False)
         p_dis.pack(anchor="w")
         for val, txt, tip in (("normal", "Normal", "Una página por hoja"),
@@ -364,7 +394,7 @@ class VentanaImprimir(tk.Toplevel):
 
         # --- papel, calidad y más: se usa poco, va plegado con un resumen
         self.f_mas = ttk.LabelFrame(izq, text="Papel, calidad y más", padding=6)
-        self.f_mas.pack(fill="x", pady=(8, 0))
+        self.f_mas.pack(fill="x", pady=(6, 0))
         cab = tk.Frame(self.f_mas, bg=C["barra"], cursor="hand2")
         cab.pack(fill="x")
         self.lbl_mas_flecha = tk.Label(cab, text="▸", bg=C["barra"], fg=C["goma"], font=F(11, "bold"))
@@ -427,7 +457,6 @@ class VentanaImprimir(tk.Toplevel):
         self.cv = tk.Canvas(marco.cuerpo, bg=C["lienzo"], highlightthickness=0)
         self.cv.pack(fill="both", expand=True)
         self.cv.bind("<Configure>", lambda e: self._dibujar_vista())
-        self.cv.bind("<MouseWheel>", lambda e: self._mover_vista(-1 if e.delta > 0 else 1))
         self.lbl_resumen = tk.Label(der, text="", font=F(11, "bold"), bg=C["app"], fg=C["texto"])
         self.lbl_resumen.pack(anchor="w")
 
@@ -1030,7 +1059,7 @@ class VentanaImprimir(tk.Toplevel):
         gris = imp.hoja_gris(self.op, self.vista)
         cs = pymupdf.csGRAY if gris else pymupdf.csRGB
         pix = page.get_pixmap(matrix=pymupdf.Matrix(z, z), colorspace=cs, alpha=False)
-        self._img = tk.PhotoImage(data=pix.tobytes("ppm"))
+        self._img = ui.foto_de_pix(pix, self)
         x, y = (W - pix.width) // 2, (H - pix.height) // 2
         ui.sombra_hoja(self.cv, x, y, pix.width, pix.height)
         self.cv.create_image(x, y, image=self._img, anchor="nw")

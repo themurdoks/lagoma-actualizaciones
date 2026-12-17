@@ -228,33 +228,37 @@ def mostrar_bienvenida():
         except tk.TclError:
             fondo = C["app"]
     esc = max(1.0, raiz.winfo_fpixels("1i") / 96)
-    w, h = int(440 * esc), int(250 * esc)
+    # tarjeta color crema (el fondo del logo oficial) con el logo completo; igual en modo claro u oscuro
+    crema, marino = ui.MARCA["crema"], ui.MARCA["marino"]
+    w, h = int(380 * esc), int(330 * esc)
     raiz.configure(bg=fondo)
     cv = tk.Canvas(raiz, width=w, height=h, bg=fondo, highlightthickness=0)
     cv.pack()
     for i in (6, 4, 2):                            # sombra suave
         ui.rect_redondeado(cv, 8 - i // 2, 8 + i // 2, w - 8 + i // 2, h - 8 + i, ui.RADIO_GR + 2,
                            fill=ui.mezcla(C["app"], "#000000", 0.05 * (7 - i)), outline="")
-    ui.rect_redondeado(cv, 8, 8, w - 8, h - 10, ui.RADIO_GR, fill=C["barra"], outline=C["borde"])
-    # la goma de borrar (rosa con funda azul), dibujada sin imágenes
-    gx, gy, gw, gh = w / 2 - 46 * esc, 46 * esc, 92 * esc, 58 * esc
-    ui.rect_redondeado(cv, gx, gy, gx + gw, gy + gh, 16 * esc, fill="#E5547D", outline="")
-    ui.rect_redondeado(cv, gx + gw * 0.6, gy, gx + gw, gy + gh, 16 * esc, fill="#2F5BD3", outline="")
-    cv.create_rectangle(gx + gw * 0.6, gy, gx + gw * 0.7, gy + gh, fill="#2F5BD3", outline="")
-    ui.rect_redondeado(cv, gx + gw * 0.1, gy + gh * 0.22, gx + gw * 0.42, gy + gh * 0.36, 4 * esc,
-                       fill="#F08CA9", outline="")
+    ui.rect_redondeado(cv, 8, 8, w - 8, h - 10, ui.RADIO_GR, fill=crema, outline=ui.mezcla(crema, marino, 0.1))
+    # el logo ya viene escalado para cada tamaño de pantalla (así no hace falta cargar Pillow aquí)
+    disp = (100, 125, 150, 175, 200)
+    elegido = min(disp, key=lambda d: abs(d - esc * 100))
+    try:
+        foto = tk.PhotoImage(master=raiz, file=ui.ruta_marca(f"logo_{elegido}.png"))
+        cv.create_image(w / 2, 28 * esc, image=foto, anchor="n")
+        cv._foto = foto
+    except tk.TclError:
+        cv.create_text(w / 2, 110 * esc, text="La Goma", fill=ui.MARCA["rojo"],
+                       font=("Arial", round(30), "bold"))
     familia = "Archivo" if es_win else "DejaVu Sans"
-    cv.create_text(w / 2, 136 * esc, text="Lector PDF La Goma", fill=C["texto"],
-                   font=(familia, round(18), "bold"))
     try:
         import instalador
         ver = f"v{instalador.VERSION}"
     except Exception:
         ver = ""
-    cv.create_text(w / 2, 166 * esc, text=f"Papelería La Goma  ·  {ver}", fill=C["texto2"], font=(familia, 10))
-    ui.rect_redondeado(cv, w / 2 - 60 * esc, 196 * esc, w / 2 + 60 * esc, 202 * esc, 3, fill=C["suave"],
-                       outline="")
-    ui.rect_redondeado(cv, w / 2 - 60 * esc, 196 * esc, w / 2 - 10 * esc, 202 * esc, 3, fill=C["goma"],
+    cv.create_text(w / 2, 250 * esc, text=f"Lector PDF  ·  {ver}", fill=ui.mezcla(marino, crema, 0.3),
+                   font=(familia, 10))
+    ui.rect_redondeado(cv, w / 2 - 60 * esc, 278 * esc, w / 2 + 60 * esc, 284 * esc, 3,
+                       fill=ui.mezcla(crema, marino, 0.1), outline="")
+    ui.rect_redondeado(cv, w / 2 - 60 * esc, 278 * esc, w / 2 - 10 * esc, 284 * esc, 3, fill=ui.MARCA["rojo"],
                        outline="")
     x = (raiz.winfo_screenwidth() - w) // 2
     y = (raiz.winfo_screenheight() - h) // 2
@@ -280,8 +284,8 @@ def avanzar_bienvenida(fraccion):
         w = int(cv.cget("width"))
         x1 = w / 2 - 60 * esc
         cv.delete("avance")
-        ui.rect_redondeado(cv, x1, 196 * esc, x1 + max(12, 120 * esc * fraccion), 202 * esc, 3,
-                           fill=ui.C["goma"], outline="", tags="avance")
+        ui.rect_redondeado(cv, x1, 278 * esc, x1 + max(12, 120 * esc * fraccion), 284 * esc, 3,
+                           fill=ui.MARCA["rojo"], outline="", tags="avance")
         r.update_idletasks()
         r.update()
     except Exception:

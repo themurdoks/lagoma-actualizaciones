@@ -5,7 +5,7 @@ import os
 import sys
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
-datas = [("icono.ico", "."), ("fuentes", "fuentes"), ("tessdata", "tessdata")]
+datas = [("icono.ico", "."), ("fuentes", "fuentes"), ("tessdata", "tessdata"), ("marca", "marca")]
 binaries = []
 hidden = ["win32print", "win32gui", "pywintypes", "papeleria", "convertir", "pdf_a_word", "ventana_config", "estadisticas", "asistente", "tareas", "render_paralelo", "prueba_velocidad", "buscador", "menu_goma"]
 

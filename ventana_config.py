@@ -648,6 +648,20 @@ class PanelConfig(tk.Frame):
     def _sec_acerca(self):
         import instalador
         self._titulo(APP, f"Versión {instalador.VERSION} · Papelería La Goma")
+        try:                                        # logo oficial sobre su color crema
+            self._img_logo_acerca = ui.imagen_logo_completo(150)
+            tarjeta = ui.Panel(self.contenido, bg=ui.MARCA["crema"], radio=ui.RADIO_MED, padx=20, pady=18,
+                               sombra=True, borde=False)
+            tarjeta.pack(anchor="w", pady=(4, 12))
+            tk.Label(tarjeta.cuerpo, image=self._img_logo_acerca, bg=ui.MARCA["crema"]).pack(side="left")
+            txt = tk.Frame(tarjeta.cuerpo, bg=ui.MARCA["crema"])
+            txt.pack(side="left", padx=(26, 10))
+            for t, f, col in (("Papelería La Goma", ui.FT(16), ui.MARCA["marino"]),
+                              ("Iztapalapa · CDMX", F(10), ui.mezcla(ui.MARCA["marino"], ui.MARCA["crema"], 0.3)),
+                              (f"Lector PDF · versión {instalador.VERSION}", F(10, "bold"), ui.MARCA["rojo"])):
+                tk.Label(txt, text=t, bg=ui.MARCA["crema"], fg=col, font=f, anchor="w").pack(anchor="w", pady=2)
+        except Exception:
+            pass
         carpeta = config.CARPETA
         self._boton("Carpeta de configuración", carpeta, "Abrir carpeta", lambda: self._abrir(carpeta))
         try:

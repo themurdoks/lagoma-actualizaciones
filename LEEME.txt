@@ -1,4 +1,28 @@
-LECTOR PDF LA GOMA — versión 8.1 (para la papelería)
+LECTOR PDF LA GOMA — versión 8.3 (para la papelería)
+
+NOVEDADES DE LA VERSIÓN 8.3 — logo oficial de la papelería
+  • El ícono del programa (barra de tareas, escritorio, menú Inicio y archivos PDF) ahora es la goma
+    roja con funda azul del logo oficial.
+  • Barra de arriba: la goma del logo junto a «La Goma», con «Goma» en el rojo del logo.
+  • Pantalla de bienvenida: el logo completo (Papelería La Goma · Iztapalapa · CDMX) sobre su color
+    crema, con la barrita de carga en rojo.
+  • Configuración › Acerca de: tarjeta con el logo oficial.
+  • Estilo La Goma con los colores del logo: tinta azul marino, rojo goma y fondo crema; en modo
+    oscuro, una noche azul marino. El color «El del tema» ahora se llama «Rojo del logo».
+  • Los archivos del logo están en la carpeta «marca» del código.
+
+NOVEDADES DE LA VERSIÓN 8.2 — imprimir sin brincos y páginas más rápidas
+  • Ventana de imprimir: la rueda del mouse mueve solo lo que está debajo. Sobre la vista previa
+    hojea las caras (1 de 5 → 2 de 5…); sobre las opciones no se mueve nada si todo cabe, y solo
+    aparece una barra delgada cuando de verdad no caben (Póster, pantallas chicas). Ya no queda el
+    hueco en blanco arriba de «Imprimir».
+  • La rueda ya no cambia sin querer la impresora, el color o las copias al pasar sobre una lista
+    o un número: solo recorre.
+  • Panel de opciones más compacto (menos espacio arriba y entre secciones, selector Sencillo/Todas
+    más delgado); la letra sigue del mismo tamaño. La vista previa gana ese espacio.
+  • Más rápido al cambiar de página: la imagen de la hoja se pasa a la pantalla directo (~40 % menos
+    tiempo) y, si la hoja mide lo mismo que la anterior, solo se cambia la imagen sin redibujar la
+    sombra ni el fondo. Lo mismo para las miniaturas y la vista previa de imprimir.
 
 NOVEDADES DE LA VERSIÓN 8.1 — menú «⋯» nuevo
   • El menú de «⋯» ya no es el de Windows: es una tarjeta de papel con esquinas redondeadas y sombra,
