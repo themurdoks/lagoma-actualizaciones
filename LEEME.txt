@@ -1,4 +1,14 @@
-LECTOR PDF LA GOMA — versión 8.9.1 (para la papelería)
+LECTOR PDF LA GOMA — versión 8.9.2 (para la papelería)
+NOVEDADES 8.9.2
+  • Actualizar solo, más rápido: revisa Descargas a los 3 segundos de abrir y otra vez cuando vuelves
+    al programa (si bajaste el zip con el programa abierto, ya no hay que cerrarlo).
+  • Punto rojo en ⋯ mientras haya una actualización esperando; en el menú aparece «Actualizar a la
+    versión X». Si no hay, el menú tiene «Buscar actualización».
+  • La tarjeta de actualización muestra «Qué trae» (las novedades del LEEME de la versión nueva).
+  • Antes de compilar revisa que haya internet; si no, lo dice claro y ofrece «Reintentar».
+  • Al terminar de actualizar ofrece borrar el zip de Descargas y las compilaciones viejas (dice
+    cuántos MB se liberan).
+
 NOVEDADES 8.9.1
   • Acciones rápidas: si eliges más de 4, las demás aparecen en un segundo renglón (antes no se veían).
   • «Personalizar acciones rápidas»: la lista se recorre con la rueda y los botones Guardar/Cancelar

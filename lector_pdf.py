@@ -1997,7 +1997,7 @@ class LectorPDF(Base):
             self.after(3000, self._liberar_memoria)
         self.after(120, self._asegurar_visor)        # el visor se arma ya con la ventana a la vista
         if not SEGUNDO_PLANO:
-            self.after(9000, self._buscar_actualizacion)
+            self._iniciar_actualizaciones()
             if "--actualizar" in sys.argv:
                 self.after(1500, lambda: self.aviso(f"✓ Ya tienes la versión {VERSION} · tus impresoras y "
                                                     "ajustes siguen igual."))
@@ -2056,34 +2056,82 @@ class LectorPDF(Base):
                 p.pack_forget()
 
     # ---------------------------------------------------------------- actualizar solo
-    def _buscar_actualizacion(self, avisar_si_no=False):
+    def _iniciar_actualizaciones(self):
+        """Revisa Descargas a los 3 s de abrir y otra vez cada vez que vuelves al programa
+        (por si bajaste el zip con el programa abierto)."""
+        self._act_pendiente = None              # (ruta_zip, versión) encontrada pero con «Más tarde»
+        self._ult_revision = 0
+        self.after(3000, self._buscar_actualizacion)
+        self.bind("<FocusIn>", self._al_volver, add="+")
+        self.after(4000, self._ofrecer_limpieza)
+
+    def _al_volver(self, e):
+        if e.widget is not self or time.time() - getattr(self, "_ult_revision", 0) < 20:
+            return
+        if getattr(self, "f_act", None) is not None or getattr(self, "_compilacion", None) is not None:
+            return
+        self.after(400, lambda: self._buscar_actualizacion(silencioso=True))
+
+    def _buscar_actualizacion(self, avisar_si_no=False, silencioso=False):
+        """silencioso: si ya se había dicho «Más tarde» a esa misma versión, solo se deja el punto rojo."""
+        self._ult_revision = time.time()
         if getattr(self, "_compilacion", None) is not None:
             return
         import actualizar
         lista = self.cfg.get("actualizacion_lista")
-        if isinstance(lista, list) and len(lista) == 2 and os.path.exists(lista[0]) and \
+        if isinstance(lista, list) and len(lista) >= 2 and os.path.exists(lista[0]) and \
                 actualizar._num(lista[1]) > actualizar._num(VERSION):
-            self._tarjeta_act(None, lista[1], exe=lista[0])
+            if not silencioso or avisar_si_no:
+                self._tarjeta_act(lista[2] if len(lista) > 2 else None, lista[1], exe=lista[0])
+            self._punto_act(True)
             return
         try:
             hallado = actualizar.buscar(VERSION, ignorar=self.cfg.get("actualizacion_ignorar", []))
         except Exception:
             hallado = None
         if hallado:
+            if silencioso and getattr(self, "_act_pendiente", None) == hallado and not avisar_si_no:
+                self._punto_act(True)
+                return
             self._tarjeta_act(*hallado)
-        elif avisar_si_no:
-            self.aviso(f"No encontré una versión nueva en Descargas. Tienes la {VERSION}.", "info")
+        else:
+            self._act_pendiente = None
+            self._punto_act(False)
+            if avisar_si_no:
+                self.aviso(f"No encontré una versión nueva en Descargas. Tienes la {VERSION}.", "info")
+
+    def _punto_act(self, ver):
+        """Puntito rojo en «⋯» mientras haya una actualización esperando."""
+        boton = getattr(self, "btn_menu", None)
+        panel = getattr(boton, "panel", None) if boton is not None else None
+        if panel is None:
+            return
+        if ver:
+            if getattr(self, "_punto", None) is None:
+                self._punto = tk.Canvas(panel, width=10, height=10, bg=panel.cget("bg"), highlightthickness=0)
+                self._punto.create_oval(1, 1, 9, 9, fill=C["goma"], outline="white", width=1.5)
+                self._punto.bind("<Button-1>", lambda e: self._abrir_menu())
+            self._punto.place(relx=1.0, x=-2, y=2, anchor="ne")
+        elif getattr(self, "_punto", None) is not None:
+            self._punto.place_forget()
+
+    def mostrar_actualizacion(self):
+        """Desde el menú ⋯: vuelve a mostrar la tarjeta (o busca)."""
+        self._buscar_actualizacion(avisar_si_no=True)
 
     def _tarjeta_act(self, ruta_zip, version, exe=None):
+        import actualizar
         if getattr(self, "f_act", None) is not None:
             self.f_act.destroy()
+        self._act_pendiente = (ruta_zip, version) if ruta_zip else None
+        self._punto_act(True)
         self.f_act = f = ui.Panel(self, bg=C["barra"], radio=ui.RADIO_GR, padx=20, pady=16, sombra=True, borde=True)
         b = f.cuerpo
         fila = tk.Frame(b, bg=C["barra"])
         fila.pack(fill="x")
         try:
             self._logo_act = ui.imagen_logo(38)
-            tk.Label(fila, image=self._logo_act, bg=C["barra"]).pack(side="left", padx=(0, 12))
+            tk.Label(fila, image=self._logo_act, bg=C["barra"]).pack(side="left", padx=(0, 12), anchor="n")
         except Exception:
             pass
         col = tk.Frame(fila, bg=C["barra"])
@@ -2092,15 +2140,31 @@ class LectorPDF(Base):
                                 font=F(12, "bold"), anchor="w")
         self.lbl_act.pack(fill="x")
         donde = os.path.basename(os.path.dirname(ruta_zip)) if ruta_zip else ""
-        self.lbl_act2 = tk.Label(col, text=(f"La encontré en {donde} · {os.path.basename(ruta_zip)}" if ruta_zip
-                                            else "Ya está lista para instalar."), bg=C["barra"], fg=C["texto2"],
-                                 font=F(9), anchor="w", wraplength=380, justify="left")
+        self.lbl_act2 = tk.Label(col, text=(f"La encontré en {donde} · {os.path.basename(ruta_zip)}"
+                                            if ruta_zip and not exe else "Ya está lista para instalar."),
+                                 bg=C["barra"], fg=C["texto2"], font=F(9), anchor="w", wraplength=400, justify="left")
         self.lbl_act2.pack(fill="x", pady=(2, 0))
+        # qué trae
+        self.f_nov = tk.Frame(b, bg=C["barra"])
+        puntos, mas = actualizar.novedades(ruta_zip, VERSION) if ruta_zip else ([], 0)
+        if puntos:
+            self.f_nov.pack(fill="x", pady=(12, 0))
+            tk.Label(self.f_nov, text="QUÉ TRAE", bg=C["barra"], fg=C["texto3"], font=F(8, "bold"),
+                     anchor="w").pack(fill="x")
+            for pnt in puntos:
+                fl = tk.Frame(self.f_nov, bg=C["barra"])
+                fl.pack(fill="x", pady=(3, 0))
+                tk.Label(fl, text="•", bg=C["barra"], fg=C["goma"], font=F(10, "bold")).pack(side="left", anchor="n")
+                tk.Label(fl, text=pnt, bg=C["barra"], fg=C["texto"], font=F(9), anchor="w", justify="left",
+                         wraplength=430).pack(side="left", fill="x", padx=(6, 0))
+            if mas:
+                tk.Label(self.f_nov, text=f"…y {mas} cosa{'s' if mas > 1 else ''} más (en el LEEME)",
+                         bg=C["barra"], fg=C["texto3"], font=F(8), anchor="w").pack(fill="x", pady=(3, 0))
         self.f_act_btn = tk.Frame(b, bg=C["barra"])
         self.f_act_btn.pack(fill="x", pady=(14, 0))
-        self.cv_act = tk.Canvas(b, height=10, width=380, bg=C["barra"], highlightthickness=0)
+        self.cv_act = tk.Canvas(b, height=10, width=400, bg=C["barra"], highlightthickness=0)
         if exe:
-            self._botones_act([("Cerrar y abrir la nueva", lambda: self._abrir_nueva(exe)),
+            self._botones_act([("Cerrar y abrir la nueva", lambda: self._abrir_nueva(exe, ruta_zip)),
                                ("Después", self._cerrar_tarjeta_act)])
         else:
             self._botones_act([("Actualizar ahora", lambda: self._compilar(ruta_zip, version)),
@@ -2126,24 +2190,53 @@ class LectorPDF(Base):
         if getattr(self, "f_act", None) is not None:
             self.f_act.destroy()
             self.f_act = None
+        if getattr(self, "_act_pendiente", None) or self.cfg.get("actualizacion_lista"):
+            self._punto_act(True)
+            self.aviso("La actualización queda en el menú ⋯ (punto rojo).", "info")
 
     def _ignorar_act(self, version):
         ign = list(self.cfg.get("actualizacion_ignorar", []))
         self.cfg["actualizacion_ignorar"] = ign + [version]
         self.guardar_config()
-        self._cerrar_tarjeta_act()
+        self._act_pendiente = None
+        if getattr(self, "f_act", None) is not None:
+            self.f_act.destroy()
+            self.f_act = None
+        self._punto_act(False)
 
     def _compilar(self, ruta_zip, version):
-        import actualizar
         if not sys.platform.startswith("win"):
             messagebox.showinfo(APP, "La actualización automática solo funciona en Windows.")
             return
-        self._compilacion = actualizar.Compilacion(ruta_zip, version)
+        import actualizar
+        import threading
         for w in self.f_act_btn.winfo_children():
             w.destroy()
-        self.cv_act.pack(fill="x", pady=(12, 0))
-        self.lbl_act2.configure(text="Puedes seguir trabajando mientras tanto (tarda 1 a 3 minutos).")
-        self._vigilar_compilacion()
+        if self.f_nov.winfo_manager():
+            self.f_nov.pack_forget()
+        self.lbl_act.configure(text="Revisando la conexión a internet…")
+        self.lbl_act2.configure(text="Para compilar se bajan algunas piezas (solo la primera vez es más tardado).")
+        self.f_act.reajustar()
+
+        def revisar():
+            ok = actualizar.hay_internet()
+            self.after(0, lambda: seguir(ok))
+
+        def seguir(ok):
+            if getattr(self, "f_act", None) is None:
+                return
+            if not ok:
+                self.lbl_act.configure(text="Sin conexión a internet")
+                self.lbl_act2.configure(text="Conéctate a internet y vuelve a intentar. Nada se cambió en el programa.")
+                self._botones_act([("Reintentar", lambda: self._compilar(ruta_zip, version)),
+                                   ("Más tarde", self._cerrar_tarjeta_act)])
+                return
+            self._compilacion = actualizar.Compilacion(ruta_zip, version)
+            self.cv_act.pack(fill="x", pady=(12, 0))
+            self.lbl_act2.configure(text="Puedes seguir trabajando mientras tanto (tarda 1 a 3 minutos).")
+            self.f_act.reajustar()
+            self._vigilar_compilacion()
+        threading.Thread(target=revisar, daemon=True).start()
 
     def _vigilar_compilacion(self):
         c = getattr(self, "_compilacion", None)
@@ -2159,30 +2252,34 @@ class LectorPDF(Base):
             self.lbl_act.configure(text="No se pudo actualizar")
             self.lbl_act2.configure(text=c.error[:300])
             self.cv_act.pack_forget()
-            self._botones_act([("Cerrar", self._cerrar_tarjeta_act)])
+            self._botones_act([("Reintentar", lambda: self._compilar(c.zip, c.version)),
+                               ("Cerrar", self._cerrar_tarjeta_act)])
             return
         if c.estado == "listo":
             self._compilacion = None
-            self.cfg["actualizacion_lista"] = [c.exe, c.version]
+            self.cfg["actualizacion_lista"] = [c.exe, c.version, c.zip]
             self.guardar_config()
             self.lbl_act.configure(text=f"✓ Lista la versión {c.version}")
             self.lbl_act2.configure(text="Se cierra este programa, se instala la nueva y vuelve a abrir. "
                                          "Tu configuración e impresoras no se tocan.")
             self.cv_act.pack_forget()
-            self._botones_act([("Cerrar y abrir la nueva", lambda: self._abrir_nueva(c.exe)),
+            self._botones_act([("Cerrar y abrir la nueva", lambda: self._abrir_nueva(c.exe, c.zip)),
                                ("Después", self._cerrar_tarjeta_act)])
             return
         self.lbl_act.configure(text=f"Actualizando a la {c.version}… {c.texto}")
         self.after(500, self._vigilar_compilacion)
 
-    def _abrir_nueva(self, exe):
+    def _abrir_nueva(self, exe, ruta_zip=None):
         import actualizar
         for d in list(self.docs):
             if d.modificado:
                 self.activar(d)
                 if not self._confirmar_cambios():
                     return
-        self.cfg.pop("actualizacion_lista", None)
+        lista = self.cfg.pop("actualizacion_lista", None)
+        version = lista[1] if isinstance(lista, list) and len(lista) > 1 else ""
+        # la versión nueva ofrecerá borrar el zip y las compilaciones viejas
+        self.cfg["limpiar_tras_actualizar"] = {"zip": ruta_zip or "", "version": version}
         self.guardar_config()
         try:
             actualizar.abrir_nueva(exe)
@@ -2192,6 +2289,62 @@ class LectorPDF(Base):
         if getattr(self, "servidor", None):
             self.servidor.cerrar()
         self.destroy()
+
+    def _ofrecer_limpieza(self):
+        """Ya en la versión nueva: ofrece borrar el zip de Descargas y las compilaciones viejas."""
+        import actualizar
+        info = self.cfg.get("limpiar_tras_actualizar")
+        if not isinstance(info, dict):
+            return
+        if info.get("version") and actualizar._num(info["version"]) > actualizar._num(VERSION):
+            return                                  # todavía es la vieja (no se instaló): se espera
+        zip_ = info.get("zip") or ""
+        viejas = actualizar.carpetas_viejas(VERSION)
+        cosas = ([zip_] if zip_ and os.path.exists(zip_) else []) + viejas
+        if not cosas:
+            self.cfg.pop("limpiar_tras_actualizar", None)
+            self.guardar_config()
+            return
+        mb = sum(actualizar.tamano_mb(c) for c in cosas)
+        if getattr(self, "f_act", None) is not None:
+            self.f_act.destroy()
+        self.f_act = f = ui.Panel(self, bg=C["barra"], radio=ui.RADIO_GR, padx=20, pady=16, sombra=True, borde=True)
+        b = f.cuerpo
+        tk.Label(b, text=f"✓ Ya tienes la versión {VERSION}", bg=C["barra"], fg=C["texto"], font=F(12, "bold"),
+                 anchor="w").pack(fill="x")
+        partes = []
+        if zip_ and os.path.exists(zip_):
+            partes.append(f"el zip de {os.path.basename(os.path.dirname(zip_))}")
+        if viejas:
+            partes.append(f"{len(viejas)} compilación{'es' if len(viejas) > 1 else ''} vieja{'s' if len(viejas) > 1 else ''}")
+        tk.Label(b, text=f"¿Borrar {' y '.join(partes)}? Libera {mb:,.0f} MB. Ya no se necesitan.",
+                 bg=C["barra"], fg=C["texto2"], font=F(9), anchor="w", wraplength=420, justify="left").pack(
+            fill="x", pady=(4, 0))
+        self.f_act_btn = tk.Frame(b, bg=C["barra"])
+        self.f_act_btn.pack(fill="x", pady=(14, 0))
+
+        def borrar():
+            import shutil
+            for c in cosas:
+                try:
+                    if os.path.isdir(c):
+                        shutil.rmtree(c, ignore_errors=True)
+                    else:
+                        os.remove(c)
+                except OSError:
+                    pass
+            terminar()
+            self.aviso(f"Listo: se liberaron {mb:,.0f} MB.")
+
+        def terminar():
+            self.cfg.pop("limpiar_tras_actualizar", None)
+            self.guardar_config()
+            if getattr(self, "f_act", None) is not None:
+                self.f_act.destroy()
+                self.f_act = None
+        self._botones_act([("Borrar", borrar), ("Dejarlos", terminar)])
+        f.place(relx=1.0, x=-22, y=70, anchor="ne")
+        f.tk.call("raise", f._w)
 
     def salir(self, del_todo=False):
         for d in list(self.docs):

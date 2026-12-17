@@ -65,6 +65,17 @@ class MenuGoma:
         self._grupo("PROGRAMA")
         self._fila("config", "Configuración", "Ctrl+,", app.configuracion)
         self._fila("ayuda", "Guía rápida", "F1", app.ayuda)
+        pend = getattr(app, "_act_pendiente", None)
+        lista = app.cfg.get("actualizacion_lista")
+        if pend or lista:
+            v = pend[1] if pend else lista[1]
+            fila = self._fila("actualizar", f"Actualizar a la versión {v}", "", app.mostrar_actualizacion,
+                              nota="La encontré en Descargas" if pend else "Ya compilada: solo falta instalarla")
+            punto = tk.Canvas(fila.cuerpo, width=10, height=10, bg=C["barra"], highlightthickness=0)
+            punto.create_oval(1, 1, 9, 9, fill=C["goma"], outline="")
+            punto.pack(side="right", padx=(6, 2))
+        else:
+            self._fila("actualizar", "Buscar actualización", "", app.mostrar_actualizacion)
         try:
             import instalador
             if instalador.es_windows() and instalador.es_exe() and not instalador.corriendo_instalado():

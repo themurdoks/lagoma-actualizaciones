@@ -141,3 +141,71 @@ def abrir_nueva(exe):
     """Abre el .exe nuevo: cierra esta versión sin preguntar y se instala encima."""
     import instalador
     instalador.lanzar([exe, "--actualizar"])
+
+
+def hay_internet(timeout=4):
+    """¿Se alcanza el servidor de donde se bajan las piezas para compilar?"""
+    import socket
+    for host in ("pypi.org", "files.pythonhosted.org"):
+        try:
+            socket.create_connection((host, 443), timeout=timeout).close()
+            return True
+        except OSError:
+            continue
+    return False
+
+
+def novedades(ruta_zip, version_actual, maximo=6):
+    """Puntos («•») de las secciones NOVEDADES del LEEME del zip que son más nuevas que esta versión.
+    Devuelve (lista, cuantos_mas)."""
+    try:
+        with zipfile.ZipFile(ruta_zip) as z:
+            nombre = next((n for n in z.namelist() if n.endswith("LEEME.txt")), None)
+            if not nombre:
+                return [], 0
+            texto = z.read(nombre).decode("utf-8", errors="replace")
+    except Exception:
+        return [], 0
+    puntos, dentro = [], False
+    for linea in texto.splitlines():
+        m = re.match(r"\s*NOVEDADES\s+(\d+(?:\.\d+)*)", linea)
+        if m:
+            dentro = _num(m.group(1)) > _num(version_actual)
+            continue
+        if not dentro:
+            continue
+        if linea.strip().startswith("•"):
+            puntos.append(linea.strip().lstrip("•").strip())
+        elif puntos and linea.startswith("    ") and linea.strip():
+            puntos[-1] += " " + linea.strip()
+        elif not linea.strip():
+            continue
+    puntos = [p if len(p) <= 115 else p[:112].rstrip() + "…" for p in puntos]
+    return puntos[:maximo], max(0, len(puntos) - maximo)
+
+
+def tamano_mb(ruta):
+    total = 0
+    if os.path.isfile(ruta):
+        return os.path.getsize(ruta) / 1e6
+    for r, _d, fs in os.walk(ruta):
+        for f in fs:
+            try:
+                total += os.path.getsize(os.path.join(r, f))
+            except OSError:
+                pass
+    return total / 1e6
+
+
+def carpetas_viejas(version_actual):
+    """Carpetas de compilaciones de versiones anteriores (la de esta versión se deja: puede estar en uso)."""
+    base = os.path.dirname(carpeta_trabajo("0"))
+    res = []
+    try:
+        for n in os.listdir(base):
+            m = re.match(r"v(\d+(?:\.\d+)*)$", n)
+            if m and _num(m.group(1)) < _num(version_actual):
+                res.append(os.path.join(base, n))
+    except OSError:
+        pass
+    return res

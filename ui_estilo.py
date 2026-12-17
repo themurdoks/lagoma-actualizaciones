@@ -317,7 +317,7 @@ COLORES_MARCADOR = [("Amarillo", "#FFE135", (1, 0.88, 0.21)), ("Verde", "#7CE07C
 # ------------------------------------------------------------------ íconos (Segoe Fluent / MDL2; alternativa texto)
 _ICONOS = {
     "mas": ("\ue712", "⋯"),
-    "menu": ("", "☰"), "abrir": ("", "📂"), "guardar": ("", "💾"),
+    "menu": ("", "☰"), "actualizar": ("", "⇩"), "abrir": ("", "📂"), "guardar": ("", "💾"),
     "imprimir": ("", "🖨"), "buscar": ("", "🔍"), "zoom_mas": ("", "+"),
     "zoom_menos": ("", "−"), "ajustar": ("", "⤢"), "rotar": ("", "↻"),
     "rotar_izq": ("", "↺"), "eliminar": ("", "🗑"), "resaltar": ("", "🖍"),
