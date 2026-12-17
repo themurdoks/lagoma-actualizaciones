@@ -33,7 +33,7 @@ class PanelConfig(tk.Frame):
         fondo.place(x=0, y=0, relwidth=1, relheight=1)
         fondo.bind("<Configure>", lambda e: ui.cuadricula(fondo, e.width, e.height))
 
-        marco = ui.Panel(self, bg=C["barra"], padx=0, pady=0, radio=26, llenar=True)
+        marco = ui.Panel(self, bg=C["barra"], padx=0, pady=0, radio=ui.RADIO_GR, llenar=True)
         marco.place(relx=0.5, y=22, anchor="n", relwidth=0.86, relheight=1, height=-44)
         tarjeta = marco.cuerpo
 
@@ -64,12 +64,12 @@ class PanelConfig(tk.Frame):
         # zona derecha con desplazamiento
         der = tk.Frame(cuerpo, bg=C["barra"])
         der.pack(side="left", fill="both", expand=True)
-        self.cv = tk.Canvas(der, bg=C["barra"], highlightthickness=0)
+        self.cv = tk.Canvas(der, bg=C["panel"], highlightthickness=0)
         sb = ttk.Scrollbar(der, orient="vertical", command=self.cv.yview)
         self.cv.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
         self.cv.pack(side="left", fill="both", expand=True)
-        self.contenido = tk.Frame(self.cv, bg=C["barra"], padx=30, pady=20)
+        self.contenido = tk.Frame(self.cv, bg=C["panel"], padx=30, pady=20)
         self._win = self.cv.create_window(0, 0, window=self.contenido, anchor="nw")
         self.contenido.bind("<Configure>", lambda e: self.cv.configure(scrollregion=self.cv.bbox("all")))
         self.cv.bind("<Configure>", lambda e: self.cv.itemconfigure(self._win, width=e.width))
@@ -135,21 +135,26 @@ class PanelConfig(tk.Frame):
 
     # bloques de la interfaz
     def _titulo(self, texto, desc=""):
-        tk.Label(self.contenido, text=texto, bg=C["barra"], fg=C["texto"], font=F(15, "bold"),
+        tk.Label(self.contenido, text=texto, bg=C["panel"], fg=C["texto"], font=F(15, "bold"),
                  anchor="w").pack(fill="x")
         if desc:
-            tk.Label(self.contenido, text=desc, bg=C["barra"], fg=C["texto2"], font=F(10), anchor="w",
+            tk.Label(self.contenido, text=desc, bg=C["panel"], fg=C["texto2"], font=F(10), anchor="w",
                      justify="left").pack(fill="x", pady=(2, 0))
-        tk.Frame(self.contenido, bg=C["barra"], height=10).pack()
+        tk.Frame(self.contenido, bg=C["panel"], height=10).pack()
 
     def _grupo(self, texto):
-        tk.Label(self.contenido, text=texto.upper(), bg=C["barra"], fg=C["texto3"], font=F(9, "bold"),
+        tk.Label(self.contenido, text=texto.upper(), bg=C["panel"], fg=C["texto3"], font=F(9, "bold"),
                  anchor="w").pack(fill="x", pady=(14, 4))
 
+    def _tarjeta(self, pady=10):
+        """Tarjeta redondeada sin línea de contorno: se separa del fondo con una sombra suave."""
+        p = ui.Panel(self.contenido, bg=C["barra"], radio=ui.RADIO_MED, padx=12, pady=max(2, pady - 6),
+                     sombra=True, borde=False)
+        p.pack(fill="x", pady=4)
+        return p.cuerpo
+
     def _fila(self, etiqueta, ayuda=""):
-        f = tk.Frame(self.contenido, bg=C["barra"], highlightthickness=1, highlightbackground=C["borde"],
-                     padx=16, pady=10)
-        f.pack(fill="x", pady=3)
+        f = self._tarjeta(pady=10)
         txt = tk.Frame(f, bg=C["barra"])
         txt.pack(side="left", fill="x", expand=True)
         tk.Label(txt, text=etiqueta, bg=C["barra"], fg=C["texto"], font=F(10, "bold"), anchor="w").pack(fill="x")
@@ -276,9 +281,7 @@ class PanelConfig(tk.Frame):
 
     def _acentos(self):
         """Fila de círculos de color: el que elijas pinta botones, marcas y selecciones (claro y oscuro)."""
-        f = tk.Frame(self.contenido, bg=C["barra"], highlightthickness=1, highlightbackground=C["borde"],
-                     padx=16, pady=12)
-        f.pack(fill="x", pady=3)
+        f = self._tarjeta(pady=12)
         tk.Label(f, text="Color principal", bg=C["barra"], fg=C["texto"], font=F(10, "bold"),
                  anchor="w").pack(fill="x")
         tk.Label(f, text="Pinta botones, selecciones y marcas en todo el programa, también en modo oscuro. "
@@ -333,9 +336,7 @@ class PanelConfig(tk.Frame):
 
     def _tamanos_letra(self):
         """Cuatro botones con «Aa» del tamaño real: se ve la diferencia antes de elegir."""
-        f = tk.Frame(self.contenido, bg=C["barra"], highlightthickness=1, highlightbackground=C["borde"],
-                     padx=16, pady=12)
-        f.pack(fill="x", pady=3)
+        f = self._tarjeta(pady=12)
         tk.Label(f, text="Tamaño de la letra", bg=C["barra"], fg=C["texto"], font=F(10, "bold"),
                  anchor="w").pack(fill="x")
         tk.Label(f, text="Más grande para leer a distancia del mostrador; más pequeña si la pantalla es chica. "
@@ -346,7 +347,7 @@ class PanelConfig(tk.Frame):
         self._botones_letra = {}
         base = ui._FAMILIA
         for clave, (nombre, escala) in ui.TAMANOS_TEXTO.items():
-            p = ui.Panel(fila, bg=C["campo"], padx=16, pady=8, radio=14, sombra=False, cursor="hand2")
+            p = ui.Panel(fila, bg=C["campo"], padx=16, pady=8, radio=ui.RADIO_MED, sombra=False, cursor="hand2")
             p.pack(side="left", padx=(0, 10))
             muestra = tk.Label(p.cuerpo, text="Aa", bg=C["campo"], fg=C["texto"],
                                font=(base, round(15 * escala), "bold"), cursor="hand2")
@@ -526,9 +527,7 @@ class PanelConfig(tk.Frame):
     def _prueba_velocidad(self):
         """Tarjeta con el botón para medir y, si ya se midió antes, los últimos resultados."""
         import prueba_velocidad as pv
-        f = tk.Frame(self.contenido, bg=C["barra"], highlightthickness=1, highlightbackground=C["borde"],
-                     padx=16, pady=12)
-        f.pack(fill="x", pady=3)
+        f = self._tarjeta(pady=12)
         cab = tk.Frame(f, bg=C["barra"])
         cab.pack(fill="x")
         txt = tk.Frame(cab, bg=C["barra"])

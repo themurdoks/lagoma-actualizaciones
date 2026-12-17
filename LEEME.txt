@@ -1,4 +1,41 @@
-LECTOR PDF LA GOMA — versión 7.3 (para la papelería)
+LECTOR PDF LA GOMA — versión 7.5 (para la papelería)
+
+NOVEDADES DE LA VERSIÓN 7.5 — imprimir: «Todas las opciones» más compacta
+  • Las explicaciones largas ahora están en un circulito «i»: pasa el mouse encima para leerlas.
+  • Diseño en un solo renglón de píldoras: Normal · Varias por hoja · Libro · Folleto · Póster.
+  • Copias, Intercalar, impares/pares y «Al revés» van en un solo renglón; Doble cara se mudó a
+    Páginas, junto a Color.
+  • «Papel, calidad y más» (papel, orientación, margen, escala, calidad, anotaciones y numerar hojas)
+    queda plegado con un resumen de una línea; «Cambiar» lo abre y el programa recuerda cómo lo dejaste.
+  • Sin opciones repetidas ni contradictorias:
+      – Libro y Folleto comparten una sola casilla «Se lee de derecha a izquierda».
+      – «Bordes» y «Línea central» ahora se llaman igual: «Líneas divisorias».
+      – Con doble cara manual se esconden «impares/pares» y «Al revés» (la doble cara manual ya los
+        maneja) y aparece «Imprimir los reversos en orden inverso» solo en ese caso.
+      – En Libro y Folleto la orientación se muestra fija (horizontal) y «Al revés» se apaga, porque
+        esos modos ordenan las páginas solos.
+      – Con «Color: Por rangos» el rango de arriba se apaga y avisa que se usan los de abajo.
+  • Póster: traslape, marcas de corte y hoja guía en un renglón; para reimprimir una hoja solo tócala
+    en el dibujo (el enlace «Todas» aparece para volver al póster completo).
+  • La vista «Sencillo» no cambia.
+
+NOVEDADES DE LA VERSIÓN 7.4 — bordes y formas
+  • Solo tres tamaños de esquina en todo el programa: chica (botones y campos), mediana (tarjetas) y
+    grande (paneles grandes y ventanas). Todo se ve de la misma familia.
+  • Pestañas en forma de píldora: la abierta se rellena con tu color de acento suave, las demás quedan
+    sin fondo y se iluminan al pasar el mouse. El botón «+3 ▾» también es píldora.
+  • Etiquetas redondas: «✓ Impreso», las teclas F2, F4… de las acciones rápidas y el número de página
+    de las miniaturas.
+  • Menos líneas, más sombra: las filas de Configuración son tarjetas sin contorno, separadas del fondo
+    por una sombra suave. Igual la guía paso a paso, el texto extraído y «Cómo juntar las hojas».
+  • Riel izquierdo (Mover, Resaltar, Texto…): la herramienta elegida se marca con un cuadro de
+    esquinas suaves, como en Windows 11. Los demás botones con ícono, también.
+  • Barras de desplazamiento delgadas y redondeadas, que se engruesan y oscurecen al pasar el mouse.
+  • La barra de página y zoom del visor es una cápsula flotante con sombra; la de buscar y la de
+    resaltar también flotan como tarjetas redondeadas.
+  • Al moverte con la tecla Tab, el botón elegido muestra un contorno redondeado de tu color.
+  • Sin cambios a propósito: las páginas del PDF y sus miniaturas siguen cuadradas, como el papel, y
+    los avisos de Windows siguen siendo los normales.
 
 NOVEDADES DE LA VERSIÓN 7.3 — póster
   • Póster por medida en cm: eliges la medida (60 × 90, 50 × 70, 70 × 100, 90 × 120, A2, A1, A0 o la que

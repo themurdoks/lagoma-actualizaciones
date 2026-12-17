@@ -83,7 +83,7 @@ class VentanaImprimir(tk.Toplevel):
         # selector «Sencillo / Todas las opciones»
         self.v_vista = tk.StringVar(value="sencillo" if self._cfg_inicial().get("imprimir_sencillo", True)
                                     else "completo")
-        p_seg = ui.Panel(izq, bg=C["suave"], padx=3, pady=3, radio=16, sombra=False, borde=False)
+        p_seg = ui.Panel(izq, bg=C["suave"], padx=3, pady=3, radio=ui.PILDORA, sombra=False, borde=False)
         p_seg.pack(anchor="w", pady=(0, 12))
         seg = p_seg.cuerpo
         for val, txt in (("sencillo", "Sencillo"), ("completo", "Todas las opciones")):
@@ -121,16 +121,23 @@ class VentanaImprimir(tk.Toplevel):
         # --- impresora
         f = ttk.LabelFrame(izq, text="Impresora", padding=6)
         f.pack(fill="x")
-        self.cb_imp = ttk.Combobox(f, textvariable=self.v["impresora"], state="readonly", width=38)
+        fila = ttk.Frame(f)
+        fila.pack(fill="x")
+        self.cb_imp = ttk.Combobox(fila, textvariable=self.v["impresora"], state="readonly", width=38)
         self.cb_imp.pack(side="left", fill="x", expand=True)
-        self.btn_prop = ttk.Button(f, text="Propiedades…", command=self._propiedades)
+        self.btn_prop = ttk.Button(fila, text="Propiedades…", command=self._propiedades)
         self.btn_prop.pack(side="left", padx=(4, 0))
-        f_imp = f.master if False else f
-        self.chk_dos = ttk.Checkbutton(izq, text="Usar otra impresora para las hojas en blanco y negro",
+        fila = ttk.Frame(f)
+        fila.pack(fill="x", pady=(6, 0))
+        self.chk_dos = ttk.Checkbutton(fila, text="Otra impresora para las hojas en blanco y negro",
                                        variable=self.v["dos_imp"], command=self._mostrar_dos)
-        self.chk_dos.pack(anchor="w", pady=(6, 0))
-        self.lbl_err_imp = ttk.Label(izq, text="", foreground=C["bad"], font=F(9), wraplength=440, justify="left")
-        self.f_bn = ttk.Frame(izq)
+        self.chk_dos.pack(side="left")
+        ui.Info(fila, "Las hojas a color salen por la impresora de arriba y las de blanco y negro por la "
+                      "segunda. En «Color» eliges cuáles son (por rangos o automático). Al terminar te muestro "
+                      "una guía para juntarlas en orden.").pack(side="left", padx=6)
+        self._ancla_bn = fila
+        self.lbl_err_imp = ttk.Label(f, text="", foreground=C["bad"], font=F(9), wraplength=440, justify="left")
+        self.f_bn = ttk.Frame(f)
         fila = ttk.Frame(self.f_bn)
         fila.pack(fill="x", pady=(4, 0))
         tk.Label(fila, text="  ", bg=C["texto"]).pack(side="left")
@@ -139,13 +146,8 @@ class VentanaImprimir(tk.Toplevel):
         self.cb_imp_bn.pack(side="left", padx=4, fill="x", expand=True)
         self.cb_imp_bn.bind("<<ComboboxSelected>>", lambda e: setattr(self, "_devmode_bn", None))
         ttk.Button(fila, text="Propiedades…", command=lambda: self._propiedades(bn=True)).pack(side="left")
-        ttk.Label(self.f_bn, foreground=C["texto2"], wraplength=440, justify="left", font=F(9),
-                  text="Las hojas a color salen por la impresora de arriba y las de blanco y negro por esta. "
-                       "Elige en «Color» cuáles son: por rangos o automático. Al terminar te muestro una guía "
-                       "para juntarlas en orden.").pack(anchor="w", pady=(3, 0))
-        self._ancla_bn = self.chk_dos
 
-        # --- páginas
+        # --- páginas, copias, color y doble cara
         f = ttk.LabelFrame(izq, text="Páginas", padding=6)
         f.pack(fill="x", pady=(8, 0))
         fila = ttk.Frame(f)
@@ -154,18 +156,34 @@ class VentanaImprimir(tk.Toplevel):
         ttk.Radiobutton(fila, text=f"Actual ({self.op.pagina_actual + 1})", value="actual",
                         variable=self.v["rango"]).pack(side="left", padx=6)
         ttk.Radiobutton(fila, text="Rango:", value="personalizado", variable=self.v["rango"]).pack(side="left")
-        e = ttk.Entry(fila, textvariable=self.v["rango_texto"], width=18)
+        e = ttk.Entry(fila, textvariable=self.v["rango_texto"], width=16)
         e.pack(side="left")
         e.bind("<FocusIn>", lambda ev: self.v["rango"].set("personalizado"))
-        self.lbl_rango_ej = ttk.Label(f, text="Ej.: 4-20, 40-60  ·  1, 3, 5  ·  10- (de la 10 al final)",
-                                      foreground=C["texto2"], font=F(9))
-        self.lbl_rango_ej.pack(anchor="w", pady=(2, 0))
+        self.info_rango = ui.Info(fila, "Ejemplos: 4-20, 40-60  ·  1, 3, 5  ·  10-  (de la 10 al final)")
+        self.info_rango.pack(side="left", padx=6)
+        self.lbl_rango_ej = ttk.Label(f, text="", foreground=C["texto2"], font=F(9))   # solo con «Por rangos»
         self.f_rango_normal = fila
-        # color por rangos
+        # copias + qué páginas, en un renglón
         fila = ttk.Frame(f)
-        fila.pack(fill="x", pady=(8, 0))
+        fila.pack(fill="x", pady=(6, 0))
+        ttk.Label(fila, text="Copias:").pack(side="left")
+        ttk.Spinbox(fila, from_=1, to=999, textvariable=self.v["copias"], width=4).pack(side="left", padx=4)
+        chk = ttk.Checkbutton(fila, text="Intercalar", variable=self.v["intercalar"])
+        chk.pack(side="left", padx=(2, 0))
+        ui.Tooltip(chk, "Juegos completos: 1,2,3 · 1,2,3 (si no: 1,1 · 2,2 · 3,3)")
+        self.f_subconj = ttk.Frame(fila)
+        self.f_subconj.pack(side="left", padx=(14, 0))
+        ttk.Label(self.f_subconj, text="Imprimir:").pack(side="left")
+        ttk.Combobox(self.f_subconj, textvariable=self.v["subconjunto"], values=["todas", "impares", "pares"],
+                     state="readonly", width=7).pack(side="left", padx=4)
+        self.chk_inverso = ttk.Checkbutton(self.f_subconj, text="Al revés", variable=self.v["inverso"])
+        self.chk_inverso.pack(side="left")
+        ui.Tooltip(self.chk_inverso, "Orden inverso: empieza por la última página")
+        # color
+        self.f_color = fila = ttk.Frame(f)
+        fila.pack(fill="x", pady=(6, 0))
         ttk.Label(fila, text="Color:").pack(side="left")
-        cbc = ttk.Combobox(fila, textvariable=self.v["modo_color"], state="readonly", width=36,
+        cbc = ttk.Combobox(fila, textvariable=self.v["modo_color"], state="readonly", width=34,
                            values=["Todo a color", "Todo en blanco y negro", "Por rangos (color y B/N)",
                                    "Automático (detectar páginas a color)"])
         cbc.pack(side="left", padx=4)
@@ -173,58 +191,67 @@ class VentanaImprimir(tk.Toplevel):
         r1 = ttk.Frame(self.f_rcolor)
         r1.pack(fill="x", pady=(4, 0))
         tk.Label(r1, text="  ", bg=C["goma"]).pack(side="left")
-        ttk.Label(r1, text=" A color:", width=17).pack(side="left")
-        ttk.Entry(r1, textvariable=self.v["rango_color"], width=22).pack(side="left")
+        ttk.Label(r1, text=" A color:", width=15).pack(side="left")
+        ttk.Entry(r1, textvariable=self.v["rango_color"], width=20).pack(side="left")
+        ui.Info(r1, "Ej.: a color 1-6 y en B/N 7-12, 40-60. Se imprimen solo esas páginas, en orden; puedes "
+                    "dejar uno vacío (todo B/N: escribe solo en Blanco y negro). Cada tramo se manda con el "
+                    "modo de color correcto de la impresora. Aquí no se usa el rango de arriba.").pack(
+            side="left", padx=6)
         r2 = ttk.Frame(self.f_rcolor)
         r2.pack(fill="x", pady=(4, 0))
         tk.Label(r2, text="  ", bg=C["texto"]).pack(side="left")
-        ttk.Label(r2, text=" Blanco y negro:", width=17).pack(side="left")
-        ttk.Entry(r2, textvariable=self.v["rango_bn"], width=22).pack(side="left")
-        ttk.Label(self.f_rcolor, foreground=C["texto2"], wraplength=440, justify="left", font=F(9),
-                  text="Ej.: a color 1-6 y en B/N 7-12, 40-60. Se imprimen solo esas páginas, en orden; "
-                       "puedes dejar uno vacío (todo B/N: escribe solo en Blanco y negro). Cada tramo se "
-                       "manda con el modo de color correcto de la impresora.").pack(anchor="w", pady=(3, 0))
+        ttk.Label(r2, text=" Blanco y negro:", width=15).pack(side="left")
+        ttk.Entry(r2, textvariable=self.v["rango_bn"], width=20).pack(side="left")
         self.v["modo_color"].trace_add("write", lambda *a: self._mostrar_color())
-        self.f_subconj = ttk.Frame(f)
-        self.f_subconj.pack(fill="x", pady=(6, 0))
-        fila = self.f_subconj
-        ttk.Label(fila, text="Imprimir:").pack(side="left")
-        ttk.Combobox(fila, textvariable=self.v["subconjunto"], values=["todas", "impares", "pares"],
-                     state="readonly", width=8).pack(side="left", padx=4)
-        ttk.Checkbutton(fila, text="Orden inverso", variable=self.v["inverso"]).pack(side="left", padx=6)
-        fila = ttk.Frame(f)
-        fila.pack(fill="x", pady=(4, 0))
-        ttk.Label(fila, text="Copias:").pack(side="left")
-        ttk.Spinbox(fila, from_=1, to=999, textvariable=self.v["copias"], width=5).pack(side="left", padx=4)
-        ttk.Checkbutton(fila, text="Intercalar (1,2,3 · 1,2,3)", variable=self.v["intercalar"]).pack(side="left", padx=6)
+        # doble cara
+        self.f_duplex = fila = ttk.Frame(f)
+        fila.pack(fill="x", pady=(6, 0))
+        ttk.Label(fila, text="Doble cara:").pack(side="left")
+        self.cb_duplex = ttk.Combobox(fila, state="readonly", width=34, values=[
+            "Una sola cara", "Automática – voltear por borde largo",
+            "Automática – voltear por borde corto", "Manual (te aviso cuándo voltear)"])
+        self.cb_duplex.current(0)
+        self.cb_duplex.pack(side="left", padx=4)
+        self.cb_duplex.bind("<<ComboboxSelected>>", lambda e: self._set_duplex())
+        self.chk_rev = ttk.Checkbutton(f, text="Imprimir los reversos en orden inverso",
+                                       variable=self.v["reversos_inv"])
+        ui.Tooltip(self.chk_rev, "Actívalo si tu impresora saca las hojas boca arriba y al voltear el bloque "
+                                 "quedan al revés.")
+        self.v["duplex"].trace_add("write", lambda *a: self._ajustar_por_modo())
 
-        # --- diseño
+        # --- diseño: los cinco modos en un solo renglón de píldoras
         f = ttk.LabelFrame(izq, text="Diseño", padding=6)
         f.pack(fill="x", pady=(8, 0))
-        fila = ttk.Frame(f)
-        fila.pack(fill="x")
-        ttk.Radiobutton(fila, text="Normal", value="normal", variable=self.v["modo"]).pack(side="left")
-        ttk.Radiobutton(fila, text="Varias por hoja", value="nup", variable=self.v["modo"]).pack(side="left", padx=8)
-        ttk.Radiobutton(fila, text="Libro (2 en 1)", value="libro", variable=self.v["modo"]).pack(side="left")
-        fila = ttk.Frame(f)
-        fila.pack(fill="x", pady=(3, 0))
-        ttk.Radiobutton(fila, text="Folleto (doblar y grapar)", value="folleto", variable=self.v["modo"]).pack(side="left")
-        ttk.Radiobutton(fila, text="Póster (mosaico)", value="poster", variable=self.v["modo"]).pack(side="left", padx=8)
+        p_dis = ui.Panel(f, bg=C["suave"], padx=2, pady=2, radio=ui.PILDORA, sombra=False, borde=False)
+        p_dis.pack(anchor="w")
+        for val, txt, tip in (("normal", "Normal", "Una página por hoja"),
+                              ("nup", "Varias por hoja", "2, 4, 6, 9 o 16 páginas en cada hoja"),
+                              ("libro", "Libro", "Dos páginas seguidas en cada hoja horizontal, como un libro "
+                                                 "abierto (1-2, 3-4…). A doble cara usa «borde corto»."),
+                              ("folleto", "Folleto", "Hoja horizontal a doble cara: al doblar a la mitad y "
+                                                     "grapar al centro, las páginas quedan en orden."),
+                              ("poster", "Póster", "Amplía una página en varias hojas para pegarlas")):
+            rb = ttk.Radiobutton(p_dis.cuerpo, text=txt, value=val, variable=self.v["modo"],
+                                 style="SegChico.TRadiobutton")
+            rb.pack(side="left")
+            ui.Tooltip(rb, tip)
+
+        # opciones que comparten libro y folleto (antes estaban repetidas en los dos)
+        self.f_lectura = ttk.Frame(f)
+        ttk.Checkbutton(self.f_lectura, text="Se lee de derecha a izquierda (abre por la derecha)",
+                        variable=self.v["lectura_derecha"]).pack(anchor="w")
 
         # --- libro
         self.f_libro = ttk.Frame(f)
-        ttk.Checkbutton(self.f_libro, text="Portada sola (la página 1 va a la derecha, como en un libro)",
-                        variable=self.v["libro_portada"]).pack(anchor="w")
         fila = ttk.Frame(self.f_libro)
-        fila.pack(fill="x", pady=(4, 0))
-        ttk.Label(fila, text="Lomo (espacio central, mm):").pack(side="left")
-        ttk.Spinbox(fila, from_=0, to=30, textvariable=self.v["lomo"], width=4).pack(side="left", padx=4)
-        ttk.Checkbutton(fila, text="Línea central", variable=self.v["bordes"]).pack(side="left", padx=8)
-        ttk.Checkbutton(self.f_libro, text="Lectura de derecha a izquierda",
-                        variable=self.v["lectura_derecha"]).pack(anchor="w", pady=(3, 0))
-        ttk.Label(self.f_libro, foreground=C["texto2"], wraplength=440, justify="left",
-                  text="Dos páginas seguidas en cada hoja horizontal, como un libro abierto (1-2, 3-4…). "
-                       "A doble cara usa «borde corto».").pack(anchor="w", pady=(3, 0))
+        fila.pack(fill="x")
+        ttk.Checkbutton(fila, text="Portada sola", variable=self.v["libro_portada"]).pack(side="left")
+        ui.Info(fila, "La página 1 va sola a la derecha, como la portada de un libro.").pack(side="left", padx=6)
+        ttk.Label(fila, text="  Lomo (mm):").pack(side="left", padx=(8, 0))
+        sp = ttk.Spinbox(fila, from_=0, to=30, textvariable=self.v["lomo"], width=4)
+        sp.pack(side="left", padx=4)
+        ui.Tooltip(sp, "Espacio en blanco al centro, para engargolar o grapar")
+        ttk.Checkbutton(fila, text="Líneas divisorias", variable=self.v["bordes"]).pack(side="left", padx=8)
 
         # --- póster
         self.f_poster = ttk.Frame(f)
@@ -235,73 +262,77 @@ class VentanaImprimir(tk.Toplevel):
             side="left", padx=(6, 0))
         ttk.Radiobutton(fila, text="Número de hojas", value="hojas", variable=self.v["poster_por"]).pack(
             side="left", padx=(10, 0))
+        ui.Info(fila, "Amplía la página en varias hojas. Elige «Actual» o un rango en Páginas para hacer póster "
+                      "solo de esa hoja.").pack(side="left", padx=6)
         # por medida (cm): la página cabe dentro sin deformarse; se calculan hojas y orientación
         self.f_poster_cm = ttk.Frame(self.f_poster)
-        ttk.Label(self.f_poster_cm, text="Medida:").pack(side="left")
         medidas = ["60 × 90 cm", "50 × 70 cm", "70 × 100 cm", "90 × 120 cm", "A2 (42 × 59.4 cm)",
                    "A1 (59.4 × 84.1 cm)", "A0 (84.1 × 118.9 cm)", "Otra…"]
         cbm = ttk.Combobox(self.f_poster_cm, textvariable=self.v["poster_medida"], values=medidas,
                            state="readonly", width=17)
-        cbm.pack(side="left", padx=4)
+        cbm.pack(side="left")
         cbm.bind("<<ComboboxSelected>>", lambda e: self._medida_poster())
-        ttk.Label(self.f_poster_cm, text="  Ancho").pack(side="left")
         ttk.Spinbox(self.f_poster_cm, from_=10, to=500, increment=5, textvariable=self.v["poster_ancho"],
-                    width=5).pack(side="left", padx=2)
-        ttk.Label(self.f_poster_cm, text="× Alto").pack(side="left", padx=(4, 0))
+                    width=5).pack(side="left", padx=(8, 2))
+        ttk.Label(self.f_poster_cm, text="×").pack(side="left")
         ttk.Spinbox(self.f_poster_cm, from_=10, to=500, increment=5, textvariable=self.v["poster_alto"],
                     width=5).pack(side="left", padx=2)
-        ttk.Label(self.f_poster_cm, text="cm").pack(side="left")
+        ttk.Label(self.f_poster_cm, text="cm (ancho × alto)").pack(side="left")
         # por número de hojas
         self.f_poster_hojas = ttk.Frame(self.f_poster)
         fila = self.f_poster_hojas
-        ttk.Label(fila, text="Hojas:").pack(side="left")
         presets = [f"{n} × {n}" for n in range(2, 13)] + ["Personalizado"]
         cb = ttk.Combobox(fila, textvariable=self.v["poster_preset"], values=presets, state="readonly", width=13)
-        cb.pack(side="left", padx=4)
+        cb.pack(side="left")
         cb.bind("<<ComboboxSelected>>", lambda e: self._preset_poster())
-        ttk.Label(fila, text="  Ancho:").pack(side="left")
         ttk.Spinbox(fila, from_=1, to=imp.MAX_HOJAS_LADO, textvariable=self.v["poster_cols"], width=3,
-                    command=self._poster_manual).pack(side="left", padx=2)
-        ttk.Label(fila, text="Alto:").pack(side="left", padx=(6, 0))
+                    command=self._poster_manual).pack(side="left", padx=(8, 2))
+        ttk.Label(fila, text="×").pack(side="left")
         ttk.Spinbox(fila, from_=1, to=imp.MAX_HOJAS_LADO, textvariable=self.v["poster_filas"], width=3,
                     command=self._poster_manual).pack(side="left", padx=2)
+        ttk.Label(fila, text="hojas (ancho × alto)").pack(side="left")
         self.f_poster_resto = ttk.Frame(self.f_poster)
         self.f_poster_resto.pack(fill="x")
-        ttk.Checkbutton(self.f_poster_resto, text="Quitar el margen blanco de la página (el dibujo llena el póster)",
-                        variable=self.v["poster_recortar"]).pack(anchor="w", pady=(4, 0))
         fila = ttk.Frame(self.f_poster_resto)
         fila.pack(fill="x", pady=(4, 0))
-        ttk.Label(fila, text="Traslape para pegar (mm):").pack(side="left")
-        ttk.Spinbox(fila, from_=0, to=30, textvariable=self.v["traslape"], width=4).pack(side="left", padx=4)
-        ttk.Checkbutton(fila, text="Marcas de corte", variable=self.v["marcas"]).pack(side="left", padx=8)
-        ttk.Checkbutton(self.f_poster_resto, text="Incluir hoja guía (muestra dónde va cada hoja: A1, A2, B1…)",
-                        variable=self.v["guia"]).pack(anchor="w", pady=(3, 0))
+        ttk.Checkbutton(fila, text="Quitar margen blanco", variable=self.v["poster_recortar"]).pack(side="left")
+        ui.Info(fila, "Antes de repartir la página en hojas se recorta el blanco de alrededor, para que el dibujo "
+                      "llene el póster.").pack(side="left", padx=6)
+        fila = ttk.Frame(self.f_poster_resto)
+        fila.pack(fill="x", pady=(4, 0))
+        ttk.Label(fila, text="Traslape (mm):").pack(side="left")
+        sp = ttk.Spinbox(fila, from_=0, to=30, textvariable=self.v["traslape"], width=4)
+        sp.pack(side="left", padx=4)
+        ui.Tooltip(sp, "Franja que se repite en la orilla de cada hoja, para encimar y pegar")
+        ttk.Checkbutton(fila, text="Marcas de corte", variable=self.v["marcas"]).pack(side="left", padx=(8, 0))
+        chk = ttk.Checkbutton(fila, text="Hoja guía", variable=self.v["guia"])
+        chk.pack(side="left", padx=(8, 0))
+        ui.Tooltip(chk, "Una hoja extra que muestra dónde va cada hoja: A1, A2, B1…")
         self.lbl_poster = ttk.Label(self.f_poster_resto, foreground=C["goma"], font=F(10, "bold"),
                                     wraplength=440, justify="left")
         self.lbl_poster.pack(anchor="w", pady=(6, 0))
         self.lbl_nitidez = tk.Label(self.f_poster_resto, text="", font=F(9, "bold"), anchor="w", justify="left",
                                     wraplength=440, bg=C["barra"], fg=C["ok"])
         self.lbl_nitidez.pack(anchor="w", fill="x", pady=(2, 0))
-        # reimprimir solo algunas hojas: clic en la cuadrícula o escribirlas
-        ttk.Label(self.f_poster_resto, text="¿Se dañó o salió mal una hoja? Reimprime solo esa:",
-                  font=F(9, "bold")).pack(anchor="w", pady=(8, 0))
+        # reimprimir solo algunas hojas: se tocan en la cuadrícula (o se escriben)
         fila = ttk.Frame(self.f_poster_resto)
-        fila.pack(fill="x", pady=(2, 0))
-        self.cv_hojas = tk.Canvas(fila, width=180, height=120, bg=C["barra"], highlightthickness=0, cursor="hand2")
+        fila.pack(fill="x", pady=(6, 0))
+        self.cv_hojas = tk.Canvas(fila, width=150, height=100, bg=C["barra"], highlightthickness=0, cursor="hand2")
         self.cv_hojas.pack(side="left")
         self.cv_hojas.bind("<Button-1>", self._clic_hoja_poster)
         lado = ttk.Frame(fila)
         lado.pack(side="left", fill="x", expand=True, padx=(10, 0))
-        ttk.Label(lado, text="Solo estas hojas:").pack(anchor="w")
-        ttk.Entry(lado, textvariable=self.v["poster_hojas"], width=16).pack(anchor="w", pady=(2, 2))
-        ttk.Label(lado, foreground=C["texto2"], wraplength=240, justify="left",
-                  text="Ej.: A2, B1. Vacío = todo el póster. Toca las hojas en el dibujo para elegirlas.").pack(
-            anchor="w")
-        ttk.Button(lado, text="Todas otra vez", command=lambda: self.v["poster_hojas"].set("")).pack(
-            anchor="w", pady=(4, 0))
-        ttk.Label(self.f_poster_resto, foreground=C["texto2"], wraplength=440, justify="left",
-                  text="Amplía la página en varias hojas. Elige «Actual» o un rango en Páginas para "
-                       "hacer póster solo de esa hoja.").pack(anchor="w", pady=(6, 0))
+        ttk.Label(lado, text="¿Salió mal una hoja?", font=F(9, "bold")).pack(anchor="w")
+        ttk.Label(lado, foreground=C["texto2"], wraplength=250, justify="left", font=F(9),
+                  text="Tócala en el dibujo y se imprime solo esa.").pack(anchor="w")
+        fila2 = ttk.Frame(lado)
+        fila2.pack(anchor="w", pady=(4, 0))
+        ttk.Entry(fila2, textvariable=self.v["poster_hojas"], width=12).pack(side="left")
+        self.lnk_todas = tk.Label(fila2, text="Todas", fg=C["azul"], bg=C["barra"], font=F(9, "bold"),
+                                  cursor="hand2")
+        self.lnk_todas.bind("<Button-1>", lambda e: self.v["poster_hojas"].set(""))
+        ui.Tooltip(self.lnk_todas, "Volver a imprimir el póster completo")
+        self.v["poster_hojas"].trace_add("write", lambda *a: self._mostrar_lnk_todas())
         if self.cfg.get("poster_por") in ("medida", "hojas"):          # como lo usaste la última vez
             self.v["poster_por"].set(self.cfg["poster_por"])
         if self.cfg.get("poster_medida"):
@@ -315,9 +346,11 @@ class VentanaImprimir(tk.Toplevel):
         ttk.Label(self.f_nup, text="Páginas por hoja:").pack(side="left")
         ttk.Combobox(self.f_nup, textvariable=self.v["por_hoja"], values=["2", "4", "6", "9", "16"],
                      state="readonly", width=4).pack(side="left", padx=4)
-        ttk.Combobox(self.f_nup, textvariable=self.v["orden_nup"], values=["horizontal", "vertical"],
-                     state="readonly", width=10).pack(side="left", padx=4)
-        ttk.Checkbutton(self.f_nup, text="Bordes", variable=self.v["bordes"]).pack(side="left", padx=4)
+        cb = ttk.Combobox(self.f_nup, textvariable=self.v["orden_nup"], values=["horizontal", "vertical"],
+                          state="readonly", width=10)
+        cb.pack(side="left", padx=4)
+        ui.Tooltip(cb, "Orden: horizontal = por renglones (Z) · vertical = por columnas (N)")
+        ttk.Checkbutton(self.f_nup, text="Líneas divisorias", variable=self.v["bordes"]).pack(side="left", padx=4)
 
         self.f_fol = ttk.Frame(f)
         fila = ttk.Frame(self.f_fol)
@@ -326,61 +359,57 @@ class VentanaImprimir(tk.Toplevel):
         ttk.Combobox(fila, textvariable=self.v["cuadernillo"], state="readonly", width=20,
                      values=["Todo en un folleto", "4 hojas (16 págs.)", "5 hojas (20 págs.)",
                              "6 hojas (24 págs.)", "8 hojas (32 págs.)", "10 hojas (40 págs.)"]).pack(side="left", padx=4)
-        ttk.Checkbutton(self.f_fol, text="Abre por la derecha (lectura derecha a izquierda)",
-                        variable=self.v["lectura_derecha"]).pack(anchor="w", pady=(3, 0))
-        ttk.Label(self.f_fol, foreground="#555", wraplength=380, justify="left",
-                  text="Se imprime en hoja horizontal a doble cara; al doblar a la mitad y grapar al "
-                       "centro, las páginas quedan en orden. Para documentos largos usa cuadernillos "
-                       "y júntalos al final.").pack(anchor="w", pady=(3, 0))
+        ui.Info(fila, "Para documentos largos: varios folletos chicos que se juntan al final (un solo folleto "
+                      "muy grueso no dobla bien).").pack(side="left", padx=4)
 
-        # --- papel y escala
-        f = ttk.LabelFrame(izq, text="Papel y escala", padding=6)
-        f.pack(fill="x", pady=(8, 0))
-        fila = ttk.Frame(f)
-        fila.pack(fill="x")
+        # --- papel, calidad y más: se usa poco, va plegado con un resumen
+        self.f_mas = ttk.LabelFrame(izq, text="Papel, calidad y más", padding=6)
+        self.f_mas.pack(fill="x", pady=(8, 0))
+        cab = tk.Frame(self.f_mas, bg=C["barra"], cursor="hand2")
+        cab.pack(fill="x")
+        self.lbl_mas_flecha = tk.Label(cab, text="▸", bg=C["barra"], fg=C["goma"], font=F(11, "bold"))
+        self.lbl_mas_flecha.pack(side="left")
+        self.lbl_mas = tk.Label(cab, text="", bg=C["barra"], fg=C["texto2"], font=F(9), anchor="w")
+        self.lbl_mas.pack(side="left", fill="x", expand=True, padx=(4, 0))
+        self.lbl_mas_acc = tk.Label(cab, text="Cambiar", bg=C["barra"], fg=C["azul"], font=F(9, "bold"))
+        self.lbl_mas_acc.pack(side="right")
+        for w in (cab, self.lbl_mas_flecha, self.lbl_mas, self.lbl_mas_acc):
+            w.bind("<Button-1>", lambda e: self._plegar_mas())
+        self.f_mas_cuerpo = ttk.Frame(self.f_mas)
+        c = self.f_mas_cuerpo
+        fila = ttk.Frame(c)
+        fila.pack(fill="x", pady=(6, 0))
         ttk.Label(fila, text="Papel:").pack(side="left")
         ttk.Combobox(fila, textvariable=self.v["papel"], values=list(imp.PAPELES), state="readonly",
                      width=32).pack(side="left", padx=4)
-        fila = ttk.Frame(f)
+        fila = ttk.Frame(c)
         fila.pack(fill="x", pady=(4, 0))
         ttk.Label(fila, text="Orientación:").pack(side="left")
-        ttk.Combobox(fila, textvariable=self.v["orientacion"], values=["auto", "vertical", "horizontal"],
-                     state="readonly", width=10).pack(side="left", padx=4)
+        self.cb_orient = ttk.Combobox(fila, textvariable=self.v["orientacion"],
+                                      values=["auto", "vertical", "horizontal"], state="readonly", width=10)
+        self.cb_orient.pack(side="left", padx=4)
+        self.lbl_orient_fija = ttk.Label(fila, text="", foreground=C["texto2"], font=F(9))
         ttk.Label(fila, text="Margen (mm):").pack(side="left", padx=(8, 0))
         ttk.Spinbox(fila, from_=0, to=30, textvariable=self.v["margen"], width=4).pack(side="left", padx=4)
-        fila = ttk.Frame(f)
+        fila = ttk.Frame(c)
         fila.pack(fill="x", pady=(4, 0))
-        ttk.Radiobutton(fila, text="Ajustar a la hoja", value="ajustar", variable=self.v["escala"]).pack(side="left")
+        ttk.Label(fila, text="Escala:").pack(side="left")
+        ttk.Radiobutton(fila, text="Ajustar a la hoja", value="ajustar", variable=self.v["escala"]).pack(
+            side="left", padx=(4, 0))
         ttk.Radiobutton(fila, text="Tamaño real", value="real", variable=self.v["escala"]).pack(side="left", padx=6)
         ttk.Radiobutton(fila, text="%", value="personalizada", variable=self.v["escala"]).pack(side="left")
         ttk.Spinbox(fila, from_=10, to=400, increment=5, textvariable=self.v["escala_pct"], width=5).pack(side="left")
-
-        # --- calidad y doble cara
-        f = ttk.LabelFrame(izq, text="Calidad y doble cara", padding=6)
-        f.pack(fill="x", pady=(8, 0))
-        fila = ttk.Frame(f)
-        fila.pack(fill="x")
-        ttk.Checkbutton(fila, text="Incluir anotaciones (resaltados, notas, firmas)",
-                        variable=self.v["anotaciones"]).pack(side="left")
-        ttk.Checkbutton(f, text="Numerar hojas en la esquina (para juntarlas en orden)",
-                        variable=self.v["numerar"]).pack(anchor="w", pady=(3, 0))
-        fila = ttk.Frame(f)
+        fila = ttk.Frame(c)
         fila.pack(fill="x", pady=(4, 0))
         ttk.Label(fila, text="Calidad:").pack(side="left")
         ttk.Combobox(fila, textvariable=self.v["calidad"], state="readonly", width=18,
                      values=["Borrador (150 ppp)", "Normal (300 ppp)", "Alta (600 ppp)"]).pack(side="left", padx=4)
-        fila = ttk.Frame(f)
-        fila.pack(fill="x", pady=(4, 0))
-        ttk.Label(fila, text="Doble cara:").pack(side="left")
-        self.cb_duplex = ttk.Combobox(fila, state="readonly", width=34, values=[
-            "Una sola cara", "Automática – voltear por borde largo",
-            "Automática – voltear por borde corto", "Manual (te aviso cuándo voltear)"])
-        self.cb_duplex.current(0)
-        self.cb_duplex.pack(side="left", padx=4)
-        self.cb_duplex.bind("<<ComboboxSelected>>", lambda e: self._set_duplex())
-        self.chk_rev = ttk.Checkbutton(f, text="Manual: imprimir reversos en orden inverso",
-                                       variable=self.v["reversos_inv"])
-        self.chk_rev.pack(anchor="w", pady=(3, 0))
+        ttk.Checkbutton(c, text="Incluir anotaciones (resaltados, notas, firmas)",
+                        variable=self.v["anotaciones"]).pack(anchor="w", pady=(4, 0))
+        ttk.Checkbutton(c, text="Numerar hojas en la esquina (para juntarlas en orden)",
+                        variable=self.v["numerar"]).pack(anchor="w", pady=(3, 0))
+        if self._cfg_inicial().get("imprimir_mas_abierto"):
+            self._plegar_mas(guardar=False)
 
         # --- vista previa
         cab = tk.Frame(der, bg=C["app"])
@@ -393,7 +422,7 @@ class VentanaImprimir(tk.Toplevel):
         self.lbl_vista.pack(side="right")
         ttk.Button(cab, text="◀", width=3, style="App.TButton", command=lambda: self._mover_vista(-1)).pack(
             side="right")
-        marco = ui.Panel(der, bg=C["lienzo"], padx=0, pady=0, radio=18, llenar=True)    # vista previa redondeada
+        marco = ui.Panel(der, bg=C["lienzo"], padx=0, pady=0, radio=ui.RADIO_GR, llenar=True)    # vista previa redondeada
         marco.pack(fill="both", expand=True, pady=8)
         self.cv = tk.Canvas(marco.cuerpo, bg=C["lienzo"], highlightthickness=0)
         self.cv.pack(fill="both", expand=True)
@@ -531,7 +560,7 @@ class VentanaImprimir(tk.Toplevel):
             sel = val == actual
             cv.delete("all")
             fondo = C["goma2"] if sel else C["suave"]
-            ui.rect_redondeado(cv, 2, 2, 102, 84, 14, fill=fondo, outline=C["goma"] if sel else C["borde"],
+            ui.rect_redondeado(cv, 2, 2, 102, 84, ui.RADIO_MED, fill=fondo, outline=C["goma"] if sel else C["borde"],
                                width=2 if sel else 1)
             color = C["goma"] if sel else C["texto2"]
             if val in ("vertical", "auto"):
@@ -633,7 +662,7 @@ class VentanaImprimir(tk.Toplevel):
 
     def _aviso_impresoras(self, texto):
         self.lbl_err_imp.config(text="⚠ " + texto)
-        self.lbl_err_imp.pack(anchor="w", fill="x", pady=(4, 0), after=self.chk_dos)
+        self.lbl_err_imp.pack(anchor="w", fill="x", pady=(4, 0), after=self._ancla_bn)
         if hasattr(self, "lbl_err_s"):
             self.lbl_err_s.config(text="⚠ " + texto)
             self.lbl_err_s.pack(anchor="w", fill="x", pady=(6, 0), after=self.cb_imp_s.master)
@@ -665,13 +694,14 @@ class VentanaImprimir(tk.Toplevel):
 
     def _mostrar_color(self):
         if self.v["modo_color"].get().startswith("Por rangos"):
-            self.f_rcolor.pack(fill="x", before=self.f_subconj)
+            self.f_rcolor.pack(fill="x", after=self.f_color)
             for w in self.f_rango_normal.winfo_children():
                 try:
                     w.state(["disabled"])
                 except (AttributeError, tk.TclError):
                     pass
-            self.lbl_rango_ej.configure(text="En «Por rangos» se usan las páginas que escribas abajo.")
+            self.lbl_rango_ej.configure(text="Con «Por rangos» se imprimen las páginas que escribas abajo.")
+            self.lbl_rango_ej.pack(anchor="w", pady=(2, 0), after=self.f_rango_normal)
         else:
             self.f_rcolor.pack_forget()
             for w in self.f_rango_normal.winfo_children():
@@ -679,7 +709,53 @@ class VentanaImprimir(tk.Toplevel):
                     w.state(["!disabled"])
                 except (AttributeError, tk.TclError):
                     pass
-            self.lbl_rango_ej.configure(text="Ej.: 4-20, 40-60  ·  1, 3, 5  ·  10- (de la 10 al final)")
+            self.lbl_rango_ej.pack_forget()
+
+    def _mostrar_lnk_todas(self):
+        if self.v["poster_hojas"].get().strip():
+            self.lnk_todas.pack(side="left", padx=(8, 0))
+        else:
+            self.lnk_todas.pack_forget()
+
+    def _plegar_mas(self, guardar=True):
+        """Abre o cierra «Papel, calidad y más» (cerrado solo se ve un resumen de una línea)."""
+        abierto = not self.f_mas_cuerpo.winfo_manager()
+        if abierto:
+            self.f_mas_cuerpo.pack(fill="x")
+        else:
+            self.f_mas_cuerpo.pack_forget()
+        self.lbl_mas_flecha.configure(text="▾" if abierto else "▸")
+        self.lbl_mas_acc.configure(text="Ocultar" if abierto else "Cambiar")
+        self._resumen_mas()
+        if guardar:
+            cfg = self._cfg_inicial()
+            if hasattr(self.master, "guardar_config"):
+                cfg["imprimir_mas_abierto"] = abierto
+                try:
+                    self.master.guardar_config()
+                except Exception:
+                    pass
+
+    def _resumen_mas(self):
+        v = self.v
+        if self.f_mas_cuerpo.winfo_manager():
+            self.lbl_mas.configure(text="")
+            return
+        papel = v["papel"].get().split("(")[0].strip()
+        esc = {"ajustar": "ajustar a la hoja", "real": "tamaño real"}.get(v["escala"].get())
+        if esc is None:
+            try:
+                esc = f"{int(v['escala_pct'].get())} %"
+            except (tk.TclError, ValueError):
+                esc = "%"
+        orient = v["orientacion"].get()
+        partes = [papel, orient if orient != "auto" else "orientación auto", esc,
+                  v["calidad"].get().split("(")[0].strip().lower()]
+        if not v["anotaciones"].get():
+            partes.append("sin anotaciones")
+        if v["numerar"].get():
+            partes.append("hojas numeradas")
+        self.lbl_mas.configure(text=" · ".join(partes))
 
     def _recordar_poster(self):
         """Guarda cómo se hizo el último póster (medida o hojas) para la próxima vez."""
@@ -715,7 +791,7 @@ class VentanaImprimir(tk.Toplevel):
         if not p:
             return
         cols, filas = p["cols"], p["filas"]
-        W, H = 180, 120
+        W, H = int(cv.cget("width")), int(cv.cget("height"))
         lado = min((W - 4) / cols, (H - 4) / filas)
         x0 = (W - lado * cols) / 2
         y0 = (H - lado * filas) / 2
@@ -757,10 +833,8 @@ class VentanaImprimir(tk.Toplevel):
         self.v["poster_preset"].set(f"{c} × {f}" if c == f and 2 <= c <= 12 else "Personalizado")
 
     def _mostrar_opciones_modo(self):
-        self.f_nup.pack_forget()
-        self.f_fol.pack_forget()
-        self.f_libro.pack_forget()
-        self.f_poster.pack_forget()
+        for fr in (self.f_nup, self.f_fol, self.f_libro, self.f_poster, self.f_lectura):
+            fr.pack_forget()
         m = self.v["modo"].get()
         if m == "libro":
             self.f_libro.pack(fill="x", pady=(6, 0))
@@ -778,6 +852,46 @@ class VentanaImprimir(tk.Toplevel):
             if self.cb_duplex.current() == 0:      # un folleto casi siempre va a doble cara
                 self.cb_duplex.current(2)
                 self._set_duplex()
+        if m in ("libro", "folleto"):              # una sola casilla para los dos
+            self.f_lectura.pack(fill="x", pady=(4, 0))
+        self._ajustar_por_modo()
+
+    def _ajustar_por_modo(self):
+        """Esconde lo que no aplica, para que no haya opciones que se contradigan:
+        · doble cara manual ya imprime frentes y reversos por su cuenta → sin «impares/pares» ni «al revés»;
+        · libro y folleto ordenan las páginas y usan hoja horizontal → sin «al revés» y orientación fija."""
+        if not hasattr(self, "cb_orient") or not hasattr(self, "lbl_mas"):
+            return
+        m, dup = self.v["modo"].get(), self.v["duplex"].get()
+        if dup == "manual":
+            if self.v["subconjunto"].get() != "todas":
+                self.v["subconjunto"].set("todas")
+            if self.v["inverso"].get():
+                self.v["inverso"].set(False)
+            self.f_subconj.pack_forget()
+            self.chk_rev.pack(anchor="w", pady=(3, 0), after=self.f_duplex)
+        else:
+            if not self.f_subconj.winfo_manager():
+                self.f_subconj.pack(side="left", padx=(14, 0))
+            self.chk_rev.pack_forget()
+        fijo = m in ("libro", "folleto")
+        self.chk_inverso.state(["disabled"] if fijo else ["!disabled"])
+        if fijo:
+            self.cb_orient.pack_forget()
+            self.lbl_orient_fija.configure(text=f"horizontal (la decide el {m})")
+            self.lbl_orient_fija.pack(side="left", padx=4, before=self._hermano_siguiente(self.cb_orient))
+        elif not self.cb_orient.winfo_manager():
+            self.lbl_orient_fija.pack_forget()
+            self.cb_orient.pack(side="left", padx=4, after=self._hermano_anterior(self.cb_orient))
+        self._resumen_mas()
+
+    def _hermano_anterior(self, w):
+        hijos = w.master.pack_slaves()
+        return hijos[0]
+
+    def _hermano_siguiente(self, w):
+        hijos = [h for h in w.master.pack_slaves() if h is not self.lbl_orient_fija]
+        return hijos[1] if len(hijos) > 1 else hijos[0]
 
     def _set_duplex(self):
         self.v["duplex"].set(["no", "largo", "corto", "manual"][self.cb_duplex.current()])
@@ -846,6 +960,7 @@ class VentanaImprimir(tk.Toplevel):
 
     def _actualizar(self):
         self._pendiente = None
+        self._resumen_mas()
         op = self._leer_opciones()
         try:
             if self.trabajo:
@@ -1138,8 +1253,10 @@ class VentanaGuia(tk.Toplevel):
                  anchor="w").pack(fill="x", padx=22, pady=(18, 0))
         tk.Label(self, text=f"{titulo_doc}\n{resumen}", bg=C["barra"], fg=C["texto2"], font=F(10),
                  anchor="w", justify="left").pack(fill="x", padx=22, pady=(2, 10))
-        cuerpo = tk.Frame(self, bg=C["app"], highlightthickness=1, highlightbackground=C["borde"])
-        cuerpo.pack(fill="both", expand=True, padx=22)
+        marco = ui.Panel(self, bg=C["app"], radio=ui.RADIO_MED, padx=2, pady=2, sombra=True, borde=False,
+                         llenar=True)
+        marco.pack(fill="both", expand=True, padx=22)
+        cuerpo = marco.cuerpo
         cv = tk.Canvas(cuerpo, bg=C["app"], highlightthickness=0)
         sb = ttk.Scrollbar(cuerpo, orient="vertical", command=cv.yview)
         cv.configure(yscrollcommand=sb.set)

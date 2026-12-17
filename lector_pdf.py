@@ -248,21 +248,23 @@ class LectorPDF(Base):
                       bg=C["barra"]).pack(side="left")
 
     def _pestana(self, ico, texto, cmd, al_cerrar=None, padre=None, marca=None, padx=12):
+        """Pestaña en forma de píldora: la activa se rellena con el color de acento suave, las demás
+        quedan sin fondo (se ilumina al pasar el mouse)."""
         f = tk.Frame(padre or self.pestanas, bg=C["barra"], cursor="hand2", padx=2)
-        cuerpo = tk.Frame(f, bg=C["barra"], padx=padx)
-        cuerpo.pack(fill="x", expand=True, pady=8)
+        pan = ui.Panel(f, bg=C["barra"], radio=ui.PILDORA, padx=max(2, padx - 6), pady=1, sombra=False,
+                       borde=False, cursor="hand2")
+        pan.pack(fill="x", expand=True, pady=6)
+        cuerpo = pan.cuerpo
         i = tk.Label(cuerpo, text=icono(ico), font=fuente_icono(11), bg=C["barra"], fg=C["texto2"])
-        i.pack(side="left", pady=6)
+        i.pack(side="left", pady=3)
         t = tk.Label(cuerpo, text=texto, font=F(10, "bold"), bg=C["barra"], fg=C["texto2"])
         t.pack(side="left", padx=(6, 0))
-        linea = tk.Frame(f, bg=C["barra"], height=3)
-        linea.pack(side="bottom", fill="x")
-        partes = [f, cuerpo, i, t]
+        partes = [f, cuerpo, i, t, pan]
         f.marca = None
-        if marca:                                  # «✓ Impreso»: ya salió por la impresora
-            m = tk.Label(cuerpo, text=marca, font=F(8, "bold"), bg=C["ok2"], fg=C["ok"], padx=6, pady=1)
+        if marca:                                  # «✓ Impreso»: ya salió por la impresora (etiqueta píldora)
+            m = ui.Pildora(cuerpo, marca, fg=C["ok"], bg=C["ok2"], tam=8, padx=7, pady=1, cursor="hand2",
+                           comando=cmd)
             m.pack(side="left", padx=(8, 0))
-            m.bind("<Button-1>", lambda e: cmd())
             f.marca = m
         if al_cerrar:
             x = tk.Label(cuerpo, text=icono("cerrar"), font=fuente_icono(8), bg=C["barra"], fg=C["texto3"],
@@ -271,11 +273,29 @@ class LectorPDF(Base):
             x.bind("<Button-1>", lambda e: (al_cerrar(), "break")[1])
             x.bind("<Enter>", lambda e: x.configure(fg=C["rojo"]))
             x.bind("<Leave>", lambda e: x.configure(fg=C["texto3"]))
-            partes.append(x)
-        for w in partes[:4]:
+        f.activa = False
+
+        def entra(_):
+            if not f.activa:
+                pan.configure_fondo(C["hover"])
+
+        def sale(_):
+            x_, y_ = f.winfo_pointerxy()
+            dentro = f.winfo_containing(x_, y_)
+            if not f.activa and not (dentro is not None and str(dentro).startswith(str(f))):
+                pan.configure_fondo(C["barra"])
+        for w in partes:
             w.bind("<Button-1>", lambda e: cmd())
-        f.partes, f.linea, f.lbl = partes, linea, t
+            w.bind("<Enter>", entra, add="+")
+            w.bind("<Leave>", sale, add="+")
+        f.partes, f.lbl, f.panel = partes, t, pan
         return f
+
+    def _activar_pestana(self, tab, activa):
+        tab.activa = activa
+        tab.panel.configure_fondo(C["goma2"] if activa else C["barra"])
+        for w in tab.partes[2:4]:
+            w.configure(fg=C["goma"] if activa else C["texto2"])
 
     # ---------------------------------------------------------------- pestañas de documentos
     def _nombre_doc(self, d):
@@ -301,7 +321,7 @@ class LectorPDF(Base):
 
     def _medir_pestana(self, texto, marca, fuente):
         """Ancho aproximado de una pestaña (sin crearla): margen + ícono + texto + marca + tache."""
-        ancho = 2 * 2 + 2 * self._pad_tab + 22 + 6 + fuente.measure(texto) + 28
+        ancho = 2 * 2 + 2 * self._pad_tab + 22 + 6 + fuente.measure(texto) + 28 + 10
         if marca:
             ancho += 8 + 12 + fuente.measure(marca) * 0.85
         return ancho
@@ -364,20 +384,16 @@ class LectorPDF(Base):
             self.tabs_docs.append(t)
         ocultas = [docs[k] for k in range(len(docs)) if k not in visibles]
         if ocultas:
-            self.btn_mas_tabs = tk.Label(self.pestanas, text=f"+{len(ocultas)} ▾", font=F(10, "bold"),
-                                         bg=C["suave"], fg=C["texto"], padx=10, pady=4, cursor="hand2")
-            self.btn_mas_tabs.pack(side="left", padx=(6, 0), pady=14)
-            self.btn_mas_tabs.bind("<Button-1>", lambda e: self._menu_mas_tabs(ocultas))
+            self.btn_mas_tabs = ui.Pildora(self.pestanas, f"+{len(ocultas)} ▾", fg=C["texto"], bg=C["suave"],
+                                           tam=10, padx=12, pady=5, cursor="hand2",
+                                           comando=lambda: self._menu_mas_tabs(ocultas))
+            self.btn_mas_tabs.pack(side="left", padx=(6, 0), pady=12)
             ui.Tooltip(self.btn_mas_tabs, "Más documentos abiertos")
         pares = [(self.tab_inicio, self.vista_actual == "inicio"),
                  (self.tab_config, self.vista_actual == "config")] + \
                 [(t, self.vista_actual == "visor" and t.doc_ref is self.actual) for t in self.tabs_docs]
         for tab, activa in pares:
-            for w in tab.partes[1:]:
-                if w is not tab.marca:
-                    w.configure(bg=C["goma2"] if activa else C["barra"])
-            for w in tab.partes[2:4]:
-                w.configure(fg=C["goma"] if activa else C["texto2"])
+            self._activar_pestana(tab, activa)
         for bt in self.btns_doc:
             bt.set_habilitado(bool(self.doc))
 
@@ -599,7 +615,7 @@ class LectorPDF(Base):
         self._rueda_inicio = rueda
 
         # --- 1. saludo + barra para abrir (como la barra de escaneo del punto de venta)
-        panel_hero = ui.Panel(centro, bg=C["vidrio"], padx=26, pady=20, radio=24)
+        panel_hero = ui.Panel(centro, bg=C["vidrio"], padx=26, pady=20, radio=ui.RADIO_GR)
         panel_hero.pack(fill="x")
         hero = panel_hero.cuerpo
         fila = tk.Frame(hero, bg=C["vidrio"])
@@ -672,7 +688,7 @@ class LectorPDF(Base):
         abajo = tk.Frame(centro, bg=C["app"])
         abajo.pack(fill="x", pady=(ui.E(14), 0))
         abajo.grid_columnconfigure(0, weight=1)
-        panel_rec = ui.Panel(abajo, bg=C["vidrio"], padx=20, pady=16, radio=24)
+        panel_rec = ui.Panel(abajo, bg=C["vidrio"], padx=20, pady=16, radio=ui.RADIO_GR)
         panel_rec.grid(row=0, column=0, sticky="new")
         izq = panel_rec.cuerpo
         cab = tk.Frame(izq, bg=C["vidrio"])
@@ -824,11 +840,11 @@ class LectorPDF(Base):
 
     def _tarjeta_reciente(self, padre, r):
         existe = os.path.exists(r["ruta"])
-        panel = ui.Panel(padre, bg=C["barra"], padx=8, pady=8, radio=18, cursor="hand2" if existe else "")
+        panel = ui.Panel(padre, bg=C["barra"], padx=8, pady=8, radio=ui.RADIO_MED, cursor="hand2" if existe else "")
         f = panel.cuerpo
         lienzo = tk.Canvas(f, width=150, height=150, bg=C["barra"], highlightthickness=0)
         lienzo.pack()
-        ui.rect_redondeado(lienzo, 1, 1, 149, 149, 8, fill=C["suave"], outline="", tags="hoja")
+        ui.rect_redondeado(lienzo, 1, 1, 149, 149, ui.RADIO_CH, fill=C["suave"], outline="", tags="hoja")
         lienzo.create_text(75, 75, text="PDF" if existe else "No se\nencontró", fill=C["texto3"],
                            font=F(12 if existe else 9, "bold"), justify="center", tags="txt")
         nombre = os.path.basename(r["ruta"])
@@ -1057,7 +1073,8 @@ class LectorPDF(Base):
         self.cv = tk.Canvas(self.centro, bg=C["lienzo"], highlightthickness=0)
         sx = ttk.Scrollbar(self.centro, orient="horizontal", command=self.cv.xview)
         sy = ttk.Scrollbar(self.centro, orient="vertical", command=self.cv.yview)
-        self.cv.configure(xscrollcommand=sx.set, yscrollcommand=sy.set)
+        self.cv.configure(xscrollcommand=lambda a, b: (sx.set(a, b), self._fondo_flotantes()),
+                          yscrollcommand=lambda a, b: (sy.set(a, b), self._fondo_flotantes()))
         sy.pack(side="right", fill="y")
         sx.pack(side="bottom", fill="x")
         self.cv.pack(side="left", fill="both", expand=True)
@@ -1195,7 +1212,10 @@ class LectorPDF(Base):
 
     # --- pastilla flotante de navegación / zoom
     def _pastilla(self):
-        p = self.pastilla = tk.Frame(self.centro, bg=C["barra"], highlightthickness=1, highlightbackground=C["sombra"])
+        # cápsula flotante con sombra (antes era un rectángulo con línea de contorno)
+        self.pastilla = ui.Panel(self.centro, bg=C["barra"], radio=ui.PILDORA, padx=10, pady=2, sombra=True,
+                                 borde=True)
+        p = self.pastilla.cuerpo
         kw = dict(bg=C["barra"], tam=11, padx=6, pady=5, lado_tip="arriba")
         ui.BotonIcono(p, "arriba", lambda: self.ir(self.pagina - 1), tip="Página anterior  (RePág)", **kw).pack(side="left", padx=(4, 0))
         self.var_pag = tk.StringVar(value="1")
@@ -1227,8 +1247,9 @@ class LectorPDF(Base):
 
     # --- barra de búsqueda flotante
     def _barra_busqueda(self):
-        b = self.f_busq = tk.Frame(self.centro, bg=C["barra"], highlightthickness=1, highlightbackground=C["sombra"],
-                                   padx=6, pady=6)
+        self.f_busq = ui.Panel(self.centro, bg=C["barra"], radio=ui.RADIO_MED, padx=2, pady=2,
+                                 sombra=True, borde=True)          # tarjeta flotante con sombra
+        b = self.f_busq.cuerpo
         tk.Label(b, text=icono("buscar"), font=fuente_icono(11), bg=C["barra"], fg=C["texto2"]).pack(side="left", padx=(4, 6))
         self.var_buscar = tk.StringVar()
         self.ent_buscar = tk.Entry(b, textvariable=self.var_buscar, width=26, relief="flat", font=F(10),
@@ -1270,6 +1291,7 @@ class LectorPDF(Base):
         if busqueda:
             self.f_busq.place(relx=1.0, x=-24, y=66 if propiedades else 14, anchor="ne")
             self.f_busq.lift()
+        self.after(30, self._fondo_flotantes)
 
     def cerrar_busqueda(self):
         self._busq_vis = False
@@ -1286,8 +1308,9 @@ class LectorPDF(Base):
 
     # --- barra contextual de herramienta (color, ayuda, listo)
     def _barra_propiedades(self):
-        b = self.f_prop = tk.Frame(self.centro, bg=C["barra"], highlightthickness=1, highlightbackground=C["sombra"],
-                                   padx=10, pady=6)
+        self.f_prop = ui.Panel(self.centro, bg=C["barra"], radio=ui.RADIO_MED, padx=6, pady=2,
+                                 sombra=True, borde=True)          # tarjeta flotante con sombra
+        b = self.f_prop.cuerpo
         self.lbl_prop_ico = tk.Label(b, font=fuente_icono(12), bg=C["goma2"], fg=C["goma"], padx=5, pady=2)
         self.lbl_prop_ico.pack(side="left")
         self.lbl_prop = tk.Label(b, text="", bg=C["barra"], fg=C["texto"], font=F(10))
@@ -1304,7 +1327,7 @@ class LectorPDF(Base):
         cambiar = tk.Label(self.f_firma_ops, text="Cambiar firma", bg=C["barra"], fg=C["azul"], font=F(9, "bold"), cursor="hand2")
         cambiar.pack(side="left")
         cambiar.bind("<Button-1>", lambda e: self.dibujar_firma())
-        self.btn_listo = ui.BotonPrimario(b, "Listo", lambda: self.set_modo("ver"), tam=9, padx=14, pady=4, radio=8)
+        self.btn_listo = ui.BotonPrimario(b, "Listo", lambda: self.set_modo("ver"), tam=9, padx=14, pady=4, radio=ui.RADIO_CH)
         self.btn_listo.pack(side="right", padx=(10, 0))
         self._pintar_muestras()
 
@@ -1794,6 +1817,25 @@ class LectorPDF(Base):
         if self.doc:
             self.pastilla.place(relx=0.5, rely=1.0, y=-26, anchor="s")
             self.pastilla.lift()
+            self.after_idle(self._fondo_flotantes)
+
+    def _fondo_flotantes(self):
+        """Las tarjetas flotantes (cápsula de zoom, buscar, resaltar) son redondas: lo que se ve en sus
+        esquinas debe ser lo que tienen detrás — la hoja blanca o la mesa gris."""
+        tam = getattr(self, "_tam_pix", None)
+        origen = getattr(self, "_origen", None)
+        for f in (getattr(self, "pastilla", None), getattr(self, "f_busq", None), getattr(self, "f_prop", None)):
+            if f is None or not f.winfo_ismapped():
+                continue
+            color = C["lienzo"]
+            if tam and origen and self._img_pagina is not None:
+                x = self.cv.canvasx(f.winfo_x())
+                y = self.cv.canvasy(f.winfo_y())
+                w, h = f.winfo_width(), f.winfo_height()
+                px, py = origen
+                if px <= x and x + w <= px + tam[0] and py <= y and y + h <= py + tam[1]:
+                    color = "#FFFFFF"                      # encima de la hoja
+            f.fondo_detras(color)
 
     def _a_lienzo(self, rect):
         page = self.doc[self.pagina]
@@ -1849,7 +1891,7 @@ class LectorPDF(Base):
                 _, tw, th = self._tam_mini(i)
                 x = (AN - tw) // 2
                 # fondo de selección redondeado (invisible hasta que la página es la actual)
-                ui.rect_redondeado(cv, x - 8, y - 8, x + tw + 8, y + th + 30, 12, outline="", fill=C["panel"],
+                ui.rect_redondeado(cv, x - 8, y - 8, x + tw + 8, y + th + 30, ui.RADIO_MED, outline="", fill=C["panel"],
                                    tags=(f"borde{i}",))
                 cv.create_rectangle(x, y + 2, x + tw + 2, y + th + 3, fill=sombra, outline="",
                                     tags=(f"sombra{i}",))
@@ -1859,7 +1901,7 @@ class LectorPDF(Base):
                 if imgs[i] is not None:
                     cv.itemconfigure(f"im{i}", image=imgs[i])
                 ancho_p = 12 + 7 * len(str(i + 1))                    # número de página en una «píldora»
-                ui.rect_redondeado(cv, CX - ancho_p / 2, y + th + 8, CX + ancho_p / 2, y + th + 24, 8,
+                ui.rect_redondeado(cv, CX - ancho_p / 2, y + th + 8, CX + ancho_p / 2, y + th + 24, ui.PILDORA,
                                    fill=C["suave"], outline="", tags=(f"pill{i}",))
                 cv.create_text(CX, y + th + 16, text=str(i + 1), font=fuente_num,
                                fill=C["texto2"], tags=(f"num{i}",))
@@ -2861,9 +2903,12 @@ class VentanaTexto(tk.Toplevel):
         tk.Label(self, text=titulo, bg=C["barra"], fg=C["texto"], font=F(13, "bold"), anchor="w").pack(fill="x", padx=20, pady=(16, 8))
         pie = tk.Frame(self, bg=C["barra"])
         pie.pack(side="bottom", fill="x", padx=20, pady=12)
-        cuerpo = tk.Frame(self, bg=C["barra"], highlightthickness=1, highlightbackground=C["borde"])
-        cuerpo.pack(fill="both", expand=True, padx=20)
-        t = tk.Text(cuerpo, wrap="word", font=F(10), padx=14, pady=12, relief="flat", bg=C["barra"],
+        marco = ui.Panel(self, bg=C["campo"], radio=ui.RADIO_MED, padx=2, pady=2, sombra=True, borde=False,
+                         llenar=True)
+        marco.pack(fill="both", expand=True, padx=20)
+        cuerpo = marco.cuerpo
+        t = tk.Text(cuerpo, wrap="word", font=F(10), padx=14, pady=12, relief="flat", bg=C["campo"],
+                    highlightthickness=0, bd=0,
                     fg=C["texto"], spacing1=2, spacing3=2, insertbackground=C["texto"])
         sb = ttk.Scrollbar(cuerpo, command=t.yview)
         t.configure(yscrollcommand=sb.set)

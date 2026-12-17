@@ -233,9 +233,9 @@ def mostrar_bienvenida():
     cv = tk.Canvas(raiz, width=w, height=h, bg=fondo, highlightthickness=0)
     cv.pack()
     for i in (6, 4, 2):                            # sombra suave
-        ui.rect_redondeado(cv, 8 - i // 2, 8 + i // 2, w - 8 + i // 2, h - 8 + i, 26,
+        ui.rect_redondeado(cv, 8 - i // 2, 8 + i // 2, w - 8 + i // 2, h - 8 + i, ui.RADIO_GR + 2,
                            fill=ui.mezcla(C["app"], "#000000", 0.05 * (7 - i)), outline="")
-    ui.rect_redondeado(cv, 8, 8, w - 8, h - 10, 24, fill=C["barra"], outline=C["borde"])
+    ui.rect_redondeado(cv, 8, 8, w - 8, h - 10, ui.RADIO_GR, fill=C["barra"], outline=C["borde"])
     # la goma de borrar (rosa con funda azul), dibujada sin imágenes
     gx, gy, gw, gh = w / 2 - 46 * esc, 46 * esc, 92 * esc, 58 * esc
     ui.rect_redondeado(cv, gx, gy, gx + gw, gy + gh, 16 * esc, fill="#E5547D", outline="")

@@ -1394,7 +1394,7 @@ class VentanaHistorial(_Base):
         ttk.Button(barra, text="Exportar a Excel…", command=self._exportar).pack(side="right", padx=8)
 
         # totales (tipo ticket, en una franja)
-        p_tot = ui.Panel(self, bg=C["suave"], padx=22, pady=10, radio=18, sombra=False, borde=False)
+        p_tot = ui.Panel(self, bg=C["suave"], padx=22, pady=10, radio=ui.RADIO_MED, sombra=False, borde=False)
         p_tot.pack(fill="x", padx=22, pady=(4, 8))
         tot = p_tot.cuerpo
         self.lbl_tot = {}

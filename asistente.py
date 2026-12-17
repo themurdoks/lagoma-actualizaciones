@@ -21,7 +21,7 @@ def tarjeta(padre, t, al_clic, grande=True, bg=None):
     """Tarjeta redondeada de una tarea (ícono en círculo, nombre y explicación)."""
     bg = bg or C["vidrio"]
     fuerte, suave = _colores(t)
-    p = ui.Panel(padre, bg=bg, padx=18 if grande else 14, pady=12 if grande else 9, radio=22, cursor="hand2")
+    p = ui.Panel(padre, bg=bg, padx=18 if grande else 14, pady=12 if grande else 9, radio=ui.RADIO_MED, cursor="hand2")
     f = p.cuerpo
     d = 48 if grande else 40
     cv = tk.Canvas(f, width=d, height=d, bg=bg, highlightthickness=0)
@@ -132,8 +132,9 @@ class VentanaAsistente(tk.Toplevel):
                                                                                                  pady=(8, 0))
         tk.Label(m, text="Paso 2 de 2 · Así funciona:", bg=C["app"], fg=C["texto2"], font=F(12), anchor="w").pack(
             fill="x", pady=(2, 14))
-        caja = tk.Frame(m, bg=C["barra"], highlightthickness=1, highlightbackground=C["borde"], padx=24, pady=18)
-        caja.pack(fill="x")
+        tarjeta = ui.Panel(m, bg=C["barra"], radio=ui.RADIO_MED, padx=20, pady=14, sombra=True, borde=False)
+        tarjeta.pack(fill="x")
+        caja = tarjeta.cuerpo
         for n, p in enumerate(t.pasos, 1):
             fila = tk.Frame(caja, bg=C["barra"])
             fila.pack(fill="x", pady=6)

@@ -532,6 +532,12 @@ def aplicar_tema(raiz):
         estilo_redondeado(raiz, st)
     except Exception:
         pass                                          # si algo falla, quedan los controles rectos de siempre
+    # selector chico (p. ej. Diseño en la ventana de imprimir: 5 opciones en un solo renglón)
+    st.layout("SegChico.TRadiobutton", st.layout("Seg.TRadiobutton"))
+    st.configure("SegChico.TRadiobutton", font=F(9, "bold"), padding=(9, 5), background=C["suave"],
+                 indicatorsize=0, indicatormargin=0, foreground=C["texto2"])
+    st.map("SegChico.TRadiobutton", background=[("selected", C["barra"]), ("active", C["hover"])],
+           foreground=[("selected", C["goma"])])
     raiz.option_add("*TCombobox*Listbox.font", F(11))
     raiz.option_add("*TCombobox*Listbox.background", C["campo"])
     raiz.option_add("*TCombobox*Listbox.foreground", C["texto"])
@@ -600,6 +606,30 @@ def _png_flecha(tam, color, arriba=False, fondo=None):
     return ruta
 
 
+def _png_pildora(dims, grosor, color, fondo, vertical=True):
+    """Barra delgada con puntas redondas (la parte que se arrastra de la barra de desplazamiento)."""
+    import hashlib
+    ancho, alto = dims
+    clave = hashlib.md5(f"pild{ancho}x{alto}{grosor}{color}{fondo}{vertical}v1".encode()).hexdigest()[:16]
+    ruta = os.path.join(os.path.expanduser("~"), ".lector_pdf_plus", "cache", "ctl", clave + ".png")
+    if os.path.exists(ruta):
+        return ruta
+    from PIL import Image, ImageDraw
+    k = 4
+    im = Image.new("RGB", (ancho * k, alto * k), fondo)
+    d = ImageDraw.Draw(im)
+    if vertical:
+        x0 = (ancho - grosor) / 2 * k
+        d.rounded_rectangle((x0, 1 * k, x0 + grosor * k, alto * k - 1 * k), radius=grosor * k / 2, fill=color)
+    else:
+        y0 = (alto - grosor) / 2 * k
+        d.rounded_rectangle((1 * k, y0, ancho * k - 1 * k, y0 + grosor * k), radius=grosor * k / 2, fill=color)
+    im = im.resize((ancho, alto), Image.LANCZOS)
+    os.makedirs(os.path.dirname(ruta), exist_ok=True)
+    im.save(ruta)
+    return ruta
+
+
 def _foto(raiz, *args, **kw):
     img = tk.PhotoImage(master=raiz, file=_png_redondeado(*args, **kw))
     _IMG_TTK.append(img)
@@ -609,7 +639,7 @@ def _foto(raiz, *args, **kw):
 def estilo_redondeado(raiz, st):
     """Botones, campos de texto, listas desplegables y marcos con esquinas redondeadas en TODAS las ventanas."""
     esc = max(1.0, raiz.winfo_fpixels("1i") / 96)
-    r = round(8 * esc)
+    r = round(RADIO_CH * esc)
     n = 2 * r + 6
     b = r + 2                                         # borde que no se estira (las esquinas)
 
@@ -622,16 +652,19 @@ def estilo_redondeado(raiz, st):
     # --- botones normales y principales
     normal, activo, presion, apagado = imgs([(C["suave"], C["borde"]), (C["hover"], mezcla(C["borde"], C["texto"], 0.15)),
                                              (C["borde"], C["borde"]), (C["suave"], C["suave"])])
+    enfoque = _foto(raiz, W, H, r, C["suave"], C["goma"], 2, None)        # al llegar con la tecla Tab
     st.element_create("Redondo.border", "image", normal, ("disabled", apagado), ("pressed", presion),
-                      ("active", activo), border=b, sticky="nsew", width=2 * b + 2, height=2 * b + 2, padding=(2, 1))
+                      ("active", activo), ("focus", enfoque), border=b, sticky="nsew", width=2 * b + 2, height=2 * b + 2, padding=(2, 1))
     st.layout("TButton", [("Redondo.border", {"sticky": "nsew", "children": [
         ("Button.padding", {"sticky": "nsew", "children": [("Button.label", {"sticky": "nsew"})]})]})])
     st.configure("TButton", background=C["barra"])       # color de las esquinas = el de la ventana
     st.map("TButton", background=[])
     a_n, a_a, a_p, a_d = imgs([(C["goma"], C["goma"]), (C["goma_hover"], C["goma_hover"]),
                                (C["goma_press"], C["goma_press"]), (C["zona_borde"], C["zona_borde"])])
+    anillo = mezcla(C["goma"], C["texto"], 0.55)       # contorno visible sobre el botón de color
+    a_f = _foto(raiz, W, H, r, C["goma"], anillo, 2, None)
     st.element_create("RedondoAcento.border", "image", a_n, ("disabled", a_d), ("pressed", a_p),
-                      ("active", a_a), border=b, sticky="nsew", width=2 * b + 2, height=2 * b + 2, padding=(2, 1))
+                      ("active", a_a), ("focus", a_f), border=b, sticky="nsew", width=2 * b + 2, height=2 * b + 2, padding=(2, 1))
     st.layout("Accent.TButton", [("RedondoAcento.border", {"sticky": "nsew", "children": [
         ("Button.padding", {"sticky": "nsew", "children": [("Button.label", {"sticky": "nsew"})]})]})])
     st.configure("Accent.TButton", background=C["barra"])
@@ -669,15 +702,17 @@ def estilo_redondeado(raiz, st):
     pares_b = [(C["suave"], C["borde"]), (C["hover"], mezcla(C["borde"], C["texto"], 0.15)),
                (C["borde"], C["borde"]), (C["suave"], C["suave"])]
     n2, ac2, pr2, ap2 = imgs(pares_b, fondo=C["app"])
+    fo2 = _foto(raiz, W, H, r, C["suave"], C["goma"], 2, C["app"])
     st.element_create("RedondoApp.border", "image", n2, ("disabled", ap2), ("pressed", pr2), ("active", ac2),
-                      border=b, sticky="nsew", width=2 * b + 2, height=2 * b + 2, padding=(2, 1))
+                      ("focus", fo2), border=b, sticky="nsew", width=2 * b + 2, height=2 * b + 2, padding=(2, 1))
     st.layout("App.TButton", [("RedondoApp.border", {"sticky": "nsew", "children": [
         ("Button.padding", {"sticky": "nsew", "children": [("Button.label", {"sticky": "nsew"})]})]})])
     pares_a = [(C["goma"], C["goma"]), (C["goma_hover"], C["goma_hover"]), (C["goma_press"], C["goma_press"]),
                (C["zona_borde"], C["zona_borde"])]
     n3, ac3, pr3, ap3 = imgs(pares_a, fondo=C["app"])
+    fo3 = _foto(raiz, W, H, r, C["goma"], anillo, 2, C["app"])
     st.element_create("RedondoAppAcento.border", "image", n3, ("disabled", ap3), ("pressed", pr3),
-                      ("active", ac3), border=b, sticky="nsew", width=2 * b + 2, height=2 * b + 2, padding=(2, 1))
+                      ("active", ac3), ("focus", fo3), border=b, sticky="nsew", width=2 * b + 2, height=2 * b + 2, padding=(2, 1))
     st.layout("App.Accent.TButton", [("RedondoAppAcento.border", {"sticky": "nsew", "children": [
         ("Button.padding", {"sticky": "nsew", "children": [("Button.label", {"sticky": "nsew"})]})]})])
     for estilo in ("App.TButton", "App.Accent.TButton"):
@@ -685,9 +720,28 @@ def estilo_redondeado(raiz, st):
         st.map(estilo, background=[])
 
     # --- marcos con título (secciones de la ventana de imprimir, etc.)
-    marco = _foto(raiz, round(420 * esc), round(200 * esc), r + 4, C["barra"], C["borde"])
+    marco = _foto(raiz, round(420 * esc), round(200 * esc), round(RADIO_MED * esc), C["barra"], C["borde"])
     st.element_create("Marco.border", "image", marco, border=r + 6, sticky="nsew", width=2 * r + 14, height=2 * r + 14, padding=(4, 3))
     st.layout("TLabelframe", [("Marco.border", {"sticky": "nsew"})])
+
+    # --- barras de desplazamiento delgadas y redondeadas (se engrosan un poco al pasar el mouse)
+    ancho_sb = round(12 * esc)
+    for o in ("Vertical", "Horizontal"):
+        vert = o == "Vertical"
+        largo = round(60 * esc)
+        dims = (ancho_sb, largo) if vert else (largo, ancho_sb)
+        normal_sb = tk.PhotoImage(master=raiz, file=_png_pildora(dims, round(5 * esc), C["scroll"], C["app"], vert))
+        activo_sb = tk.PhotoImage(master=raiz, file=_png_pildora(dims, round(8 * esc), C["scroll_hover"], C["app"],
+                                                                vert))
+        _IMG_TTK.extend([normal_sb, activo_sb])
+        borde_sb = (0, ancho_sb // 2 + 1) if vert else (ancho_sb // 2 + 1, 0)
+        st.element_create(f"Fina.{o}.Scrollbar.thumb", "image", normal_sb, ("active", activo_sb),
+                          ("pressed", activo_sb), border=borde_sb, sticky="nswe",
+                          width=ancho_sb if vert else ancho_sb + 2, height=ancho_sb + 2 if vert else ancho_sb)
+        st.layout(f"{o}.TScrollbar", [(f"{o}.Scrollbar.trough", {"sticky": "ns" if vert else "we", "children": [
+            (f"Fina.{o}.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
+        st.configure(f"{o}.TScrollbar", troughcolor=C["app"], bordercolor=C["app"], lightcolor=C["app"],
+                     darkcolor=C["app"], width=ancho_sb, arrowsize=0)
 
     # --- selector «Sencillo / Todas las opciones»: la opción elegida es una píldora
     s_n, s_sel, s_hov = imgs([(C["suave"], C["suave"]), (C["barra"], C["borde"]), (C["hover"], C["hover"])],
@@ -719,7 +773,8 @@ class Tooltip:
             self.win.attributes("-topmost", True)
         except tk.TclError:
             pass
-        tk.Label(self.win, text=self.texto, bg=C["toast"], fg="white", font=F(9), padx=9, pady=5).pack()
+        tk.Label(self.win, text=self.texto, bg=C["toast"], fg="white", font=F(9), padx=9, pady=5,
+                 wraplength=round(330 * ESCALA_TEXTO), justify="left").pack()
         self.win.update_idletasks()
         ww, wh = self.win.winfo_width(), self.win.winfo_height()
         W, H = self.w.winfo_width(), self.w.winfo_height()
@@ -736,40 +791,57 @@ class Tooltip:
             self.win = None
 
 
-class BotonIcono(tk.Frame):
-    """Botón plano con ícono (y texto opcional); activo = pastilla rosa goma como en el punto de venta."""
+class BotonIcono:
+    """Botón plano con ícono (y texto opcional). Al pasar el mouse o estar activo se resalta con una
+    forma de esquinas suaves (estilo Windows 11), no con un cuadro recto.
+    Se usa como un widget: .pack/.grid/.place/.destroy pasan al panel redondeado de adentro."""
 
     def __init__(self, padre, nombre_icono, comando=None, tip=None, texto=None, tam=14, bg=None,
                  lado_tip="abajo", fg=None, padx=8, pady=6, vertical=False):
         self.bg = bg or padre.cget("bg")
         self.fg = fg or C["texto2"]
-        super().__init__(padre, bg=self.bg, cursor="hand2", padx=padx, pady=pady)
+        radio = RADIO_MED if vertical else RADIO_CH
+        g = 2 + int(radio * 0.35)                        # lo que ya agrega la esquina del panel
+        self.panel = Panel(padre, bg=self.bg, radio=radio, padx=max(0, padx - g + 2),
+                           pady=max(0, pady - g + 2), sombra=False, borde=False, cursor="hand2")
+        c = self.panel.cuerpo
         self.activo, self.habilitado, self.comando = False, True, comando
-        self.ico = tk.Label(self, text=icono(nombre_icono), font=fuente_icono(tam), bg=self.bg, fg=self.fg)
+        self.ico = tk.Label(c, text=icono(nombre_icono), font=fuente_icono(tam), bg=self.bg, fg=self.fg)
         self.ico.pack(side="top" if vertical else "left")
         self.txt = None
         if texto:
             if vertical:                     # ícono arriba y su nombre abajo (riel de herramientas)
-                self.txt = tk.Label(self, text=texto, font=F(8), bg=self.bg, fg=self.fg)
+                self.txt = tk.Label(c, text=texto, font=F(8), bg=self.bg, fg=self.fg)
                 self.txt.pack(side="top", pady=(1, 0))
             else:
-                self.txt = tk.Label(self, text=texto, font=F(10, "bold"), bg=self.bg, fg=self.fg)
+                self.txt = tk.Label(c, text=texto, font=F(10, "bold"), bg=self.bg, fg=self.fg)
                 self.txt.pack(side="left", padx=(7, 0))
         for w in self._hijos():
             w.bind("<Button-1>", self._clic)
             w.bind("<Enter>", self._entra)
             w.bind("<Leave>", self._sale)
         if tip:
-            Tooltip(self, tip, lado_tip)
+            Tooltip(self.panel, tip, lado_tip)
+
+    # se comporta como widget
+    def __getattr__(self, nombre):
+        panel = self.__dict__.get("panel")
+        if panel is None:
+            raise AttributeError(nombre)
+        return getattr(panel, nombre)
+
+    def __str__(self):
+        return str(self.panel)
 
     def _hijos(self):
-        return [self, self.ico] + ([self.txt] if self.txt else [])
+        return [self.panel, self.panel.cuerpo, self.ico] + ([self.txt] if self.txt else [])
 
     def _pintar(self, bg, fg=None):
-        for h in self._hijos():
-            h.configure(bg=bg)
-            if fg and h is not self:
-                h.configure(fg=fg)
+        self.panel.configure_fondo(bg)
+        if fg:
+            for h in (self.ico, self.txt):
+                if h is not None:
+                    h.configure(fg=fg)
 
     def _clic(self, _):
         if self.habilitado and self.comando:
@@ -780,8 +852,8 @@ class BotonIcono(tk.Frame):
             self._pintar(C["hover"], C["texto"])
 
     def _sale(self, e):
-        x, y = self.winfo_pointerxy()
-        if self.winfo_containing(x, y) in self._hijos():
+        x, y = self.panel.winfo_pointerxy()
+        if self.panel.winfo_containing(x, y) in self._hijos():
             return
         if not self.activo:
             self._pintar(self.bg, self.fg if self.habilitado else C["texto3"])
@@ -799,10 +871,56 @@ class BotonIcono(tk.Frame):
             self.txt.configure(text=t)
 
 
+class Info(tk.Canvas):
+    """Circulito «i»: al pasar el mouse muestra la explicación (en lugar de un párrafo fijo que ocupa lugar)."""
+
+    def __init__(self, padre, texto, lado="derecha"):
+        try:
+            fondo = padre.cget("bg")
+        except tk.TclError:
+            fondo = C["barra"]
+        d = round(16 * ESCALA_TEXTO)
+        super().__init__(padre, width=d + 2, height=d + 2, bg=fondo, highlightthickness=0, bd=0, cursor="question_arrow")
+        self.create_oval(1, 1, d, d, fill=C["suave"], outline=C["borde"])
+        self.create_text(d / 2 + 0.5, d / 2 + 0.5, text="i", fill=C["texto2"],
+                         font=(_FAMILIA, max(7, round(8 * ESCALA_TEXTO)), "bold"))
+        Tooltip(self, texto, lado)
+
+
+class Pildora(tk.Canvas):
+    """Etiqueta en forma de píldora (bordes totalmente redondos): «✓ Impreso», «+3 ▾», teclas F2…"""
+
+    def __init__(self, padre, texto, fg=None, bg=None, tam=8, padx=8, pady=2, cursor="", comando=None):
+        try:
+            fondo = padre.cget("bg")
+        except tk.TclError:
+            fondo = C["barra"]
+        self.fuente = tkfont.Font(family=_FAMILIA, size=round(tam * ESCALA_TEXTO), weight="bold")
+        self.padx, self.pady = padx, pady
+        self.fg, self.relleno = fg or C["texto2"], bg or C["suave"]
+        super().__init__(padre, bg=fondo, highlightthickness=0, bd=0, cursor=cursor)
+        self.texto(texto)
+        if comando:
+            self.bind("<Button-1>", lambda e: comando())
+
+    def texto(self, t):
+        self._t = t
+        w = self.fuente.measure(t) + 2 * self.padx
+        h = self.fuente.metrics("linespace") + 2 * self.pady
+        self.configure(width=w, height=h)
+        self.delete("all")
+        rect_redondeado(self, 0, 0, w, h, PILDORA, fill=self.relleno, outline="")
+        self.create_text(w / 2, h / 2, text=t, font=self.fuente, fill=self.fg)
+
+    def colores(self, fg=None, bg=None):
+        self.fg, self.relleno = fg or self.fg, bg or self.relleno
+        self.texto(self._t)
+
+
 class BotonPrimario(tk.Canvas):
     """Botón redondeado: rosa goma (principal) o papel (secundario)."""
 
-    def __init__(self, padre, texto, comando, secundario=False, tam=11, radio=10, padx=20, pady=9, azul=False):
+    def __init__(self, padre, texto, comando, secundario=False, tam=11, radio=8, padx=20, pady=9, azul=False):
         bgp = padre.cget("bg")
         f = tkfont.Font(family=_FAMILIA, size=round(tam * ESCALA_TEXTO), weight="bold")
         w, h = f.measure(texto) + 2 * padx, f.metrics("linespace") + 2 * pady
@@ -879,7 +997,7 @@ class Toast:  # noqa
 
     def __init__(self, raiz):
         self.raiz = raiz
-        self.frame = Panel(raiz, bg=C["toast"], borde=False, sombra=True, radio=24, padx=18, pady=11)
+        self.frame = Panel(raiz, bg=C["toast"], borde=False, sombra=True, radio=PILDORA, padx=20, pady=11)
         c = self.frame.cuerpo
         self.ico = tk.Label(c, bg=C["toast"], fg="#4FD197", font=fuente_icono(12))
         self.ico.pack(side="left", padx=(0, 10))
@@ -962,7 +1080,7 @@ class BotonRapido:
         if tecla:
             k = tk.Canvas(arriba, width=40, height=20, bg=p.bg_panel, highlightthickness=0)
             k.pack(side="right", anchor="n")
-            rect_redondeado(k, 1, 1, 39, 19, 7, fill=C["suave"], outline="")
+            rect_redondeado(k, 1, 1, 39, 19, PILDORA, fill=C["suave"], outline="")
             k.create_text(20, 10, text=tecla, fill=C["texto2"], font=F(8, "bold"))
         t = tk.Label(c, text=titulo, font=F(11, "bold"), bg=p.bg_panel, fg=C["texto"], anchor="w", width=1,
                      justify="left")
@@ -1097,7 +1215,12 @@ class Ticket(tk.Frame):
 
 
 # ------------------------------------------------------------------ estética: paneles redondeados
-RADIO = 20
+# Solo TRES tamaños de esquina en todo el programa (antes había 8, 10, 12, 14, 16, 18, 24 y 26):
+RADIO_CH = 8          # chico: botones, campos, listas, casillas
+RADIO_MED = 14        # mediano: tarjetas, filas de configuración, miniatura elegida, ticket, recientes
+RADIO_GR = 22         # grande: paneles grandes (inicio, configuración, vista previa, bienvenida)
+PILDORA = 999         # totalmente redondo (se ajusta a la mitad del alto): pestañas, etiquetas, avisos
+RADIO = RADIO_MED
 
 
 def _puntos_redondeados(x1, y1, x2, y2, r):
@@ -1106,7 +1229,30 @@ def _puntos_redondeados(x1, y1, x2, y2, r):
             x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
 
 
+def _puntos_pildora(x1, y1, x2, y2):
+    """Contorno de una píldora de verdad: dos medios círculos unidos (el polígono «suave» de las esquinas
+    normales se queda corto y parece un rectángulo redondeado)."""
+    import math
+    w, h = x2 - x1, y2 - y1
+    pts = []
+    if w >= h:
+        r = h / 2
+        for cx, a0 in ((x2 - r, -90), (x1 + r, 90)):
+            for k in range(13):
+                a = math.radians(a0 + 15 * k)
+                pts += [cx + r * math.cos(a), y1 + r + r * math.sin(a)]
+    else:
+        r = w / 2
+        for cy, a0 in ((y2 - r, 0), (y1 + r, 180)):
+            for k in range(13):
+                a = math.radians(a0 + 15 * k)
+                pts += [x1 + r + r * math.cos(a), cy + r * math.sin(a)]
+    return pts
+
+
 def rect_redondeado(cv, x1, y1, x2, y2, r=RADIO, **kw):
+    if r >= PILDORA and x2 - x1 > 2 and y2 - y1 > 2:
+        return cv.create_polygon(_puntos_pildora(x1, y1, x2, y2), **kw)
     return cv.create_polygon(_puntos_redondeados(x1, y1, x2, y2, r), smooth=True, **kw)
 
 
@@ -1126,7 +1272,8 @@ class Panel(tk.Canvas):
         except tk.TclError:                           # padre ttk (no tiene «bg»): el fondo de las ventanas
             fondo = C["barra"]
         padx, pady = E(padx), E(pady)
-        g0 = 2 + int(radio * 0.35)
+        radio = max(1, radio)
+        g0 = 2 + int(min(radio, 24) * 0.35)
         # tamaño inicial suficiente para que el contenido quede «visible» y Tk le avise su tamaño real
         super().__init__(padre, bg=fondo, highlightthickness=0, bd=0, cursor=cursor, height=2 * g0 + 12,
                          width=2 * g0 + 12, **kw)
@@ -1138,8 +1285,8 @@ class Panel(tk.Canvas):
         self.grosor = 1
         self._m = 2                                   # margen para que la sombra no se corte
         self.cuerpo = tk.Frame(self, bg=self.bg_panel, padx=padx, pady=pady, cursor=cursor)
-        self._win = self.create_window(self._m + int(radio * 0.35), self._m + int(radio * 0.35), window=self.cuerpo,
-                                       anchor="nw")
+        self._win = self.create_window(self._m + int(min(radio, 24) * 0.35), self._m + int(min(radio, 24) * 0.35),
+                                       window=self.cuerpo, anchor="nw")
         self._ultimo = None
         self._ancho_item = None
         self._id_dib = None
@@ -1147,9 +1294,16 @@ class Panel(tk.Canvas):
         self.cuerpo.bind("<Configure>", self._ajustar, add="+")
         self.after_idle(self._ajustar)
 
+    # En un Canvas, lift/lower mueven dibujos; aquí deben subir/bajar la tarjeta completa (paneles flotantes)
+    def lift(self, *args):
+        tk.Misc.tkraise(self, *args)
+
+    def lower(self, *args):
+        tk.Misc.lower(self, *args)
+
     def _hueco(self):
         """Espacio entre el borde del lienzo y el contenido (margen + parte de la esquina redonda)."""
-        return self._m + int(self.radio * 0.35)
+        return self._m + int(min(self.radio, 24) * 0.35)
 
     def _ajustar(self, _=None):
         g = self._hueco()
@@ -1197,6 +1351,13 @@ class Panel(tk.Canvas):
             self.itemconfigure(self._win, width=ancho_item)
         if self.llenar:
             self.itemconfigure(self._win, height=max(1, h - s - 2 * g - 1))
+
+    def fondo_detras(self, color):
+        """Color de lo que queda detrás de la tarjeta (sus esquinas y su sombra se pintan de ese color)."""
+        if self.cget("bg") != color:
+            self.configure(bg=color)
+            self._ultimo = None
+            self._pedir_dibujo()
 
     def configure_fondo(self, color):
         """Cambia el color de la tarjeta (y de lo que está directo adentro con el mismo fondo)."""
@@ -1383,7 +1544,7 @@ class AnimacionImpresion(Panel):
         # «velo» que tapa la ventana mientras se manda (así no se cambian opciones a medio envío)
         self.velo = tk.Frame(padre, bg=C["app"])
         self.velo.place(x=0, y=0, relwidth=1, relheight=1)
-        super().__init__(self.velo, bg=C["barra"], radio=26, padx=40, pady=22)
+        super().__init__(self.velo, bg=C["barra"], radio=RADIO_GR, padx=40, pady=22)
         c = self.cuerpo
         self.cv = tk.Canvas(c, width=220, height=170, bg=C["barra"], highlightthickness=0)
         self.cv.pack(pady=(0, 6))
@@ -1484,5 +1645,5 @@ def sombra_hoja(cv, x, y, w, h, fondo=None, capas=6):
 
 def marco_tabla(padre, bg_padre=None):
     """Caja redondeada para una tabla (Treeview + barra de desplazamiento). Devuelve (panel, interior)."""
-    p = Panel(padre, bg=C["campo"], padx=6, pady=6, radio=16, llenar=True)
+    p = Panel(padre, bg=C["campo"], padx=6, pady=6, radio=RADIO_MED, llenar=True)
     return p, p.cuerpo
