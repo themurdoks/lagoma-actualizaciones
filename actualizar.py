@@ -1,5 +1,8 @@
 """
-Actualizar solo: busca en Descargas (y Escritorio, Documentos) un «LectorPDF codigo vX.Y.zip» más nuevo
+Actualizar solo. Dos caminos:
+  A) GitHub (desde la 9.0): pregunta a github.com/themurdoks/lagoma-actualizaciones si hay una versión
+     publicada más nueva; si la hay, baja el .exe ya compilado (lo compila GitHub) y se instala encima.
+  B) Descargas (respaldo, sin internet de por medio): busca (y Escritorio, Documentos) un «LectorPDF codigo vX.Y.zip» más nuevo
 que esta versión. Si lo hay, lo ofrece; al aceptar:
   1. lo descomprime en una carpeta propia (LOCALAPPDATA\\LaGoma\\actualizaciones\\vX.Y),
   2. compila el .exe en segundo plano con 1_CREAR_EXE.bat (se puede seguir trabajando),
@@ -166,6 +169,10 @@ def novedades(ruta_zip, version_actual, maximo=6):
             texto = z.read(nombre).decode("utf-8", errors="replace")
     except Exception:
         return [], 0
+    return novedades_de_texto(texto, version_actual, maximo)
+
+
+def novedades_de_texto(texto, version_actual, maximo=6):
     puntos, dentro = [], False
     for linea in texto.splitlines():
         m = re.match(r"\s*NOVEDADES\s+(\d+(?:\.\d+)*)", linea)
@@ -174,8 +181,8 @@ def novedades(ruta_zip, version_actual, maximo=6):
             continue
         if not dentro:
             continue
-        if linea.strip().startswith("•"):
-            puntos.append(linea.strip().lstrip("•").strip())
+        if linea.strip().startswith(("•", "- ", "* ")):
+            puntos.append(linea.strip().lstrip("•-* ").strip())
         elif puntos and linea.startswith("    ") and linea.strip():
             puntos[-1] += " " + linea.strip()
         elif not linea.strip():
@@ -209,3 +216,81 @@ def carpetas_viejas(version_actual):
     except OSError:
         pass
     return res
+
+
+# ====================================================================== GitHub
+REPO = "themurdoks/lagoma-actualizaciones"
+API = f"https://api.github.com/repos/{REPO}/releases/latest"
+PAGINA = f"https://github.com/{REPO}/releases/latest"
+
+
+def _pedir(url, timeout=8):
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": "LectorPDF-LaGoma",
+                                               "Accept": "application/vnd.github+json"})
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
+def buscar_github(version_actual, ignorar=()):
+    """dict con version, url, bytes, sha256, notas — o None (sin internet, sin versión nueva…)."""
+    import json
+    try:
+        with _pedir(API) as r:
+            datos = json.load(r)
+    except Exception:
+        return None
+    if datos.get("draft") or datos.get("prerelease"):
+        return None
+    v = str(datos.get("tag_name", "")).lstrip("vV")
+    if not v or _num(v) <= _num(version_actual) or v in ignorar:
+        return None
+    exe = next((a for a in datos.get("assets", []) if a.get("name", "").lower().endswith(".exe")), None)
+    if not exe:
+        return None
+    digest = str(exe.get("digest") or "")
+    return {"version": v, "url": exe.get("browser_download_url"), "bytes": int(exe.get("size") or 0),
+            "sha256": digest.split(":", 1)[1].lower() if digest.startswith("sha256:") else "",
+            "notas": datos.get("body") or "", "pagina": datos.get("html_url") or PAGINA}
+
+
+class Descarga:
+    """Baja el .exe publicado en GitHub en segundo plano. estado: bajando | listo | error."""
+
+    def __init__(self, info):
+        self.info, self.version = info, info["version"]
+        self.zip = None
+        self.estado, self.texto, self.avance = "bajando", "Bajando…", 0.0
+        self.exe, self.error = None, ""
+        threading.Thread(target=self._correr, daemon=True).start()
+
+    def _correr(self):
+        import hashlib
+        try:
+            carpeta = carpeta_trabajo(self.version)
+            os.makedirs(carpeta, exist_ok=True)
+            destino = os.path.join(carpeta, "Lector PDF La Goma.exe")
+            parcial = destino + ".parte"
+            total = self.info.get("bytes") or 0
+            h = hashlib.sha256()
+            hecho = 0
+            with _pedir(self.info["url"], timeout=30) as r, open(parcial, "wb") as f:
+                while True:
+                    bloque = r.read(256 * 1024)
+                    if not bloque:
+                        break
+                    f.write(bloque)
+                    h.update(bloque)
+                    hecho += len(bloque)
+                    if total:
+                        self.avance = min(0.99, hecho / total)
+                        self.texto = f"Bajando… {hecho / 1e6:.0f} de {total / 1e6:.0f} MB"
+            if total and hecho != total:
+                raise RuntimeError("La descarga quedó incompleta. Revisa tu internet y vuelve a intentar.")
+            if self.info.get("sha256") and h.hexdigest() != self.info["sha256"]:
+                raise RuntimeError("El archivo bajado no coincide con el publicado (se descartó por seguridad).")
+            os.replace(parcial, destino)
+            self.exe, self.estado, self.texto, self.avance = destino, "listo", "Listo para instalar", 1.0
+        except Exception as ex:
+            self.estado = "error"
+            self.error = str(ex) if isinstance(ex, RuntimeError) else \
+                "No se pudo bajar la versión nueva. Revisa tu conexión a internet y vuelve a intentar."

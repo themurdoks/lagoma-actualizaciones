@@ -2094,11 +2094,35 @@ class LectorPDF(Base):
                 self._punto_act(True)
                 return
             self._tarjeta_act(*hallado)
-        else:
+            return
+        # en internet (GitHub): en segundo plano y no más de una vez cada 30 min (salvo que lo pidas)
+        if not avisar_si_no and time.time() - getattr(self, "_ult_github", 0) < 1800:
+            if getattr(self, "_gh_pendiente", None) is None:
+                self._act_pendiente = None
+                self._punto_act(False)
+            elif not silencioso:
+                self._tarjeta_act(None, self._gh_pendiente["version"], gh=self._gh_pendiente)
+            return
+        self._ult_github = time.time()
+        import threading
+
+        def consultar():
+            info = actualizar.buscar_github(VERSION, ignorar=self.cfg.get("actualizacion_ignorar", []))
+            self.after(0, lambda: listo(info))
+
+        def listo(info):
+            self._gh_pendiente = info
+            if info:
+                if silencioso and getattr(self, "_act_pendiente", None) == ("github", info["version"]):
+                    self._punto_act(True)
+                else:
+                    self._tarjeta_act(None, info["version"], gh=info)
+                return
             self._act_pendiente = None
             self._punto_act(False)
             if avisar_si_no:
-                self.aviso(f"No encontré una versión nueva en Descargas. Tienes la {VERSION}.", "info")
+                self.aviso(f"Tienes la versión más nueva ({VERSION}).", "info")
+        threading.Thread(target=consultar, daemon=True).start()
 
     def _punto_act(self, ver):
         """Puntito rojo en «⋯» mientras haya una actualización esperando."""
@@ -2119,11 +2143,11 @@ class LectorPDF(Base):
         """Desde el menú ⋯: vuelve a mostrar la tarjeta (o busca)."""
         self._buscar_actualizacion(avisar_si_no=True)
 
-    def _tarjeta_act(self, ruta_zip, version, exe=None):
+    def _tarjeta_act(self, ruta_zip, version, exe=None, gh=None):
         import actualizar
         if getattr(self, "f_act", None) is not None:
             self.f_act.destroy()
-        self._act_pendiente = (ruta_zip, version) if ruta_zip else None
+        self._act_pendiente = (ruta_zip, version) if ruta_zip else (("github", version) if gh else None)
         self._punto_act(True)
         self.f_act = f = ui.Panel(self, bg=C["barra"], radio=ui.RADIO_GR, padx=20, pady=16, sombra=True, borde=True)
         b = f.cuerpo
@@ -2140,13 +2164,21 @@ class LectorPDF(Base):
                                 font=F(12, "bold"), anchor="w")
         self.lbl_act.pack(fill="x")
         donde = os.path.basename(os.path.dirname(ruta_zip)) if ruta_zip else ""
-        self.lbl_act2 = tk.Label(col, text=(f"La encontré en {donde} · {os.path.basename(ruta_zip)}"
-                                            if ruta_zip and not exe else "Ya está lista para instalar."),
+        if gh:
+            texto2 = f"Publicada en internet · {gh['bytes'] / 1e6:.0f} MB · ya viene compilada"
+        elif ruta_zip and not exe:
+            texto2 = f"La encontré en {donde} · {os.path.basename(ruta_zip)}"
+        else:
+            texto2 = "Ya está lista para instalar."
+        self.lbl_act2 = tk.Label(col, text=texto2,
                                  bg=C["barra"], fg=C["texto2"], font=F(9), anchor="w", wraplength=400, justify="left")
         self.lbl_act2.pack(fill="x", pady=(2, 0))
         # qué trae
         self.f_nov = tk.Frame(b, bg=C["barra"])
-        puntos, mas = actualizar.novedades(ruta_zip, VERSION) if ruta_zip else ([], 0)
+        if gh:
+            puntos, mas = actualizar.novedades_de_texto(gh.get("notas", ""), VERSION)
+        else:
+            puntos, mas = actualizar.novedades(ruta_zip, VERSION) if ruta_zip else ([], 0)
         if puntos:
             self.f_nov.pack(fill="x", pady=(12, 0))
             tk.Label(self.f_nov, text="QUÉ TRAE", bg=C["barra"], fg=C["texto3"], font=F(8, "bold"),
@@ -2166,6 +2198,10 @@ class LectorPDF(Base):
         if exe:
             self._botones_act([("Cerrar y abrir la nueva", lambda: self._abrir_nueva(exe, ruta_zip)),
                                ("Después", self._cerrar_tarjeta_act)])
+        elif gh:
+            self._botones_act([("Actualizar ahora", lambda: self._descargar(gh)),
+                               ("Más tarde", self._cerrar_tarjeta_act),
+                               ("No avisar de esta", lambda: self._ignorar_act(version))])
         else:
             self._botones_act([("Actualizar ahora", lambda: self._compilar(ruta_zip, version)),
                                ("Más tarde", self._cerrar_tarjeta_act),
@@ -2238,6 +2274,18 @@ class LectorPDF(Base):
             self._vigilar_compilacion()
         threading.Thread(target=revisar, daemon=True).start()
 
+    def _descargar(self, info):
+        import actualizar
+        for w in self.f_act_btn.winfo_children():
+            w.destroy()
+        if self.f_nov.winfo_manager():
+            self.f_nov.pack_forget()
+        self._compilacion = actualizar.Descarga(info)
+        self.cv_act.pack(fill="x", pady=(12, 0))
+        self.lbl_act2.configure(text="Puedes seguir trabajando mientras tanto.")
+        self.f_act.reajustar()
+        self._vigilar_compilacion()
+
     def _vigilar_compilacion(self):
         c = getattr(self, "_compilacion", None)
         if c is None or getattr(self, "f_act", None) is None:
@@ -2252,12 +2300,13 @@ class LectorPDF(Base):
             self.lbl_act.configure(text="No se pudo actualizar")
             self.lbl_act2.configure(text=c.error[:300])
             self.cv_act.pack_forget()
-            self._botones_act([("Reintentar", lambda: self._compilar(c.zip, c.version)),
-                               ("Cerrar", self._cerrar_tarjeta_act)])
+            reintentar = (lambda: self._descargar(c.info)) if hasattr(c, "info") else \
+                (lambda: self._compilar(c.zip, c.version))
+            self._botones_act([("Reintentar", reintentar), ("Cerrar", self._cerrar_tarjeta_act)])
             return
         if c.estado == "listo":
             self._compilacion = None
-            self.cfg["actualizacion_lista"] = [c.exe, c.version, c.zip]
+            self.cfg["actualizacion_lista"] = [c.exe, c.version, c.zip or ""]
             self.guardar_config()
             self.lbl_act.configure(text=f"✓ Lista la versión {c.version}")
             self.lbl_act2.configure(text="Se cierra este programa, se instala la nueva y vuelve a abrir. "
@@ -2266,7 +2315,8 @@ class LectorPDF(Base):
             self._botones_act([("Cerrar y abrir la nueva", lambda: self._abrir_nueva(c.exe, c.zip)),
                                ("Después", self._cerrar_tarjeta_act)])
             return
-        self.lbl_act.configure(text=f"Actualizando a la {c.version}… {c.texto}")
+        self.lbl_act.configure(text=f"Actualizando a la {c.version}… {c.texto}" if not hasattr(c, "info")
+                               else f"Versión {c.version} · {c.texto}")
         self.after(500, self._vigilar_compilacion)
 
     def _abrir_nueva(self, exe, ruta_zip=None):

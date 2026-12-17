@@ -1,4 +1,13 @@
-LECTOR PDF LA GOMA — versión 8.9.2 (para la papelería)
+LECTOR PDF LA GOMA — versión 9.0 (para la papelería)
+NOVEDADES 9.0
+  • El programa ahora vive en GitHub: github.com/themurdoks/lagoma-actualizaciones
+  • Se actualiza solo desde internet: al abrir (y cada 30 minutos al volver al programa) revisa si hay
+    una versión publicada más nueva. Si la hay, la tarjeta muestra «Qué trae» y con «Actualizar ahora»
+    baja el programa ya compilado (no hay que compilar en tu PC) y con «Cerrar y abrir la nueva» se
+    instala encima. Tu configuración, impresoras y estadísticas no se tocan.
+  • Lo bajado se revisa contra la huella publicada en GitHub antes de instalarlo (si no coincide, se descarta).
+  • Si no hay internet sigue funcionando como antes: un zip nuevo en Descargas también sirve.
+
 NOVEDADES 8.9.2
   • Actualizar solo, más rápido: revisa Descargas a los 3 segundos de abrir y otra vez cuando vuelves
     al programa (si bajaste el zip con el programa abierto, ya no hay que cerrarlo).
