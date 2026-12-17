@@ -11,6 +11,14 @@ instala; no necesita Python).
 > El Lector PDF solo busca sus propias versiones (etiquetas `vX.Y` con `Lector-PDF-La-Goma.exe`) y se
 > publica sin marcarse como «la más reciente», para no interferir con las actualizaciones de esos programas.
 
+## Punto de venta y app del celular
+
+Las versiones del **punto de venta** (Windows) y de la **app del celular/tablet** (Android) se publican aquí
+con etiquetas `vX.Y.Z-celA.B.C` (por ejemplo `v3.17.0-cel1.4.0`). Cada una trae tres archivos:
+`Instalar_PuntoDeVenta_LaGoma_X.exe`, `LaGoma_Celular_Y.apk` y `actualizacion.json` (firmado por la papelería).
+El punto de venta y la app buscan siempre **la más reciente** del repositorio, así que esas versiones
+se publican marcadas como «Latest» y las del Lector PDF no. Solo se instala lo que trae la firma correcta.
+
 ## Qué hace
 
 - **Imprimir** PDF, Word y fotos, con vista previa, varias páginas por hoja, folleto, póster, dúplex
