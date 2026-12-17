@@ -58,6 +58,10 @@ class MenuGoma:
         self._grupo("HERRAMIENTAS")
         self._fila("herramientas", "Todas las herramientas…", "Ctrl+K", app.buscador_acciones)
         self._fila("lista", "Historial de impresiones", "Ctrl+H", app.historial)
+        discreto = app.cfg.get("modo_discreto", False)
+        self._fila("candado", "Modo discreto: " + ("encendido" if discreto else "apagado"), "",
+                   app.alternar_discreto, nota="No guarda recientes ni nombres de archivo" if not discreto
+                   else "Clic para apagarlo")
         self._grupo("PROGRAMA")
         self._fila("config", "Configuración", "Ctrl+,", app.configuracion)
         self._fila("ayuda", "Guía rápida", "F1", app.ayuda)

@@ -185,12 +185,13 @@ def anotar_texto_libre(doc, num, rect, texto, tam=11):
     a.update()
 
 
-def poner_imagen(doc, num, rect, ruta_imagen):
-    """Coloca una imagen (firma, sello) dentro del rectángulo, conservando proporción."""
+def poner_imagen(doc, num, rect, imagen):
+    """Coloca una imagen (firma, sello) dentro del rectángulo, conservando proporción.
+    imagen: ruta del archivo o los bytes de la imagen (la firma guardada viaja descifrada solo en memoria)."""
     page = doc[num]
+    fuente = {"stream": imagen} if isinstance(imagen, (bytes, bytearray)) else {"filename": imagen}
     # insert_image trabaja en coordenadas sin rotar; compensamos la rotación de la página
-    page.insert_image(rect, filename=ruta_imagen, keep_proportion=True,
-                      rotate=(-page.rotation) % 360, overlay=True)
+    page.insert_image(rect, keep_proportion=True, rotate=(-page.rotation) % 360, overlay=True, **fuente)
 
 
 def quitar_anotaciones(doc, num):

@@ -2,9 +2,12 @@
 Una sola ventana del programa: si ya está abierto y se hace doble clic en otro PDF,
 el archivo se manda a la ventana existente (se abre en una pestaña nueva).
 """
+import hmac
 import json
 import socket
 import threading
+
+import seguridad
 
 PUERTO = 52817
 
@@ -28,7 +31,8 @@ def version_abierta():
     """Versión de la ventana que ya está abierta: None si no hay ninguna, "anterior" si es una versión vieja."""
     try:
         with socket.create_connection(("127.0.0.1", PUERTO), timeout=1.5) as s:
-            s.sendall(json.dumps({"app": "LectorPDFLaGoma", "pregunta": "version"}).encode("utf-8") + b"\n")
+            s.sendall(json.dumps({"app": "LectorPDFLaGoma", "pregunta": "version",
+                                  "clave": seguridad.clave_local()}).encode("utf-8") + b"\n")
             s.settimeout(2)
             r = s.recv(64).decode("utf-8", "replace")
             return r[3:].strip() if r.startswith("ok ") else "anterior"
@@ -44,7 +48,8 @@ def enviar_a_existente(rutas, version=None, t0=None):
         return False
     try:
         with socket.create_connection(("127.0.0.1", PUERTO), timeout=1.5) as s:
-            s.sendall(json.dumps({"app": "LectorPDFLaGoma", "rutas": rutas, "t0": t0}).encode("utf-8") + b"\n")
+            s.sendall(json.dumps({"app": "LectorPDFLaGoma", "rutas": rutas, "t0": t0,
+                                  "clave": seguridad.clave_local()}).encode("utf-8") + b"\n")
             s.settimeout(2)
             return s.recv(16).startswith(b"ok")
     except OSError:
@@ -55,6 +60,8 @@ class Servidor:
     def __init__(self, al_recibir, version="", sock=None):
         self.al_recibir, self.version = al_recibir, version
         self.sock = sock
+        # solo quien puede leer la carpeta de este usuario (el mismo programa) conoce la clave
+        self.clave = seguridad.clave_local(crear=True)
         try:
             if self.sock is None:
                 self.sock = reservar()
@@ -81,13 +88,15 @@ class Servidor:
                         break
                     datos += trozo
                 msg = json.loads(datos.decode("utf-8"))
-                if msg.get("app") == "LectorPDFLaGoma":
+                if msg.get("app") == "LectorPDFLaGoma" and \
+                        hmac.compare_digest(str(msg.get("clave", "")), self.clave):
                     if msg.get("pregunta") == "version":
                         con.sendall(f"ok {self.version}".encode("utf-8"))
                         continue
                     con.sendall(b"ok")
                     self.ultimo_t0 = msg.get("t0")
-                    self.al_recibir(msg.get("rutas") or [])
+                    rutas = [r for r in (msg.get("rutas") or []) if isinstance(r, str)][:50]
+                    self.al_recibir(rutas)
             except Exception:
                 pass
             finally:

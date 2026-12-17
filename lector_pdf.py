@@ -64,7 +64,8 @@ class Base(tk.Tk, _MixinDnD):
 APP = "Lector PDF La Goma"
 VERSION = instalador.VERSION
 CARPETA_CONFIG = os.path.join(os.path.expanduser("~"), ".lector_pdf_plus")
-RUTA_FIRMA = os.path.join(CARPETA_CONFIG, "firma.png")
+RUTA_FIRMA_VIEJA = os.path.join(CARPETA_CONFIG, "firma.png")       # antes de la 8.4 (sin proteger)
+RUTA_FIRMA = os.path.join(CARPETA_CONFIG, "firma.goma")             # cifrada con tu cuenta de Windows
 RUTA_RECIENTES = os.path.join(CARPETA_CONFIG, "recientes.json")
 MARGEN = 24
 EXT_WORD = (".docx", ".doc", ".rtf", ".odt", ".docm", ".dotx")
@@ -142,7 +143,9 @@ class LectorPDF(Base):
         self.color_idx = 0
         self._img_pagina, self._miniaturas, self._pos_mini = None, [], []
         self._arrastre, self._arr_mini = None, None
+        self._migrar_firma()
         self._ruta_firma = RUTA_FIRMA if os.path.exists(RUTA_FIRMA) else None
+        self._firma_permitida = set()          # documentos donde ya confirmaste poner tu firma guardada
         self._origen = (0, 0)
         self._tam_pix = (0, 0)
         self.vista_actual = None
@@ -278,6 +281,9 @@ class LectorPDF(Base):
 
         der = tk.Frame(b, bg=bgb)
         der.pack(side="right", padx=(8, 14))
+        self.pild_discreto = ui.Pildora(b, "Modo discreto", fg=C["texto"], bg=C["suave"], tam=8, padx=10, pady=3,
+                                        cursor="hand2", comando=self.alternar_discreto)
+        ui.Tooltip(self.pild_discreto, "No se guardan recientes ni nombres en el historial. Clic para apagarlo.")
         self.pestanas = tk.Frame(b, bg=bgb)
         self.pestanas.pack(side="left", fill="both", expand=True)
         self.tab_inicio = self._pestana("inicio", "Inicio", self.ir_inicio)
@@ -289,6 +295,7 @@ class LectorPDF(Base):
         self.pestanas.bind("<Configure>", self._al_cambiar_ancho_tabs)
         self.tab_config = None
         self.btns_doc = []
+        self.after_idle(self._aplicar_discreto)
         self.btn_buscar_acc = ui.BotonBuscar(der, self.buscador_acciones)
         self.btn_buscar_acc.pack(side="left", padx=(0, 10))
         self.btn_imprimir_top = ui.BotonPrimario(der, "Imprimir", self.atajo_imprimir, tam=10, padx=18, pady=7,
@@ -1167,6 +1174,8 @@ class LectorPDF(Base):
             return []
 
     def _agregar_reciente(self, ruta):
+        if self.cfg.get("modo_discreto", False):            # modo discreto: no queda rastro
+            return
         ruta = os.path.abspath(ruta)
         rec = [r for r in self._recientes() if os.path.normcase(r["ruta"]) != os.path.normcase(ruta)]
         rec.insert(0, {"ruta": ruta, "t": time.time()})
@@ -1915,6 +1924,50 @@ class LectorPDF(Base):
                 _imp.listar_impresoras(usar_cache=False)
         self.after(400, lambda: arranque.precalentar(
             ["PIL.Image", "papeleria", "asistente", "tareas", "convertir", "pdf_a_word"], [impresoras]))
+        self.after(6000, self._limpiar_rastros)
+        self._aplicar_discreto()
+
+    def _limpiar_rastros(self):
+        """Borra en segundo plano lo guardado de documentos de clientes que ya pasó los días elegidos."""
+        dias = int(self.cfg.get("rastros_dias", 7) or 0)
+        if dias:
+            import seguridad
+            threading.Thread(target=seguridad.limpiar_rastros, args=(dias,), daemon=True).start()
+
+    def alternar_discreto(self):
+        """Modo discreto: mientras está encendido no se guardan recientes, miniaturas del inicio
+        ni nombres de archivo en el historial (las cuentas de hojas sí)."""
+        self.cfg["modo_discreto"] = not self.cfg.get("modo_discreto", False)
+        self.guardar_config()
+        self._aplicar_discreto()
+        if self.cfg["modo_discreto"]:
+            self.aviso("Modo discreto encendido: no se guardan recientes ni nombres en el historial.")
+        else:
+            self.aviso("Modo discreto apagado.")
+
+    def borrar_rastros_ya(self):
+        if not messagebox.askyesno(APP, "¿Borrar ahora los rastros de documentos de clientes?\n\n"
+                                        "• Miniaturas y lista de recientes\n"
+                                        "• Nombres de archivo del historial de impresiones\n\n"
+                                        "Las cuentas de hojas impresas se conservan. Tus archivos no se tocan.",
+                                   parent=self):
+            return
+        import seguridad
+        n = seguridad.limpiar_rastros(todo=True)
+        if getattr(self, "lista_rec", None) is not None and self.lista_rec.winfo_exists():
+            self._llenar_recientes()
+        self.aviso(f"Listo: se borraron {n} rastro(s)." if n else "No había rastros que borrar.")
+
+    def _aplicar_discreto(self):
+        on = bool(self.cfg.get("modo_discreto", False))
+        if estadisticas:
+            estadisticas.DISCRETO = on
+        p = getattr(self, "pild_discreto", None)
+        if p is not None:
+            if on and not p.winfo_manager():
+                p.pack(side="left", padx=(0, 12), before=self.pestanas)
+            elif not on:
+                p.pack_forget()
 
     def salir(self, del_todo=False):
         for d in list(self.docs):
@@ -2666,8 +2719,23 @@ class LectorPDF(Base):
                 if not self._ruta_firma:
                     self.dibujar_firma()
                     return
+                imagen = self._ruta_firma
+                if self._ruta_firma == RUTA_FIRMA:      # tu firma guardada: se confirma una vez por documento
+                    if id(self.doc) not in self._firma_permitida:
+                        if not messagebox.askyesno(APP, f"¿Poner TU firma guardada en «{self._nombre_doc(self.actual)}»?",
+                                                   parent=self):
+                            return
+                        self._firma_permitida.add(id(self.doc))
+                    import seguridad
+                    try:
+                        imagen = seguridad.leer_protegido(RUTA_FIRMA)
+                    except Exception:
+                        self.aviso("No se pudo leer tu firma guardada (¿otra cuenta de Windows?). "
+                                   "Dibújala de nuevo.", "error")
+                        self._ruta_firma = None
+                        return
                 self._instantanea()
-                core.poner_imagen(self.doc, self.pagina, rect, self._ruta_firma)
+                core.poner_imagen(self.doc, self.pagina, rect, imagen)
         except ValueError as ex:
             if self.deshacer:
                 self.deshacer.pop()
@@ -2703,6 +2771,17 @@ class LectorPDF(Base):
             self._ruta_firma = ruta
             self.set_modo("firma")
             self.aviso("Firma lista: arrastra un recuadro en la página para colocarla.")
+
+    def _migrar_firma(self):
+        """La firma de versiones anteriores (imagen sin proteger) se cifra y se borra la copia abierta."""
+        if os.path.exists(RUTA_FIRMA_VIEJA) and not os.path.exists(RUTA_FIRMA):
+            try:
+                import seguridad
+                with open(RUTA_FIRMA_VIEJA, "rb") as f:
+                    seguridad.guardar_protegido(RUTA_FIRMA, f.read())
+                os.remove(RUTA_FIRMA_VIEJA)
+            except Exception:
+                pass
 
     def dibujar_firma(self):
         VentanaFirma(self, self._firma_guardada)
@@ -3151,8 +3230,11 @@ class VentanaFirma(tk.Toplevel):
         if caja:
             img = img.crop((max(0, caja[0] - 10), max(0, caja[1] - 10),
                             min(img.width, caja[2] + 10), min(img.height, caja[3] + 10)))
-        os.makedirs(CARPETA_CONFIG, exist_ok=True)
-        img.save(RUTA_FIRMA)
+        import io
+        import seguridad
+        buf = io.BytesIO()
+        img.save(buf, "PNG")
+        seguridad.guardar_protegido(RUTA_FIRMA, buf.getvalue())       # solo tu sesión de Windows la puede leer
         self.destroy()
         self.al_guardar(RUTA_FIRMA)
 

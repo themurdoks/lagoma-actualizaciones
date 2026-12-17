@@ -28,24 +28,8 @@ def motor():
 
 # ------------------------------------------------------------------ con Microsoft Word
 def _con_word(ruta_pdf, salida):
-    script = (
-        "$ErrorActionPreference = 'Stop'\n"
-        "$w = New-Object -ComObject Word.Application\n"
-        "$w.Visible = $false; $w.DisplayAlerts = 0\n"
-        "try {\n"
-        "  $d = $w.Documents.Open($args[0], $false, $true, $false)\n"
-        "  $d.SaveAs2($args[1], 16)\n"
-        "  $d.Close(0)\n"
-        "} finally { $w.Quit() }\n")
-    with tempfile.NamedTemporaryFile("w", suffix=".ps1", delete=False, encoding="utf-8-sig") as f:
-        f.write(script)
-        ps1 = f.name
-    try:
-        r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1,
-                            os.path.abspath(ruta_pdf), os.path.abspath(salida)],
-                           capture_output=True, text=True, timeout=600, creationflags=SIN_VENTANA)
-    finally:
-        os.remove(ps1)
+    import seguridad                       # Word con las macros apagadas y sin script en la carpeta temporal
+    r = seguridad.correr_word("$d.SaveAs2($env:LAGOMA_SALIDA, 16)", ruta_pdf, salida, timeout=600)
     if not os.path.exists(salida):
         raise RuntimeError("Word no pudo convertir el PDF. " + (r.stderr or "").strip()[:300])
 

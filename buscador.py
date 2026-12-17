@@ -248,6 +248,10 @@ def acciones_de(app):
         ("Apariencia y colores", "Tema claro u oscuro, color principal", app.apariencia,
          "tema oscuro claro color estilo", "", "config"),
         ("Guía rápida", "Atajos y cómo se usa", app.ayuda, "ayuda atajos teclas", "F1", "ayuda"),
+        ("Modo discreto (encender/apagar)", "No guardar recientes ni nombres de archivo de clientes",
+         app.alternar_discreto, "privado privacidad incognito rastros discreto", "", "candado"),
+        ("Borrar rastros de clientes", "Miniaturas, recientes y nombres del historial", app.borrar_rastros_ya,
+         "privacidad limpiar borrar rastros historial", "", "eliminar"),
         ("Cerrar documento", "Cerrar la pestaña actual", app.cerrar_documento, "cerrar pestana", "Ctrl+W",
          "cerrar"),
     ]

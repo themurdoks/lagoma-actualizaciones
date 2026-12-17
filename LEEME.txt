@@ -1,4 +1,22 @@
-LECTOR PDF LA GOMA — versión 8.3 (para la papelería)
+LECTOR PDF LA GOMA — versión 8.4 (para la papelería)
+
+NOVEDADES DE LA VERSIÓN 8.4 — seguridad
+  • Word sin macros: al convertir Word ↔ PDF, Word se abre con TODAS las macros desactivadas. Un
+    .doc/.docm de un cliente con virus de macro ya no puede ejecutarse en tu computadora.
+  • Sin scripts en la carpeta temporal: la orden para Word va directo a PowerShell (codificada) y
+    los nombres de archivo viajan aparte, así nadie puede alterarlos en el camino.
+  • Archivos temporales seguros: la conversión usa una carpeta privada en lugar de un nombre adivinable.
+  • Tu firma guardada ahora está cifrada con tu cuenta de Windows (solo tu sesión puede leerla) y el
+    programa pregunta «¿Poner TU firma guardada…?» una vez por documento. La firma anterior se cifra
+    sola al abrir esta versión y se borra la copia sin proteger.
+  • Privacidad de los clientes (Configuración › General):
+      – Borrar rastros después de 1, 7 (de fábrica) o 30 días: miniaturas, recientes y nombres de
+        archivo del historial. Las cuentas de hojas impresas se conservan.
+      – Modo discreto: no guarda recientes ni nombres en el historial (actas, INE, recibos…). También
+        en el menú «⋯» y en Ctrl+K; mientras está encendido se ve la etiqueta «Modo discreto» arriba.
+      – «Borrar rastros ahora».
+  • «Ventana única» con clave: solo el mismo programa puede pedirle a la ventana abierta que abra
+    archivos; otros programas de la computadora ya no.
 
 NOVEDADES DE LA VERSIÓN 8.3 — logo oficial de la papelería
   • El ícono del programa (barra de tareas, escritorio, menú Inicio y archivos PDF) ahora es la goma

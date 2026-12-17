@@ -26,6 +26,8 @@ DEFECTO = {
     "mostrar_herramientas": True,
     "mostrar_herramientas_goma": False,  # en el estilo La Goma el panel derecho empieza escondido
     "estilo": "goma",                   # goma (minimalista) | clasico
+    "rastros_dias": 7,                  # borrar miniaturas, recientes y nombres del historial (0 = nunca)
+    "modo_discreto": False,             # no guardar recientes ni nombres de archivo en el historial
     "no_preguntar_instalar": False,
     # impresión (valores con que abre la ventana de imprimir)
     "impresora_pred": "",               # "" = la predeterminada de Windows

@@ -76,24 +76,8 @@ def motor_word():
 
 
 def _con_word(ruta, salida):
-    script = (
-        "$ErrorActionPreference = 'Stop'\n"
-        "$w = New-Object -ComObject Word.Application\n"
-        "$w.Visible = $false; $w.DisplayAlerts = 0\n"
-        "try {\n"
-        "  $d = $w.Documents.Open($args[0], $false, $true, $false)\n"
-        "  $d.ExportAsFixedFormat($args[1], 17)\n"
-        "  $d.Close(0)\n"
-        "} finally { $w.Quit() }\n")
-    with tempfile.NamedTemporaryFile("w", suffix=".ps1", delete=False, encoding="utf-8-sig") as f:
-        f.write(script)
-        ps1 = f.name
-    try:
-        r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1,
-                            os.path.abspath(ruta), os.path.abspath(salida)],
-                           capture_output=True, text=True, timeout=180, creationflags=SIN_VENTANA)
-    finally:
-        os.remove(ps1)
+    import seguridad                       # Word con las macros apagadas y sin script en la carpeta temporal
+    r = seguridad.correr_word("$d.ExportAsFixedFormat($env:LAGOMA_SALIDA, 17)", ruta, salida, timeout=180)
     if not os.path.exists(salida):
         raise RuntimeError("Word no pudo convertir el archivo. " + (r.stderr or "").strip()[:300])
 
@@ -437,14 +421,14 @@ def convertir_lista(rutas, papel="Carta", margen_mm=5, progreso=None):
                 with pymupdf.open(ruta) as d:
                     salida.insert_pdf(d)
             elif tipo == "word":
-                tmp = tempfile.mktemp(suffix=".pdf")
+                carpeta_tmp = tempfile.mkdtemp(prefix="lagoma_")    # carpeta privada (no un nombre adivinable)
+                tmp = os.path.join(carpeta_tmp, "word.pdf")
                 try:
                     word_a_pdf(ruta, tmp)
                     with pymupdf.open(tmp) as d:
                         salida.insert_pdf(d)
                 finally:
-                    if os.path.exists(tmp):
-                        os.remove(tmp)
+                    shutil.rmtree(carpeta_tmp, ignore_errors=True)
             else:
                 avisos.append(f"{os.path.basename(ruta)}: tipo de archivo no compatible")
         except Exception as ex:

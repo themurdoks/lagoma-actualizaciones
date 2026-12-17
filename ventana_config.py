@@ -245,6 +245,17 @@ class PanelConfig(tk.Frame):
         self._grupo("Archivos recientes")
         self._boton("Borrar la lista de recientes", "Solo se quita de la lista; los archivos no se tocan.",
                     "Borrar lista", self._borrar_recientes)
+        import seguridad
+        self._grupo("Privacidad de los clientes")
+        self._lista("rastros_dias", "Borrar rastros de documentos después de",
+                    seguridad.OPCIONES_RASTROS, defecto=7, ancho=16, convertir=int,
+                    ayuda="Miniaturas, recientes y nombres de archivo del historial (las cuentas de hojas "
+                          "se conservan).")
+        self._si_no("modo_discreto", "Modo discreto",
+                    "No guarda recientes ni nombres de archivo en el historial (para actas, INE, recibos…).",
+                    False, al_cambiar=lambda v: self.app._aplicar_discreto())
+        self._boton("Borrar rastros ahora", "Quita ya todo lo guardado de documentos de clientes.",
+                    "Borrar…", self.app.borrar_rastros_ya)
         import instalador
         if instalador.es_windows() and instalador.es_exe():
             self._grupo("Este equipo")

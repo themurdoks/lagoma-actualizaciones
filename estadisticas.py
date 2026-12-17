@@ -63,6 +63,29 @@ COLUMNAS = ["fecha", "hora", "archivo", "impresora", "hojas_color", "hojas_bn", 
 MAX_RENGLONES = 100_000           # ~5 años de uso intenso; los más viejos se descartan
 
 
+PRIVADO = "(documento privado)"
+DISCRETO = False          # modo discreto: el historial no guarda el nombre del archivo
+
+
+def anonimizar_historial(antes_de=None):
+    """Quita los nombres de archivo del historial (las hojas y fechas se quedan para las cuentas).
+    antes_de: 'AAAA-MM-DD' — solo renglones más viejos que esa fecha; None = todos."""
+    filas = leer_historial()
+    n = 0
+    for r in filas:
+        if r.get("archivo") not in ("", PRIVADO) and (antes_de is None or r.get("fecha", "") < antes_de):
+            r["archivo"] = PRIVADO
+            n += 1
+    if n:
+        tmp = RUTA_HIST + ".tmp"
+        with open(tmp, "w", newline="", encoding="utf-8-sig") as f:
+            w = csv.DictWriter(f, fieldnames=COLUMNAS, extrasaction="ignore")
+            w.writeheader()
+            w.writerows(filas)
+        os.replace(tmp, RUTA_HIST)
+    return n
+
+
 def registrar_impresion(archivo, impresora, hojas_color, hojas_bn, copias=1, forma="Normal"):
     """Anota un trabajo en el historial y lo suma al contador del día."""
     nombre = os.path.basename(archivo or "Documento")
@@ -73,7 +96,7 @@ def registrar_impresion(archivo, impresora, hojas_color, hojas_bn, copias=1, for
             f(nombre)
         except Exception:
             pass
-    renglon = [time.strftime("%Y-%m-%d"), time.strftime("%H:%M"), os.path.basename(archivo or "Documento"),
+    renglon = [time.strftime("%Y-%m-%d"), time.strftime("%H:%M"), PRIVADO if DISCRETO else nombre,
                impresora or "", int(hojas_color), int(hojas_bn), int(copias), forma]
     try:
         os.makedirs(CARPETA, exist_ok=True)
