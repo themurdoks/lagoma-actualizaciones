@@ -54,7 +54,7 @@ jobs:
         shell: bash
         run: |
           cp "dist/Lector PDF La Goma.exe" "Lector-PDF-La-Goma.exe"
-          python herramientas/notas_version.py "${{ steps.v.outputs.version }}" > notas.md
+          python herramientas/notas_version.py "${{ steps.v.outputs.version }}" notas.md
           cat notas.md
 
       - name: Guardar el .exe en la ejecución

@@ -17,7 +17,10 @@ for linea in texto:
         if linea.startswith("LECTOR PDF") or (linea.strip() and not linea.startswith(" ")):
             break
         fuera.append(linea.rstrip())
-print("\n".join(fuera).strip() or f"NOVEDADES {version}")
-print()
-print("Para instalar: baja «Lector-PDF-La-Goma.exe» y ábrelo con doble clic.")
-print("Si ya tienes el programa (9.0 o más nuevo), se actualiza solo.")
+notas = ("\n".join(fuera).strip() or f"NOVEDADES {version}") + "\n\n" + \
+    "Para instalar: baja «Lector-PDF-La-Goma.exe» y ábrelo con doble clic.\n" + \
+    "Si ya tienes el programa (9.0 o más nuevo), se actualiza solo.\n"
+# se escribe en UTF-8 a propósito: en Windows la consola usaría otra codificación y saldrían «�»
+destino = sys.argv[2] if len(sys.argv) > 2 else "notas.md"
+with open(destino, "w", encoding="utf-8", newline="\n") as f:
+    f.write(notas)
