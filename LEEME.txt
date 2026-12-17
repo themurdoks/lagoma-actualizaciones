@@ -1,4 +1,8 @@
-LECTOR PDF LA GOMA — versión 9.0.1 (para la papelería)
+LECTOR PDF LA GOMA — versión 9.0.2 (para la papelería)
+NOVEDADES 9.0.2
+  • Convive con el punto de venta y la app del celular en el mismo repositorio de GitHub: el Lector PDF
+    solo busca sus propias versiones y ya no se marca como «la más reciente» del repositorio.
+
 NOVEDADES 9.0.1
   • Las novedades de cada versión ya se ven con acentos correctos en GitHub y en la tarjeta «Qué trae».
 

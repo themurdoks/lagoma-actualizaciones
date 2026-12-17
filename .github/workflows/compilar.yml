@@ -72,4 +72,4 @@ jobs:
           name: Lector PDF La Goma ${{ steps.v.outputs.version }}
           body_path: notas.md
           files: Lector-PDF-La-Goma.exe
-          make_latest: true
+          make_latest: false

@@ -3,8 +3,13 @@
 Programa de escritorio para Windows hecho para el mostrador de **Papelería La Goma** (Iztapalapa, CDMX):
 abrir, imprimir y arreglar los archivos que traen los clientes, rápido y sin complicaciones.
 
-**[⬇ Bajar la versión más nueva](https://github.com/themurdoks/lagoma-actualizaciones/releases/latest)**
-(`Lector-PDF-La-Goma.exe`: ábrelo con doble clic y se instala; no necesita Python).
+**[⬇ Versiones publicadas](https://github.com/themurdoks/lagoma-actualizaciones/releases)**: busca la más
+nueva que se llame «Lector PDF La Goma» y baja `Lector-PDF-La-Goma.exe` (ábrelo con doble clic y se
+instala; no necesita Python).
+
+> En este repositorio también se publican el **punto de venta** y la **app del celular** de La Goma.
+> El Lector PDF solo busca sus propias versiones (etiquetas `vX.Y` con `Lector-PDF-La-Goma.exe`) y se
+> publica sin marcarse como «la más reciente», para no interferir con las actualizaciones de esos programas.
 
 ## Qué hace
 

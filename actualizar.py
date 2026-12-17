@@ -231,22 +231,39 @@ def _pedir(url, timeout=8):
     return urllib.request.urlopen(req, timeout=timeout)
 
 
+ASSET = "Lector-PDF-La-Goma.exe"
+API_LISTA = f"https://api.github.com/repos/{REPO}/releases?per_page=30"
+
+
 def buscar_github(version_actual, ignorar=()):
-    """dict con version, url, bytes, sha256, notas — o None (sin internet, sin versión nueva…)."""
+    """dict con version, url, bytes, sha256, notas — o None (sin internet, sin versión nueva…).
+    El repositorio también publica otros programas (punto de venta, app del celular): solo cuentan las
+    versiones con etiqueta vX.Y[.Z] que traen «Lector-PDF-La-Goma.exe». No se usa «la más reciente»
+    del repositorio para no depender de cuál programa se publicó al último."""
     import json
     try:
-        with _pedir(API) as r:
-            datos = json.load(r)
+        with _pedir(API_LISTA) as r:
+            lista = json.load(r)
     except Exception:
         return None
-    if datos.get("draft") or datos.get("prerelease"):
+    mejor = None
+    for datos in lista if isinstance(lista, list) else []:
+        if datos.get("draft") or datos.get("prerelease"):
+            continue
+        etiqueta = str(datos.get("tag_name", ""))
+        if not re.fullmatch(r"[vV]\d+(?:\.\d+)+", etiqueta):
+            continue
+        exe = next((a for a in datos.get("assets", []) if a.get("name") == ASSET), None)
+        if not exe:
+            continue
+        v = etiqueta[1:]
+        if _num(v) <= _num(version_actual) or v in ignorar:
+            continue
+        if mejor is None or _num(v) > _num(mejor[0]):
+            mejor = (v, datos, exe)
+    if not mejor:
         return None
-    v = str(datos.get("tag_name", "")).lstrip("vV")
-    if not v or _num(v) <= _num(version_actual) or v in ignorar:
-        return None
-    exe = next((a for a in datos.get("assets", []) if a.get("name", "").lower().endswith(".exe")), None)
-    if not exe:
-        return None
+    v, datos, exe = mejor
     digest = str(exe.get("digest") or "")
     return {"version": v, "url": exe.get("browser_download_url"), "bytes": int(exe.get("size") or 0),
             "sha256": digest.split(":", 1)[1].lower() if digest.startswith("sha256:") else "",
