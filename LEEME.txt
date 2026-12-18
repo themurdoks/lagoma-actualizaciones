@@ -1,4 +1,8 @@
-LECTOR PDF LA GOMA — versión 9.1 (para la papelería)
+LECTOR PDF LA GOMA — versión 9.1.1 (para la papelería)
+NOVEDADES 9.1.1
+  • Arreglado: los globitos de ayuda (por ejemplo «Página siguiente (AvPág)») se quedaban pegados en la
+    pantalla al cerrar el documento o cambiar de vista con el mouse encima del botón. Ahora se quitan solos.
+
 NOVEDADES 9.1
   • Decoración de temporada en el Inicio: cada mes su tema. Diciembre: nieve que se acumula en las tarjetas,
     foquitos que parpadean y gorritos de Santa; septiembre y noviembre: papel picado; febrero: corazones;

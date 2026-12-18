@@ -834,12 +834,37 @@ class Tooltip:
         w.bind("<Enter>", self._programar, add="+")
         w.bind("<Leave>", self._ocultar, add="+")
         w.bind("<ButtonPress>", self._ocultar, add="+")
+        w.bind("<Unmap>", self._ocultar, add="+")
+        w.bind("<Destroy>", self._ocultar, add="+")
 
     def _programar(self, _):
+        if self._id:
+            self.w.after_cancel(self._id)
         self._id = self.w.after(450, self._mostrar)
 
+    def _encima(self):
+        """¿El mouse sigue sobre el widget (o algo dentro de él) y el widget se ve?"""
+        try:
+            if not self.w.winfo_viewable():
+                return False
+            px, py = self.w.winfo_pointerxy()
+            x, y = self.w.winfo_rootx(), self.w.winfo_rooty()
+            return x <= px < x + self.w.winfo_width() and y <= py < y + self.w.winfo_height()
+        except tk.TclError:
+            return False
+
+    def _vigilar(self):
+        """Si el widget desaparece sin «Leave» (cambio de vista, se cerró el documento…) se quita el globo."""
+        if not self.win:
+            return
+        if not self._encima():
+            self._ocultar()
+            return
+        self.w.after(300, self._vigilar)
+
     def _mostrar(self):
-        if self.win or not self.texto:
+        self._id = None
+        if self.win or not self.texto or not self._encima():
             return
         x, y = self.w.winfo_rootx(), self.w.winfo_rooty()
         self.win = tk.Toplevel(self.w)
@@ -856,13 +881,20 @@ class Tooltip:
         pos = {"derecha": (x + W + 6, y + (H - wh) // 2), "izquierda": (x - ww - 6, y + (H - wh) // 2),
                "arriba": (x + (W - ww) // 2, y - wh - 6)}.get(self.lado, (x + (W - ww) // 2, y + H + 6))
         self.win.geometry(f"+{pos[0]}+{pos[1]}")
+        self.w.after(300, self._vigilar)
 
     def _ocultar(self, _=None):
         if self._id:
-            self.w.after_cancel(self._id)
+            try:
+                self.w.after_cancel(self._id)
+            except tk.TclError:
+                pass
             self._id = None
         if self.win:
-            self.win.destroy()
+            try:
+                self.win.destroy()
+            except tk.TclError:
+                pass
             self.win = None
 
 
