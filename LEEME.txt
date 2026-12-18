@@ -1,4 +1,13 @@
-LECTOR PDF LA GOMA — versión 9.2 (para la papelería)
+LECTOR PDF LA GOMA — versión 9.3 (para la papelería)
+NOVEDADES 9.3
+  • Estilo Windows 11: el fondo del programa toma un poco del color de tu fondo de pantalla (efecto
+    «Mica»; se apaga en Configuración → Apariencia) y la barra de título es del mismo color que el programa.
+  • Mientras imprime, el ícono de la barra de tareas se llena en verde (en rojo si falla).
+  • Al terminar de imprimir, si el programa está minimizado o atrás, sale un aviso de Windows.
+  • Clic derecho en el ícono de la barra de tareas: tareas rápidas (Imprimir, Credencial, Fotos para
+    documentos, Juntar PDF) y tus archivos recientes. En modo discreto no se muestran recientes, y
+    «Borrar rastros» también los borra de ahí.
+
 NOVEDADES 9.2
   • Abre más rápido: siempre se usa la copia instalada «en carpeta». Si abres el .exe de un solo archivo
     (el que se baja de internet o está en Descargas) y esa versión ya está instalada, le pasa los archivos

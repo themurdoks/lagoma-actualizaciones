@@ -289,6 +289,33 @@ OSCURO_COMPLETO.update(OSCURO)
 TEMA_ACTUAL = _tema_inicial()
 _P, MODO_OSCURO = paleta_de(TEMA_ACTUAL)
 C.update(_P)
+
+
+def _aplicar_tono_de_fondo():
+    """Efecto «Mica» (9.3): el fondo del programa toma apenas el color del fondo de pantalla de Windows,
+    como hace Windows 11 con sus propias ventanas. Se calcula al abrir. Se apaga en Configuración."""
+    try:
+        import config
+        if not config.cargar().get("mica", True):
+            return None
+    except Exception:
+        pass
+    try:
+        import windows11
+        tono = windows11.tono_de_fondo()
+    except Exception:
+        tono = None
+    if not tono:
+        return None
+    k = 0.09 if MODO_OSCURO else 0.06
+    for clave, f in (("app", 1), ("lienzo", 1), ("barra", .7), ("cuadro", 1.2), ("suave", .8), ("hover", .8),
+                     ("panel", .7), ("vidrio", .6)):
+        if clave in C:
+            C[clave] = mezcla(C[clave], tono, k * f)
+    return tono
+
+
+TONO_FONDO = _aplicar_tono_de_fondo()
 # «vidrio esmerilado»: paneles del inicio con un poco del fondo, como una transparencia ligera
 C["vidrio"] = mezcla(C["barra"], C["app"], 0.0 if MODO_OSCURO else 0.32)
 C["vidrio_borde"] = mezcla(C["borde"], "#FFFFFF", 0.0 if MODO_OSCURO else 0.35)
@@ -1596,6 +1623,14 @@ def decorar_ventana(win):
                 break
         esquinas = ctypes.c_int(2)                    # DWMWCP_ROUND
         dwm.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(esquinas), ctypes.sizeof(esquinas))
+        try:                                          # barra de título del mismo color que el programa
+            import windows11
+            if win is getattr(win, "_root", lambda: None)():
+                windows11.barra_titulo(win, C["app"], C["texto"])
+            else:
+                windows11.barra_titulo(win, C.get("barra", C["app"]), C["texto"])
+        except Exception:
+            pass
         try:                                          # color del borde de la ventana = color del tema
             r, g, b = _hex(C["barra"] if MODO_OSCURO else C["borde"])
             borde = ctypes.c_int(r | (g << 8) | (b << 16))

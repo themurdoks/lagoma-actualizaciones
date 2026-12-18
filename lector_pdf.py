@@ -32,6 +32,7 @@ import instancia
 import estadisticas
 import formularios
 import limpieza
+import windows11
 from ventanas_papeleria import (VentanaFotos, VentanaComprimir, VentanaTemas, VentanaConvertir, VentanaLote,
                                  VentanaTamano, VentanaContrasena, VentanaAWord)
 from ventana_config import PanelConfig
@@ -1250,6 +1251,7 @@ class LectorPDF(Base):
         ruta = os.path.abspath(ruta)
         rec = [r for r in self._recientes() if os.path.normcase(r["ruta"]) != os.path.normcase(ruta)]
         rec.insert(0, {"ruta": ruta, "t": time.time()})
+        windows11.reciente(ruta)                            # también en el clic derecho del ícono (Windows)
         try:
             os.makedirs(CARPETA_CONFIG, exist_ok=True)
             with open(RUTA_RECIENTES, "w", encoding="utf-8") as f:
@@ -1878,6 +1880,9 @@ class LectorPDF(Base):
             except tk.TclError:
                 pass
             self._abrir_varios([r for r in rutas if os.path.isfile(r)])
+            for r in rutas:
+                if r.startswith("lagoma:tarea:"):
+                    self.after(300, lambda c=r[13:]: self._tarea_externa(c))
         self.after(0, hacer)
 
     def _abrir_varios(self, rutas):
@@ -2049,6 +2054,7 @@ class LectorPDF(Base):
         """La ventana ya se ve: anota el tiempo de arranque y prepara en segundo plano lo demás."""
         arranque.marcar("ventana_visible")
         arranque.cerrar_bienvenida()
+        self.after(6000, self._lista_saltos)
         if not SEGUNDO_PLANO:                         # escondido al prender Windows: no es «abrir»
             portatil = instalador.es_exe() and not instalador.corriendo_instalado()
             if portatil:
@@ -2104,9 +2110,32 @@ class LectorPDF(Base):
             return
         import seguridad
         n = seguridad.limpiar_rastros(todo=True)
+        windows11.borrar_recientes_windows()
         if getattr(self, "lista_rec", None) is not None and self.lista_rec.winfo_exists():
             self._llenar_recientes()
         self.aviso(f"Listo: se borraron {n} rastro(s)." if n else "No había rastros que borrar.")
+
+    def _tarea_externa(self, clave):
+        """Una tarea pedida desde el clic derecho del ícono en la barra de tareas."""
+        import tareas
+        if clave in tareas.POR_CLAVE:
+            self.ejecutar_tarea(clave)
+
+    def progreso_tareas(self, fraccion=None, error=False):
+        """Ícono de la barra de tareas: se llena mientras imprime (None = quitarlo)."""
+        if getattr(self, "_barra_tareas", None) is None:
+            self._barra_tareas = windows11.Progreso(self)
+        if error:
+            self._barra_tareas.error()
+        elif fraccion is None:
+            self._barra_tareas.quitar()
+        else:
+            self._barra_tareas.poner(fraccion)
+
+    def _lista_saltos(self):
+        exe = instalador.DESTINO if os.path.exists(instalador.DESTINO) else (
+            sys.executable if instalador.es_exe() else None)
+        windows11.lista_saltos(exe, con_recientes=not self.cfg.get("modo_discreto", False))
 
     def alternar_temporada(self):
         """Encender o apagar la decoración de temporada (nieve, confeti… en el Inicio)."""
@@ -2122,6 +2151,10 @@ class LectorPDF(Base):
                    "Decoración de temporada apagada.", "info")
 
     def _aplicar_discreto(self):
+        if getattr(self, "_discreto_saltos", None) is not None and \
+                self._discreto_saltos != self.cfg.get("modo_discreto", False):
+            self.after(500, self._lista_saltos)
+        self._discreto_saltos = self.cfg.get("modo_discreto", False)
         dec = getattr(self, "temporada", None)
         if dec is not None and getattr(self, "_discreto_previo", None) != self.cfg.get("modo_discreto", False):
             self._discreto_previo = self.cfg.get("modo_discreto", False)
@@ -4240,6 +4273,7 @@ def main():
         raiz.destroy()
         return
     rutas = [os.path.abspath(a) for a in sys.argv[1:] if os.path.isfile(a)]
+    rutas += ["lagoma:tarea:" + a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--tarea=")]
     # instantáneo: si se pudo reservar, no hay otra ventana abierta (se intenta antes, en arranque.preparar)
     puerto = arranque.PUERTO if arranque.PREPARADO else instancia.reservar()
     abierta = None if puerto is not None else instancia.version_abierta()
@@ -4286,7 +4320,12 @@ def main():
     arranque.avanzar_bienvenida(1.0)
     app.servidor = instancia.Servidor(app.recibir_rutas, VERSION, sock=puerto)
     if rutas:
-        app.after_idle(lambda: app._abrir_varios(rutas))     # en cuanto se vea la ventana
+        archivos = [r for r in rutas if not r.startswith("lagoma:tarea:")]
+        if archivos:
+            app.after_idle(lambda: app._abrir_varios(archivos))     # en cuanto se vea la ventana
+        for r in rutas:
+            if r.startswith("lagoma:tarea:"):
+                app.after(900, lambda c=r[13:]: app._tarea_externa(c))
     if not SEGUNDO_PLANO:
         app.after(800, lambda: _ofrecer_instalacion(app))
     app.after_idle(lambda: app.after(0, app._ventana_lista))

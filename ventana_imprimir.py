@@ -1290,7 +1290,18 @@ class VentanaImprimir(tk.Toplevel):
                                            else "Mandando los reversos…")
         self._anim.progreso(f"{len(paginas)} hoja(s) · {op.impresora}")
 
+        app = self.padre
+
+        def barra(fraccion=None, error=False):
+            if hasattr(app, "progreso_tareas"):
+                try:
+                    app.progreso_tareas(fraccion, error)
+                except Exception:
+                    pass
+        barra(0.02)
+
         def avance(i, tot):
+            barra(i / max(1, tot))
             self.lbl_prog.config(text=f"Enviando {i}/{tot}…")
             if getattr(self, "_anim", None) is not None and self._anim.winfo_exists():
                 self._anim.progreso(f"Hoja {i} de {tot} · {op.impresora}")
@@ -1310,12 +1321,21 @@ class VentanaImprimir(tk.Toplevel):
             self.btn_imprimir.state(["!disabled"])
             anim, self._anim = getattr(self, "_anim", None), None
             if "error" in res:
+                barra(error=True)
                 if anim is not None:
                     anim.quitar()
                 messagebox.showerror(APP, f"No se pudo imprimir:\n{res['error']}\n\n"
                                           "Alternativa: «Guardar como PDF…» y imprímelo desde otro programa.",
                                      parent=self)
                 return
+            barra(None)
+            if etiqueta != "frentes":
+                try:
+                    import windows11
+                    windows11.avisar(app, "✓ Se terminó de imprimir",
+                                     f"{self.titulo_doc} · {len(paginas)} hoja(s) en {op.impresora}")
+                except Exception:
+                    pass
             if anim is not None and anim.winfo_exists():
                 if self.cfg.get("sonido_imprimir", True) and etiqueta != "frentes":
                     ui.sonido_listo()

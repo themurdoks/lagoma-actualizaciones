@@ -284,6 +284,9 @@ class PanelConfig(tk.Frame):
             dec = getattr(self.app, "temporada", None)
             if dec is not None:
                 dec.refrescar()
+        self._si_no("mica", "Tono del fondo de pantalla (efecto Mica)",
+                    "El fondo del programa toma apenas el color de tu fondo de pantalla, como las ventanas de "
+                    "Windows 11. Se aplica al reiniciar.", True)
         self._si_no("temporada", "Decoración de temporada",
                     "Cada mes su tema en el Inicio: nieve en diciembre, papel picado en septiembre y noviembre, "
                     "corazones en febrero… La lluvia dura unos segundos. No se ve en modo discreto.", True,
