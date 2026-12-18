@@ -279,6 +279,15 @@ class PanelConfig(tk.Frame):
                     [("goma", "La Goma (minimalista)"), ("clasico", "Clásico (barras y paneles completos)")],
                     defecto="goma", ayuda="La Goma: papel y tinta, menos botones y el buscador de acciones "
                                          "(Ctrl+K). Se aplica al reiniciar.")
+
+        def al_cambiar_temporada(_v):
+            dec = getattr(self.app, "temporada", None)
+            if dec is not None:
+                dec.refrescar()
+        self._si_no("temporada", "Decoración de temporada",
+                    "Cada mes su tema en el Inicio: nieve en diciembre, papel picado en septiembre y noviembre, "
+                    "corazones en febrero… La lluvia dura unos segundos. No se ve en modo discreto.", True,
+                    al_cambiar=al_cambiar_temporada)
         self._grupo("Colores")
         tema = self.cfg.get("tema", "auto")
         nombre = {"auto": "Como Windows (claro u oscuro)", "hora": "Según la hora (claro de día, oscuro de noche)"

@@ -7,7 +7,7 @@ from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 datas = [("icono.ico", "."), ("fuentes", "fuentes"), ("tessdata", "tessdata"), ("marca", "marca")]
 binaries = []
-hidden = ["win32print", "win32gui", "pywintypes", "papeleria", "convertir", "pdf_a_word", "ventana_config", "estadisticas", "asistente", "tareas", "render_paralelo", "prueba_velocidad", "buscador", "menu_goma", "seguridad", "formularios", "fotos_documentos", "credencial", "limpieza", "actualizar"]
+hidden = ["win32print", "win32gui", "pywintypes", "papeleria", "convertir", "pdf_a_word", "ventana_config", "estadisticas", "asistente", "tareas", "render_paralelo", "prueba_velocidad", "buscador", "menu_goma", "seguridad", "formularios", "fotos_documentos", "credencial", "limpieza", "actualizar", "temporada"]
 
 d, b, h = collect_all("tkinterdnd2")
 datas += d; binaries += b; hidden += h

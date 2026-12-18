@@ -1,4 +1,13 @@
-LECTOR PDF LA GOMA — versión 9.0.2 (para la papelería)
+LECTOR PDF LA GOMA — versión 9.1 (para la papelería)
+NOVEDADES 9.1
+  • Decoración de temporada en el Inicio: cada mes su tema. Diciembre: nieve que se acumula en las tarjetas,
+    foquitos que parpadean y gorritos de Santa; septiembre y noviembre: papel picado; febrero: corazones;
+    y así los 12 meses (Reyes, primavera, Día del Niño, mamás y maestros, Día del Padre, vacaciones,
+    regreso a clases, otoño, Día de Muertos desde el 25 de octubre).
+  • La lluvia dura unos segundos al abrir o al volver al Inicio y cae solo sobre el fondo (nunca tapa
+    botones ni textos). Bajo la fecha aparece un recordatorio de la temporada de venta.
+  • Se apaga en el menú ⋯, en Configuración → Apariencia o con Ctrl+K «decoración». En modo discreto no se ve.
+
 NOVEDADES 9.0.2
   • Convive con el punto de venta y la app del celular en el mismo repositorio de GitHub: el Lector PDF
     solo busca sus propias versiones y ya no se marca como «la más reciente» del repositorio.

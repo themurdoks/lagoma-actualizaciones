@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = "9.0.2"
+VERSION = "9.1"
 NOMBRE = "Lector PDF La Goma"
 EXE = f"{NOMBRE}.exe"
 APP_ID = "LectorPDFLaGoma"

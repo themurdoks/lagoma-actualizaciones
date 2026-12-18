@@ -273,7 +273,8 @@ class LectorPDF(Base):
         logo.pack(side="left", padx=(20, 18))
         try:
             self._img_logo = ui.imagen_logo(22)
-            tk.Label(logo, image=self._img_logo, bg=bgb).pack(side="left", padx=(0, 10))
+            self.lbl_logo = tk.Label(logo, image=self._img_logo, bg=bgb)
+            self.lbl_logo.pack(side="left", padx=(0, 10))
         except Exception:
             tk.Label(logo, text="  ", bg=C["goma"]).pack(side="left", padx=(0, 9))
         # la marca como en el logo oficial: «La» en tinta y «Goma» en el rojo de la goma
@@ -556,6 +557,12 @@ class LectorPDF(Base):
         nuevo.place(x=0, y=0, relwidth=1, relheight=1)
         if anterior is not None and anterior != vista:
             self._transicion(nuevo)
+        dec = getattr(self, "temporada", None)
+        if dec is not None and anterior != vista:
+            if vista == "inicio":
+                self.after(450, dec.al_mostrar_inicio)
+            elif anterior == "inicio":
+                dec.al_salir_inicio()
         self._marcar_pestanas()
         self._titulo()
 
@@ -804,8 +811,10 @@ class LectorPDF(Base):
         self._teclas_inicio()
 
     def _construir_inicio_goma(self):
-        """Inicio del estilo La Goma: saludo grande, zona para soltar, 4 atajos, recientes como hojas
-        y el ticket del día a la derecha. Sin tarjetas alrededor de todo: el fondo es el papel."""
+        """Inicio del estilo La Goma: saludo grande, zona para soltar, atajos, recientes como hojas
+        y el ticket del día a la derecha. Sin tarjetas alrededor de todo: el fondo es el papel.
+        Cada bloque es una «ventana» propia dentro del lienzo (no un solo marco que tape todo): así entre
+        bloque y bloque se ve el lienzo, donde cae la decoración de temporada (nieve, confeti…)."""
         bg = C["app"]
         f = self.f_inicio = tk.Frame(self.contenedor, bg=bg)
         self.cv_inicio = cv = tk.Canvas(f, bg=bg, highlightthickness=0)
@@ -813,45 +822,37 @@ class LectorPDF(Base):
         cv.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
         cv.pack(side="left", fill="both", expand=True)
-        centro = tk.Frame(cv, bg=bg)
-        self._win_inicio = cv.create_window(0, 0, window=centro, anchor="n")
-
-        def ajustar(_=None):
-            w = cv.winfo_width()
-            ancho = min(int(w * 0.88), 1280)
-            cv.itemconfigure(self._win_inicio, width=ancho)
-            cv.coords(self._win_inicio, w // 2, ui.E(34))
-            alto = max(cv.winfo_height(), centro.winfo_reqheight() + 60)
-            cv.configure(scrollregion=(0, 0, w, alto))
-            ui.cuadricula(cv, w, alto)
-        cv.bind("<Configure>", ajustar)
-        centro.bind("<Configure>", ajustar)
-
         def rueda(e):
-            if centro.winfo_reqheight() + 60 > cv.winfo_height():
+            if self._alto_inicio > cv.winfo_height():
                 arriba = getattr(e, "delta", 0) > 0 or getattr(e, "num", 0) == 4
                 cv.yview_scroll(-2 if arriba else 2, "units")
         self._rueda_inicio = rueda
+        self._alto_inicio = 0
+        self._pila = []                                  # (widget, item, espacio_arriba)
+        self._margen_arriba = 0                          # crece si la temporada trae guirnalda
+
+        def apilar(w, arriba=0):
+            item = cv.create_window(0, 0, window=w, anchor="nw")
+            self._pila.append((w, item, arriba))
+            w.bind("<Configure>", lambda e: self._pedir_acomodo(), add="+")
+            return w
 
         facil = self.cfg.get("modo_facil", False)
-        centro.grid_columnconfigure(0, weight=1)
-        izq = tk.Frame(centro, bg=bg)
-        izq.grid(row=0, column=0, sticky="new")
-        der = tk.Frame(centro, bg=bg, width=290)
-        der.grid(row=0, column=1, sticky="n", padx=(ui.E(48), 0), pady=(ui.E(96), 0))
+        der = tk.Frame(cv, bg=bg, width=290)
+        self._item_der = cv.create_window(0, 0, window=der, anchor="nw")
+        der.bind("<Configure>", lambda e: self._pedir_acomodo(), add="+")
         self.caja_ticket = der
-        if facil:
-            der.grid_remove()
+        self._con_ticket = not facil
 
         # --- saludo
-        self.lbl_saludo = tk.Label(izq, text="", bg=bg, fg=C["texto"], font=ui.FT(34), anchor="w")
-        self.lbl_saludo.pack(fill="x")
-        self.lbl_fecha = tk.Label(izq, text="", bg=bg, fg=C["texto2"], font=F(12), anchor="w")
-        self.lbl_fecha.pack(fill="x", pady=(2, 0))
+        self.lbl_saludo = apilar(tk.Label(cv, text="", bg=bg, fg=C["texto"], font=ui.FT(34), anchor="w"))
+        self.lbl_fecha = apilar(tk.Label(cv, text="", bg=bg, fg=C["texto2"], font=F(12), anchor="w"), 2)
+        self.lbl_temporada = tk.Label(cv, text="", bg=bg, fg=C["goma"], font=F(9, "bold"), anchor="w")
+        self._item_temporada = None
 
         # --- zona para soltar: hoja con borde punteado rosa
-        self.zona = tk.Canvas(izq, bg=bg, highlightthickness=0, height=max(84, ui.E(124)), cursor="hand2")
-        self.zona.pack(fill="x", pady=(ui.E(24), 0))
+        self.zona = apilar(tk.Canvas(cv, bg=bg, highlightthickness=0, height=max(84, ui.E(124)), cursor="hand2"),
+                           ui.E(24))
         fz = C["barra"]
         dentro = tk.Frame(self.zona, bg=fz)
         self._zona_win = self.zona.create_window(0, 0, window=dentro, anchor="center")
@@ -864,20 +865,21 @@ class LectorPDF(Base):
         tk.Label(t, text="PDF, Word o fotos · o haz clic para buscarlo", bg=fz, fg=C["texto2"], font=F(11),
                  anchor="w").pack(fill="x")
         self._zona_activa = False
-        self.zona.bind("<Configure>", lambda e: self._dibujar_zona())
+        self.zona.bind("<Configure>", lambda e: self._dibujar_zona(), add="+")
         for w in (self.zona, dentro, t) + tuple(t.winfo_children()) + tuple(dentro.winfo_children()):
             w.bind("<Button-1>", lambda e: self.abrir())
 
-        # --- tus atajos (4) — o, en modo fácil, todas las tareas
+        # --- tus atajos — o, en modo fácil, todas las tareas
+        cabs = []
         if facil:
             from asistente import catalogo
-            caja = catalogo(izq, lambda t: self.asistente(t.clave), self.cfg,
+            caja = catalogo(cv, lambda t: self.asistente(t.clave), self.cfg,
                             3 if self.winfo_screenwidth() >= 1600 else 2, bg=bg)
-            caja.pack(fill="x", pady=(ui.E(20), 0))
+            apilar(caja, ui.E(20))
             self.rejilla_acc = None
         else:
-            cab = tk.Frame(izq, bg=bg)
-            cab.pack(fill="x", pady=(ui.E(22), 8))
+            cab = apilar(tk.Frame(cv, bg=bg), ui.E(22))
+            cabs.append(cab)
             for texto, cmd in (("✎ Personalizar", self.personalizar_acciones),
                                ("Más tareas  Ctrl+K", self.buscador_acciones)):
                 l = tk.Label(cab, text=texto, bg=bg, fg=C["texto3"], font=F(9, "bold"), cursor="hand2")
@@ -885,25 +887,80 @@ class LectorPDF(Base):
                 l.bind("<Button-1>", lambda e, c=cmd: c())
                 l.bind("<Enter>", lambda e, w=l: w.configure(fg=C["goma"]))
                 l.bind("<Leave>", lambda e, w=l: w.configure(fg=C["texto3"]))
-            self.rejilla_acc = tk.Frame(izq, bg=bg)
-            self.rejilla_acc.pack(fill="x")
+            tk.Frame(cab, bg=bg, height=1).pack(side="left")
+            self.rejilla_acc = apilar(tk.Frame(cv, bg=bg), 8)
             self._llenar_acciones()
 
         # --- recientes como hojas de papel
-        cab = tk.Frame(izq, bg=bg)
-        cab.pack(fill="x", pady=(ui.E(26), 10))
+        cab = apilar(tk.Frame(cv, bg=bg), ui.E(26))
+        cabs.append(cab)
         tk.Label(cab, text="Recientes", bg=bg, fg=C["texto"], font=ui.FT(16)).pack(side="left")
         lim = tk.Label(cab, text="Borrar lista", bg=bg, fg=C["texto3"], font=F(9, "bold"), cursor="hand2")
         lim.pack(side="right")
         lim.bind("<Button-1>", lambda e: self._borrar_recientes())
-        self.lista_rec = tk.Frame(izq, bg=bg)
-        self.lista_rec.pack(fill="both", expand=True)
+        self.lista_rec = apilar(tk.Frame(cv, bg=bg), 10)
 
-        for w in (cv, centro, izq, der, cab, self.lista_rec):
+        cv.bind("<Configure>", lambda e: self._acomodar_inicio(), add="+")
+
+        for w in [cv, der, self.lista_rec, self.lbl_saludo, self.lbl_fecha] + cabs:
             w.bind("<MouseWheel>", rueda, add="+")
             w.bind("<Button-4>", rueda, add="+")
             w.bind("<Button-5>", rueda, add="+")
         self._teclas_inicio()
+        try:
+            import temporada
+            self.temporada = temporada.Decoracion(self)
+        except Exception:
+            self.temporada = None
+
+    def _pedir_acomodo(self):
+        if getattr(self, "_id_acomodo", None) is None:
+            self._id_acomodo = self.after_idle(self._acomodar_inicio)
+
+    def _acomodar_inicio(self):
+        """Coloca los bloques del Inicio uno debajo de otro (columna izquierda) y el ticket a la derecha."""
+        self._id_acomodo = None
+        cv = self.cv_inicio
+        w = cv.winfo_width()
+        if w < 50:
+            return
+        ancho = min(int(w * 0.88), 1280)
+        x0 = (w - ancho) // 2
+        ticket = 290 if self._con_ticket else 0
+        hueco = ui.E(48) if ticket else 0
+        col = ancho - ticket - hueco
+        y = ui.E(34) + self._margen_arriba
+        y_inicio = y
+        for widget, item, arriba in self._pila:
+            y += arriba
+            cv.coords(item, x0, y)
+            cv.itemconfigure(item, width=col)
+            y += widget.winfo_reqheight()
+            if widget is self.lbl_fecha and self._item_temporada is not None:
+                cv.coords(self._item_temporada, x0, y + 2)
+                cv.itemconfigure(self._item_temporada, width=col)
+                y += self.lbl_temporada.winfo_reqheight() + 2
+        if ticket:
+            cv.itemconfigure(self._item_der, state="normal", width=ticket)
+            cv.coords(self._item_der, x0 + col + hueco, y_inicio + ui.E(96))
+            y = max(y, y_inicio + ui.E(96) + self.caja_ticket.winfo_reqheight())
+        else:
+            cv.itemconfigure(self._item_der, state="hidden")
+        alto = max(cv.winfo_height(), y + 60)
+        self._alto_inicio = y + 60
+        cv.configure(scrollregion=(0, 0, w, alto))
+        clave = (w, alto)
+        if getattr(self, "_cuadro_hecho", None) != clave:
+            self._cuadro_hecho = clave
+            ui.cuadricula(cv, w, alto)
+            cv.delete("papel")                    # el centro es papel liso, como antes
+            cv.create_rectangle(x0 - 12, 0, x0 + ancho + 12, alto, fill=C["app"], outline="", tags="papel")
+            cv.tag_lower("papel")
+            if cv.find_withtag("cuadro"):
+                cv.tag_lower("cuadro")
+        self._geo_inicio = (x0, ancho, col)
+        if getattr(self, "temporada", None) is not None:
+            self.temporada.al_acomodar()
 
     def _teclas_inicio(self):
         pass                                          # las teclas F se asignan en _llenar_acciones
@@ -959,8 +1016,10 @@ class LectorPDF(Base):
         if ui.GOMA:
             corto = saludo.strip("¡!")
             self.lbl_saludo.config(text=f"{corto}.")
+            dec = getattr(self, "temporada", None)
+            extra = (dec.saludo() if dec is not None else None) or "¿Qué te trajeron hoy?"
             self.lbl_fecha.config(text=f"{dias[h.tm_wday].capitalize()} {h.tm_mday} de {meses[h.tm_mon - 1]} · "
-                                       "¿Qué te trajeron hoy?")
+                                       + extra)
             return
         self.lbl_saludo.config(text=f"{saludo} ¿Qué trabajamos hoy?")
         self.lbl_fecha.config(text=f"{dias[h.tm_wday].capitalize()} {h.tm_mday} de {meses[h.tm_mon - 1]} · "
@@ -2044,7 +2103,24 @@ class LectorPDF(Base):
             self._llenar_recientes()
         self.aviso(f"Listo: se borraron {n} rastro(s)." if n else "No había rastros que borrar.")
 
+    def alternar_temporada(self):
+        """Encender o apagar la decoración de temporada (nieve, confeti… en el Inicio)."""
+        self.cfg["temporada"] = not self.cfg.get("temporada", True)
+        self.guardar_config()
+        dec = getattr(self, "temporada", None)
+        if dec is not None:
+            dec.refrescar()
+            if self.cfg["temporada"]:
+                dec.ultima_lluvia = 0
+                dec.al_mostrar_inicio()
+        self.aviso("Decoración de temporada encendida." if self.cfg["temporada"] else
+                   "Decoración de temporada apagada.", "info")
+
     def _aplicar_discreto(self):
+        dec = getattr(self, "temporada", None)
+        if dec is not None and getattr(self, "_discreto_previo", None) != self.cfg.get("modo_discreto", False):
+            self._discreto_previo = self.cfg.get("modo_discreto", False)
+            self.after_idle(dec.refrescar)
         on = bool(self.cfg.get("modo_discreto", False))
         if estadisticas:
             estadisticas.DISCRETO = on

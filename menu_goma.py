@@ -62,6 +62,10 @@ class MenuGoma:
         self._fila("candado", "Modo discreto: " + ("encendido" if discreto else "apagado"), "",
                    app.alternar_discreto, nota="No guarda recientes ni nombres de archivo" if not discreto
                    else "Clic para apagarlo")
+        temp = app.cfg.get("temporada", True)
+        self._fila("estrella", "Decoración de temporada: " + ("encendida" if temp else "apagada"), "",
+                   app.alternar_temporada, nota="Nieve, confeti, papel picado… en el Inicio" if not temp
+                   else "Clic para apagarla")
         self._grupo("PROGRAMA")
         self._fila("config", "Configuración", "Ctrl+,", app.configuracion)
         self._fila("ayuda", "Guía rápida", "F1", app.ayuda)

@@ -317,7 +317,7 @@ COLORES_MARCADOR = [("Amarillo", "#FFE135", (1, 0.88, 0.21)), ("Verde", "#7CE07C
 # ------------------------------------------------------------------ íconos (Segoe Fluent / MDL2; alternativa texto)
 _ICONOS = {
     "mas": ("\ue712", "⋯"),
-    "menu": ("", "☰"), "actualizar": ("", "⇩"), "abrir": ("", "📂"), "guardar": ("", "💾"),
+    "menu": ("", "☰"), "actualizar": ("", "⇩"), "estrella": ("", "★"), "abrir": ("", "📂"), "guardar": ("", "💾"),
     "imprimir": ("", "🖨"), "buscar": ("", "🔍"), "zoom_mas": ("", "+"),
     "zoom_menos": ("", "−"), "ajustar": ("", "⤢"), "rotar": ("", "↻"),
     "rotar_izq": ("", "↺"), "eliminar": ("", "🗑"), "resaltar": ("", "🖍"),
@@ -1187,6 +1187,7 @@ class BotonRapido:
         cv.pack(side="left")
         cv.create_oval(2, 2, 42, 42, fill=suave, outline="")
         cv.create_text(22, 22, text=icono(nombre_icono), font=fuente_icono(15), fill=fuerte)
+        p.icono_cv = cv                       # aquí se dibujan los adornos de temporada (gorrito…)
         if tecla:
             k = tk.Canvas(arriba, width=40, height=20, bg=p.bg_panel, highlightthickness=0)
             k.pack(side="right", anchor="n")
