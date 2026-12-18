@@ -1,6 +1,8 @@
 """
 Fotos para documentos: infantil, pasaporte, visa u otra medida, de una o varias personas en la
 misma hoja, con margen y separación en milímetros, guías de corte y el nombre en la orilla.
+También fotos REDONDAS (botones, dijes) y OVALADAS (medallones), con línea de corte y, para máquina
+de botones, el margen extra que se dobla por detrás.
 
 Parte 1 (sin ventanas, se puede probar sola): Persona, recorte(), acomodar(), crear_pdf().
 Parte 2: VentanaFotosDoc (encuadre con silueta guía + vista previa de la hoja).
@@ -19,7 +21,35 @@ MM = 72 / 25.4                      # puntos PDF por milímetro
 
 TAMANOS = [("infantil", "Infantil", 25.0, 30.0), ("pasaporte", "Pasaporte", 35.0, 45.0),
            ("visa", "Visa EE. UU.", 50.0, 50.0), ("otra", "Otra medida", 30.0, 40.0)]
-POR_CLAVE = {c: (n, w, h) for c, n, w, h in TAMANOS}
+# formas: rectangular (documentos), redonda (botones, dijes) y ovalada (medallones). Medidas = lo que se ve.
+FORMAS = [("rect", "Rectangular"), ("redonda", "Redonda"), ("ovalada", "Ovalada")]
+REDONDAS = [("dije15", "Dije", 15.0, 15.0), ("dije20", "Dije", 20.0, 20.0), ("b25", "Botón", 25.0, 25.0),
+            ("b32", "Botón", 32.0, 32.0), ("b44", "Botón", 44.0, 44.0), ("b58", "Botón", 58.0, 58.0),
+            ("otra_redonda", "Otro diámetro", 30.0, 30.0)]
+OVALADAS = [("ov1520", "Medallón", 15.0, 20.0), ("ov2025", "Medallón", 20.0, 25.0),
+            ("ov2535", "Medallón", 25.0, 35.0), ("ov3040", "Medallón", 30.0, 40.0),
+            ("otra_oval", "Otra medida", 25.0, 35.0)]
+MEDIDAS = {"rect": TAMANOS, "redonda": REDONDAS, "ovalada": OVALADAS}
+FORMA_DE = {c: f for f, lista in MEDIDAS.items() for c, *_r in lista}
+OTRAS = {"otra", "otra_redonda", "otra_oval"}
+POR_CLAVE = {c: (n, w, h) for lista in MEDIDAS.values() for c, n, w, h in lista}
+# diámetro del círculo que se recorta para cada molde de máquina de botones (la orilla se dobla por detrás)
+CORTE_BOTON = {"b25": 33.0, "b32": 43.0, "b44": 54.0, "b58": 67.0}
+
+
+def nombre_medida(clave, w, h):
+    """«Botón · 3.2 cm», «Medallón · 2 × 2.5 cm», «Infantil · 2.5 × 3 cm»."""
+    n = POR_CLAVE[clave][0]
+    medida = f"{w / 10:g} cm" if FORMA_DE[clave] == "redonda" else f"{w / 10:g} × {h / 10:g} cm"
+    return f"{n} · {medida}"
+
+
+def corte_boton(diametro):
+    """Diámetro a recortar para un botón de ese tamaño: el de su molde o, si no es estándar, +5 mm por lado."""
+    for c, d in CORTE_BOTON.items():
+        if abs(POR_CLAVE[c][1] - diametro) < 0.01:
+            return d
+    return diametro + 10.0
 PAPELES = {"Carta": (215.9, 279.4, "Carta (21.6 × 27.9 cm)"),
            "Oficio": (215.9, 340.0, "Oficio México (21.6 × 34 cm)"),
            "A4": (210.0, 297.0, "A4 (21 × 29.7 cm)"),
@@ -32,7 +62,10 @@ class Persona:
     def __init__(self, ruta, img, nombre, tamano="infantil", cantidad=6):
         self.ruta, self.img, self.nombre = ruta, img, nombre
         self.tamano, self.cantidad = tamano, cantidad
-        self.ancho_mm, self.alto_mm = POR_CLAVE[tamano][1:]
+        self.forma = FORMA_DE[tamano]
+        self.doblez = False                         # botones: se imprime más grande (la orilla se dobla)
+        self.cara_mm = POR_CLAVE[tamano][1:]        # lo que se ve (en un botón, el frente)
+        self.ancho_mm, self.alto_mm = self.cara_mm  # lo que se imprime y se recorta
         self.luz = self.fondo = self.bn = False
         # vista reducida para el editor (rápido al arrastrar)
         lado = max(img.size)
@@ -53,18 +86,31 @@ class Persona:
         self.k = min(w / self.ancho_mm, h / (self.alto_mm * 1.15))      # px de la foto por mm del marco
         self.ang = 0.0
 
-    def poner_tamano(self, clave, ancho=None, alto=None):
-        viejo = self.alto_mm
+    def poner_tamano(self, clave, ancho=None, alto=None, doblez=None):
+        viejo = self.cara_mm[1]
         self.tamano = clave
-        if clave == "otra" and ancho and alto:
-            self.ancho_mm, self.alto_mm = float(ancho), float(alto)
+        self.forma = FORMA_DE[clave]
+        if doblez is not None:
+            self.doblez = bool(doblez)
+        if clave in OTRAS and ancho and alto:
+            cara = (float(ancho), float(ancho) if self.forma == "redonda" else float(alto))
         else:
-            self.ancho_mm, self.alto_mm = POR_CLAVE[clave][1:]
-        self.k *= viejo / self.alto_mm             # que la cara conserve su tamaño relativo
+            cara = POR_CLAVE[clave][1:]
+        self.cara_mm = cara
+        if self.forma == "redonda" and self.doblez:
+            d = corte_boton(cara[0])
+            self.ancho_mm = self.alto_mm = d
+        else:
+            self.ancho_mm, self.alto_mm = cara
+        self.k *= viejo / cara[1]                   # que la cara conserve su tamaño relativo
+
+    @property
+    def con_doblez(self):
+        return self.forma == "redonda" and self.doblez
 
     def firma(self):
         return (self.cx, self.cy, self.k, self.ang, self.luz, self.fondo, self.bn, self.ancho_mm, self.alto_mm,
-                self.relleno)
+                self.relleno, self.forma)
 
     def color_pared(self):
         """Color de la pared: mediana de las orillas de arriba y de los lados (abajo suele ser la ropa)."""
@@ -95,8 +141,19 @@ class Persona:
         return self._estirada
 
     def hueco(self):
-        """¿El marco queda con partes vacías (la foto no alcanza)? Con el mismo cálculo que el recorte."""
+        """¿El marco queda con partes vacías (la foto no alcanza)? Con el mismo cálculo que el recorte.
+        En redondas y ovaladas solo cuenta lo que queda dentro del círculo u óvalo."""
         a = math.radians(self.ang)
+        if self.forma != "rect":
+            w, h = self.img.size
+            co, si = math.cos(a), math.sin(a)
+            for i in range(72):
+                t = i * math.pi / 36
+                u, v = self.k * self.ancho_mm / 2 * math.cos(t), self.k * self.alto_mm / 2 * math.sin(t)
+                x, y = self.cx + co * u - si * v, self.cy + si * u + co * v
+                if x < -0.5 or y < -0.5 or x > w + 0.5 or y > h + 0.5:
+                    return True
+            return False
         bw = self.k * (self.ancho_mm / 2 * abs(math.cos(a)) + self.alto_mm / 2 * abs(math.sin(a)))
         bh = self.k * (self.ancho_mm / 2 * abs(math.sin(a)) + self.alto_mm / 2 * abs(math.cos(a)))
         w, h = self.img.size
@@ -166,12 +223,24 @@ def componer(p, ancho, alto, s, completa=True, resample=Image.BICUBIC):
     return Image.composite(im, fondo, mascara)
 
 
+def mascara_forma(forma, ancho, alto):
+    """Blanco dentro del círculo/óvalo, negro fuera (con orilla suave)."""
+    f = 4 if max(ancho, alto) < 1200 else 2
+    m = Image.new("L", (ancho * f, alto * f), 0)
+    ImageDraw.Draw(m).ellipse((0, 0, ancho * f - 1, alto * f - 1), fill=255)
+    return m.resize((ancho, alto), Image.LANCZOS)
+
+
 def recorte(p, dpi=600):
-    """La foto ya encuadrada al tamaño exacto (ancho_mm × alto_mm) a la resolución pedida."""
+    """La foto ya encuadrada al tamaño exacto (ancho_mm × alto_mm) a la resolución pedida.
+    Redondas y ovaladas: fuera de la forma queda blanco."""
     ancho = max(8, round(p.ancho_mm / 25.4 * dpi))
     alto = max(8, round(p.alto_mm / 25.4 * dpi))
     s = p.k * p.ancho_mm / ancho
-    return ajustar(componer(p, ancho, alto, s, completa=dpi > 200), p)
+    im = ajustar(componer(p, ancho, alto, s, completa=dpi > 200), p)
+    if p.forma != "rect":
+        im = Image.composite(im, Image.new("RGB", im.size, (255, 255, 255)), mascara_forma(p.forma, ancho, alto))
+    return im
 
 
 # ====================================================================== acomodo en la hoja
@@ -232,6 +301,8 @@ def acomodar(personas, op):
 
 def caben_por_hoja(p, op):
     pw, ph, _ = PAPELES[op.papel]
+    if p.ancho_mm > pw - 2 * op.margen or p.alto_mm > ph - 2 * op.margen:
+        return 0
     ancho_util = pw - 2 * op.margen - (ANCHO_NOMBRE if (op.nombres and op.por_persona) else 0)
     cols = int((ancho_util + op.sep + 1e-6) // (p.ancho_mm + op.sep))
     if op.por_fila:
@@ -271,8 +342,13 @@ def crear_pdf(personas, op, dpi=600, cache=None):
                     page.insert_image(r, xref=xrefs[i])
                 else:
                     xrefs[i] = page.insert_image(r, stream=datos[i])
-                if op.guias:
+                q = personas[i]
+                if op.guias and q.forma == "rect":
                     page.draw_rect(r, color=(0.62, 0.6, 0.56), width=0.35, dashes="[2 2] 0")
+                elif op.guias:
+                    # línea de corte continua (para tijera o perforadora). En botones NO se marca el frente
+                    # en la hoja (se vería en el botón); eso solo se muestra en el encuadre.
+                    page.draw_oval(r, color=(0.5, 0.5, 0.48), width=0.4)
             else:
                 _, i, x, y, h = e
                 nombre = personas[i].nombre.strip()
@@ -325,7 +401,7 @@ class VentanaFotosDoc(tk.Toplevel):
         cab = tk.Frame(self, bg=C["app"])
         cab.pack(fill="x", padx=22, pady=(14, 8))
         tk.Label(cab, text="Fotos para documentos", bg=C["app"], fg=C["texto"], font=ui.FT(18)).pack(side="left")
-        tk.Label(cab, text="   Infantil, pasaporte o visa · una o varias personas en la misma hoja",
+        tk.Label(cab, text="   Infantil, pasaporte, visa · botones, dijes y medallones · varias personas en la misma hoja",
                  bg=C["app"], fg=C["texto2"], font=F(10)).pack(side="left", pady=(6, 0))
 
         cuerpo = tk.Frame(self, bg=C["app"])
@@ -354,28 +430,51 @@ class VentanaFotosDoc(tk.Toplevel):
 
         self.lbl_foto_de = self._titulo(izq, "FOTO")
         f = tk.Frame(izq, bg=C["barra"])
+        f.pack(fill="x", pady=(0, 6))
+        tk.Label(f, text="Forma:", bg=C["barra"], fg=C["texto2"], font=F(10)).pack(side="left")
+        p_forma = ui.Panel(f, bg=C["suave"], padx=2, pady=2, radio=ui.PILDORA, sombra=False, borde=False)
+        p_forma.pack(side="left", padx=6)
+        self.v_forma = tk.StringVar(value="rect")
+        for val, txt in FORMAS:
+            ttk.Radiobutton(p_forma.cuerpo, text=txt, value=val, variable=self.v_forma,
+                            style="SegChico.TRadiobutton", command=self._cambiar_forma).pack(side="left")
+        f = tk.Frame(izq, bg=C["barra"])
         f.pack(fill="x")
         tk.Label(f, text="Tamaño:", bg=C["barra"], fg=C["texto2"], font=F(10)).pack(side="left")
         self.v_tam = tk.StringVar()
         self.cb_tam = ttk.Combobox(f, textvariable=self.v_tam, state="readonly", width=24,
-                                   values=[f"{n} · {w / 10:g} × {h / 10:g} cm" for _c, n, w, h in TAMANOS[:3]] +
-                                   ["Otra medida…"])
+                                   values=self._valores_tam("rect"))
         self.cb_tam.pack(side="left", padx=6)
         self.cb_tam.bind("<<ComboboxSelected>>", lambda e: self._cambiar_tamano())
         self.f_otra = tk.Frame(izq, bg=C["barra"])
         self.v_ow, self.v_oh = tk.DoubleVar(value=30), tk.DoubleVar(value=40)
-        tk.Label(self.f_otra, text="Ancho × alto (mm):", bg=C["barra"], fg=C["texto2"], font=F(10)).pack(side="left")
+        self.lbl_otra = tk.Label(self.f_otra, text="Ancho × alto (mm):", bg=C["barra"], fg=C["texto2"], font=F(10))
+        self.lbl_otra.pack(side="left")
+        self._sp_otra = []
         for var in (self.v_ow, self.v_oh):
-            sp = ttk.Spinbox(self.f_otra, from_=10, to=150, increment=1, textvariable=var, width=5,
+            sp = ttk.Spinbox(self.f_otra, from_=8, to=180, increment=1, textvariable=var, width=5,
                              command=self._cambiar_tamano)
             sp.pack(side="left", padx=3)
             sp.bind("<Return>", lambda e: self._cambiar_tamano())
             sp.bind("<FocusOut>", lambda e: self._cambiar_tamano())
+            self._sp_otra.append(sp)
+        self.f_doblez = tk.Frame(izq, bg=C["barra"])
+        self.v_doblez = tk.BooleanVar(value=False)
+        ttk.Checkbutton(self.f_doblez, text="Margen para doblar (máquina de botones)", variable=self.v_doblez,
+                        command=self._cambiar_tamano).pack(side="left")
+        ui.Info(self.f_doblez, "En una máquina de botones la foto se imprime más grande que el botón, porque la "
+                               "orilla se dobla por detrás. Se usa el círculo de corte de cada molde:\n"
+                               "• 2.5 cm → 3.3 cm   • 3.2 cm → 4.3 cm\n"
+                               "• 4.4 cm → 5.4 cm   • 5.8 cm → 6.7 cm\n"
+                               "(otras medidas: 5 mm más por cada lado). Revisa el molde de la máquina.\n"
+                               "En el encuadre, la línea punteada de adentro marca lo que se verá al frente.").pack(side="left")
+        self._ancla_doblez = tk.Frame(izq, bg=C["barra"], height=1)
         enl = tk.Label(izq, text="Usar este tamaño para todas las personas", bg=C["barra"], fg=C["azul"],
                        font=F(9, "bold"), cursor="hand2", anchor="w")
         enl.pack(fill="x", pady=(4, 0))
         enl.bind("<Button-1>", lambda e: self._tamano_a_todos())
         self._ancla_otra = enl
+        self._ancla_doblez.pack(fill="x", before=enl)
         f = tk.Frame(izq, bg=C["barra"])
         f.pack(fill="x", pady=(8, 0))
         self.v_luz, self.v_fondo, self.v_bn = tk.BooleanVar(), tk.BooleanVar(), tk.BooleanVar()
@@ -548,8 +647,7 @@ class VentanaFotosDoc(tk.Toplevel):
                         base.tamano if base else "infantil", base.cantidad if base else 6)
             if base:
                 p.relleno = base.relleno
-            if base and base.tamano == "otra":
-                p.poner_tamano("otra", base.ancho_mm, base.alto_mm)
+                p.poner_tamano(base.tamano, base.cara_mm[0], base.cara_mm[1], base.doblez)
             self.personas.append(p)
             nuevos += 1
         if nuevos:
@@ -634,12 +732,7 @@ class VentanaFotosDoc(tk.Toplevel):
                 except tk.TclError:
                     pass
         self.lbl_foto_de.configure(text=f"FOTO DE {p.nombre.upper() or 'ESTA PERSONA'}")
-        idx = [c for c, *_ in TAMANOS].index(p.tamano)
-        self.cb_tam.current(min(idx, 3))
-        self._mostrar_otra(p.tamano == "otra")
-        if p.tamano == "otra":
-            self.v_ow.set(p.ancho_mm)
-            self.v_oh.set(p.alto_mm)
+        self._poner_forma_en_pantalla(p)
         self.v_luz.set(p.luz)
         self.v_fondo.set(p.fondo)
         self.v_bn.set(p.bn)
@@ -655,24 +748,71 @@ class VentanaFotosDoc(tk.Toplevel):
         return self.personas[self.sel] if self.sel is not None and self.sel < len(self.personas) else None
 
     # ------------------------------------------------------------------ foto elegida
-    def _mostrar_otra(self, si):
+    @staticmethod
+    def _valores_tam(forma):
+        res = []
+        for c, n, w, h in MEDIDAS[forma]:
+            res.append(f"{n}…" if c in OTRAS else nombre_medida(c, w, h))
+        return res
+
+    def _mostrar_otra(self, si, forma="rect"):
+        redonda = forma == "redonda"
+        self.lbl_otra.configure(text="Diámetro (mm):" if redonda else "Ancho × alto (mm):")
+        if redonda and self._sp_otra[1].winfo_manager():
+            self._sp_otra[1].pack_forget()
+        elif not redonda and not self._sp_otra[1].winfo_manager():
+            self._sp_otra[1].pack(side="left", padx=3)
         if si and not self.f_otra.winfo_manager():
-            self.f_otra.pack(fill="x", pady=(4, 0), before=self._ancla_otra)
+            self.f_otra.pack(fill="x", pady=(4, 0), before=self._ancla_doblez)
         elif not si:
             self.f_otra.pack_forget()
+        if redonda and not self.f_doblez.winfo_manager():
+            self.f_doblez.pack(fill="x", pady=(4, 0), before=self._ancla_otra)
+        elif not redonda:
+            self.f_doblez.pack_forget()
+
+    def _poner_forma_en_pantalla(self, p):
+        self.v_forma.set(p.forma)
+        self.cb_tam.configure(values=self._valores_tam(p.forma))
+        claves = [c for c, *_r in MEDIDAS[p.forma]]
+        self.cb_tam.current(claves.index(p.tamano))
+        self._mostrar_otra(p.tamano in OTRAS, p.forma)
+        if p.tamano in OTRAS:
+            self.v_ow.set(round(p.cara_mm[0], 1))
+            self.v_oh.set(round(p.cara_mm[1], 1))
+        self.v_doblez.set(p.doblez)
+
+    def _cambiar_forma(self):
+        p = self._actual()
+        if p is None:
+            return
+        forma = self.v_forma.get()
+        if forma == p.forma:
+            return
+        inicial = {"rect": "infantil", "redonda": "b32", "ovalada": "ov2025"}[forma]
+        p.poner_tamano(inicial)
+        p.llenar_marco() if p.hueco() and forma != "rect" else None
+        self._poner_forma_en_pantalla(p)
+        self._tras_cambio_foto()
 
     def _cambiar_tamano(self):
         p = self._actual()
         if p is None:
             return
+        lista = MEDIDAS[p.forma]
         i = self.cb_tam.current()
-        clave = TAMANOS[i][0] if i >= 0 else "infantil"
-        self._mostrar_otra(clave == "otra")
+        clave = lista[i][0] if i >= 0 else lista[0][0]
+        self._mostrar_otra(clave in OTRAS, p.forma)
         try:
             w, h = float(self.v_ow.get()), float(self.v_oh.get())
         except (tk.TclError, ValueError):
             return
-        p.poner_tamano(clave, w, h)
+        w, h = max(8.0, min(180.0, w)), max(8.0, min(180.0, h))
+        if clave in OTRAS and clave != p.tamano:
+            w, h = p.cara_mm if p.forma == FORMA_DE[clave] else POR_CLAVE[clave][1:]
+            self.v_ow.set(round(w, 1))
+            self.v_oh.set(round(h, 1))
+        p.poner_tamano(clave, w, h, self.v_doblez.get())
         self._tras_cambio_foto()
 
     def _tamano_a_todos(self):
@@ -681,7 +821,7 @@ class VentanaFotosDoc(tk.Toplevel):
             return
         for q in self.personas:
             if q is not p:
-                q.poner_tamano(p.tamano, p.ancho_mm, p.alto_mm)
+                q.poner_tamano(p.tamano, p.cara_mm[0], p.cara_mm[1], p.doblez)
         for k in range(len(self.personas)):
             self._mini(k)
         self._pedir_vista()
@@ -745,22 +885,41 @@ class VentanaFotosDoc(tk.Toplevel):
         s = p.k / esc                                         # px de foto (original) por px de pantalla
         im = ajustar(componer(p, W, H, s, completa=False, resample=Image.BILINEAR), p)
         velo = Image.new("L", (W, H), 150)
-        ImageDraw.Draw(velo).rectangle((fx, fy, fx + fw, fy + fh), fill=0)
+        if p.forma == "rect":
+            ImageDraw.Draw(velo).rectangle((fx, fy, fx + fw, fy + fh), fill=0)
+        else:
+            velo.paste(Image.eval(mascara_forma(p.forma, max(1, round(fw)), max(1, round(fh))), lambda v: 150 - v * 150 // 255),
+                       (round(fx), round(fy)))
         im = Image.composite(Image.new("RGB", (W, H), (20, 26, 43)), im, velo)
         self._img_editor = ui.foto_de_pil(im, self)
         cv.create_image(0, 0, image=self._img_editor, anchor="nw")
-        cv.create_rectangle(fx, fy, fx + fw, fy + fh, outline="#FFFFFF", width=2)
-        # silueta guía: óvalo de la cara, línea de ojos y de barbilla
-        ry = fh * 0.237
-        rx = min(fw * 0.45, ry * 0.79)
-        ccx, ccy = fx + fw / 2, fy + fh * 0.35
         amarillo = "#FFE07A"
-        cv.create_oval(ccx - rx, ccy - ry, ccx + rx, ccy + ry, outline=amarillo, width=2, dash=(8, 6))
-        for y, txt in ((fy + fh * 0.333, "ojos"), (ccy + ry, "barbilla")):
-            cv.create_line(fx, y, fx + fw, y, fill=amarillo, dash=(4, 6))
-            cv.create_text(fx + 6, y - 4, text=txt, fill=amarillo, anchor="sw", font=F(8))
-        cv.create_text(fx + fw / 2, fy + fh + 18, text=f"{p.ancho_mm / 10:g} × {p.alto_mm / 10:g} cm",
-                       fill="#FFFFFF", font=F(10, "bold"))
+        if p.forma == "rect":
+            cv.create_rectangle(fx, fy, fx + fw, fy + fh, outline="#FFFFFF", width=2)
+            # silueta guía: óvalo de la cara, línea de ojos y de barbilla
+            ry = fh * 0.237
+            rx = min(fw * 0.45, ry * 0.79)
+            ccx, ccy = fx + fw / 2, fy + fh * 0.35
+            cv.create_oval(ccx - rx, ccy - ry, ccx + rx, ccy + ry, outline=amarillo, width=2, dash=(8, 6))
+            for y, txt in ((fy + fh * 0.333, "ojos"), (ccy + ry, "barbilla")):
+                cv.create_line(fx, y, fx + fw, y, fill=amarillo, dash=(4, 6))
+                cv.create_text(fx + 6, y - 4, text=txt, fill=amarillo, anchor="sw", font=F(8))
+            medida = f"{p.ancho_mm / 10:g} × {p.alto_mm / 10:g} cm"
+        else:
+            cv.create_oval(fx, fy, fx + fw, fy + fh, outline="#FFFFFF", width=2)
+            cw, ch = p.cara_mm
+            medida = nombre_medida(p.tamano, cw, ch).split(" · ")[-1]
+            if p.forma == "ovalada":
+                medida = f"Óvalo de {medida}"
+            elif p.con_doblez:
+                ex, ey = (fw - cw * esc) / 2, (fh - ch * esc) / 2
+                cv.create_oval(fx + ex, fy + ey, fx + fw - ex, fy + fh - ey, outline=amarillo, width=2, dash=(8, 6))
+                cv.create_text(fx + fw / 2, fy + ey + 14, text="frente del botón", fill=amarillo, font=F(8))
+                cv.create_text(fx + fw / 2, fy + 10, text="se dobla", fill="#FFFFFF", font=F(8))
+                medida = f"Botón de {medida} · se imprime de {p.ancho_mm / 10:g} cm"
+            else:
+                medida = f"Círculo de {medida}"
+        cv.create_text(fx + fw / 2, fy + fh + 18, text=medida, fill="#FFFFFF", font=F(10, "bold"))
         hueco = p.hueco()
         if hueco:
             nombre = dict(RELLENOS)[p.relleno].lower()
@@ -867,12 +1026,22 @@ class VentanaFotosDoc(tk.Toplevel):
         total = sum(q.cantidad for q in self.personas)
         hojas = sum(1 for pg in paginas if pg)
         n = caben_por_hoja(p, self.op)
-        nombre = POR_CLAVE.get(p.tamano, ("Fotos",))[0] if p.tamano != "otra" else "fotos de esa medida"
-        self.lbl_caben.configure(text=f"Caben {n} {nombre.lower()} por hoja · usas {total} en {hojas} hoja(s)")
+        self.lbl_caben.configure(text=f"Caben {n} {self._nombre_plural(p)} por hoja · usas {total} en {hojas} hoja(s)")
         self.lbl_avisos.configure(text="\n".join(avisos))
         gente = sum(1 for q in self.personas if q.cantidad)
         self.lbl_resumen.configure(text=f"{total} foto(s) · {gente} persona(s) → {hojas} hoja(s) "
                                         f"{self.op.papel.lower()}")
+
+    @staticmethod
+    def _nombre_plural(p):
+        w, h = p.cara_mm
+        if p.forma == "rect":
+            return POR_CLAVE[p.tamano][0].lower() if p.tamano != "otra" else "fotos de esa medida"
+        if p.forma == "redonda":
+            cual = {"Botón": "botones", "Dije": "dijes"}.get(POR_CLAVE[p.tamano][0], "fotos redondas")
+            return f"{cual} de {w / 10:g} cm"
+        cual = "medallones" if p.tamano != "otra_oval" else "fotos ovaladas"
+        return f"{cual} de {w / 10:g} × {h / 10:g} cm"
 
     def _pedir_vista(self):
         if self._pend_vista is not None:

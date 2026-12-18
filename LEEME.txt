@@ -1,4 +1,11 @@
-LECTOR PDF LA GOMA — versión 9.3 (para la papelería)
+LECTOR PDF LA GOMA — versión 9.4 (para la papelería)
+NOVEDADES 9.4
+  • Fotos para documentos: nueva «Forma» → Rectangular, Redonda u Ovalada.
+    - Redonda: dijes (1.5 y 2 cm), botones (2.5, 3.2, 4.4 y 5.8 cm) u otro diámetro que tú escribas.
+    - Ovalada: medallones (1.5 × 2, 2 × 2.5, 2.5 × 3.5 y 3 × 4 cm) u otra medida.
+    - «Margen para doblar (máquina de botones)»: la foto se imprime del tamaño del círculo de corte de
+      cada molde (por ejemplo 3.2 cm → 4.3 cm) y en el encuadre se ve qué parte queda al frente.
+    - Se imprimen con línea de corte redonda u ovalada, y el programa calcula cuántas caben por hoja.
 NOVEDADES 9.3
   • Estilo Windows 11: el fondo del programa toma un poco del color de tu fondo de pantalla (efecto
     «Mica»; se apaga en Configuración → Apariencia) y la barra de título es del mismo color que el programa.
