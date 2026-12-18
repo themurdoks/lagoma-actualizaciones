@@ -227,7 +227,7 @@ def acciones_de(app):
          con_doc(app.recortar_util), "recortar cortar margen blanco util constancia comprobante", "", "ajustar"),
         ("Quitar hojas en blanco", "Buscar y quitar las páginas vacías del PDF", con_doc(app.buscar_blancas),
          "blanco vacia vacias quitar hojas paginas eliminar", "", "pagina"),
-        ("Buscar actualización", "Ver si hay una versión nueva del programa en Descargas",
+        ("Buscar actualización", "Ver si hay una versión nueva del programa publicada en internet",
          lambda: app._buscar_actualizacion(avisar_si_no=True), "actualizar version nueva update", "", "config"),
         ("Llenar formulario", "Escribir en los campos del PDF (SAT, IMSS, escuelas, solicitudes…)",
          app.llenar_formulario, "formulario campos llenar rellenar solicitud", "", "texto"),

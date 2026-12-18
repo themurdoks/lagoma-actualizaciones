@@ -77,6 +77,8 @@ def guardar(version, total=None, detalle=None):
 def _fue_normal(linea):
     """False si en ese arranque hubo una pregunta o una actualización (p. ej. «cerrar la otra versión»
     o instalar el .exe nuevo): esos segundos no son lo que tarda en abrir normalmente."""
+    if "portatil" in linea:                 # el .exe de un solo archivo: se descomprime cada vez (no es lo normal)
+        return False
     i = linea.find("antes_de_ventana +")
     if i < 0:
         return True

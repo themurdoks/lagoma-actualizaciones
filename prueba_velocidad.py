@@ -136,7 +136,13 @@ def correr(avisar=lambda texto, fraccion: None):
     ultimos = arranque.ultimos(5)
     if ultimos:
         res.append(("abrir_programa", arranque.tipico(5), "s",
-                    f"lo normal en las últimas {len(ultimos)} veces (sin contar instalaciones)"))
+                    f"programa instalado, lo normal en las últimas {len(ultimos)} veces"))
+    else:
+        todos = arranque.ultimos(5, solo_normales=False)
+        if todos:
+            t = sorted(x for _, x in todos)
+            res.append(("abrir_programa", t[len(t) // 2], "s",
+                        "copia de un solo archivo (sin instalar): instalado abre más rápido"))
 
     # 2. abrir un PDF y ver la primera hoja (como en el visor, a ~110 %)
     avisar("Abriendo un PDF de 24 hojas…", 0.08)

@@ -1,4 +1,13 @@
-LECTOR PDF LA GOMA — versión 9.1.1 (para la papelería)
+LECTOR PDF LA GOMA — versión 9.2 (para la papelería)
+NOVEDADES 9.2
+  • Abre más rápido: siempre se usa la copia instalada «en carpeta». Si abres el .exe de un solo archivo
+    (el que se baja de internet o está en Descargas) y esa versión ya está instalada, le pasa los archivos
+    a la instalada y se cierra. Después de actualizar también se sigue en la instalada.
+  • La prueba de velocidad mide solo los arranques del programa instalado (los del .exe suelto tardan más
+    porque se descomprimen cada vez).
+  • Más seguro: ya no se buscan zips de código en Descargas para compilarlos. Las versiones nuevas llegan
+    solo desde GitHub, ya compiladas y con su huella comprobada.
+
 NOVEDADES 9.1.1
   • Arreglado: los globitos de ayuda (por ejemplo «Página siguiente (AvPág)») se quedaban pegados en la
     pantalla al cerrar el documento o cambiar de vista con el mouse encima del botón. Ahora se quitan solos.

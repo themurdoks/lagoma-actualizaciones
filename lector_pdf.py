@@ -2050,7 +2050,12 @@ class LectorPDF(Base):
         arranque.marcar("ventana_visible")
         arranque.cerrar_bienvenida()
         if not SEGUNDO_PLANO:                         # escondido al prender Windows: no es «abrir»
-            self.tiempo_arranque = arranque.guardar(VERSION)
+            portatil = instalador.es_exe() and not instalador.corriendo_instalado()
+            if portatil:
+                total, detalle = arranque.resumen()
+                self.tiempo_arranque = arranque.guardar(VERSION, total, detalle + " · portatil")
+            else:
+                self.tiempo_arranque = arranque.guardar(VERSION)
         else:
             self.tiempo_arranque = None
             self.after(3000, self._liberar_memoria)
@@ -2133,8 +2138,8 @@ class LectorPDF(Base):
 
     # ---------------------------------------------------------------- actualizar solo
     def _iniciar_actualizaciones(self):
-        """Revisa Descargas a los 3 s de abrir y otra vez cada vez que vuelves al programa
-        (por si bajaste el zip con el programa abierto)."""
+        """Revisa en GitHub si hay versión nueva a los 3 s de abrir y otra vez (cada 30 min como mucho)
+        cuando vuelves al programa."""
         self._act_pendiente = None              # (ruta_zip, versión) encontrada pero con «Más tarde»
         self._ult_revision = 0
         self.after(3000, self._buscar_actualizacion)
@@ -2158,19 +2163,10 @@ class LectorPDF(Base):
         if isinstance(lista, list) and len(lista) >= 2 and os.path.exists(lista[0]) and \
                 actualizar._num(lista[1]) > actualizar._num(VERSION):
             if not silencioso or avisar_si_no:
-                self._tarjeta_act(lista[2] if len(lista) > 2 else None, lista[1], exe=lista[0])
+                self._tarjeta_act(None, lista[1], exe=lista[0])
             self._punto_act(True)
             return
-        try:
-            hallado = actualizar.buscar(VERSION, ignorar=self.cfg.get("actualizacion_ignorar", []))
-        except Exception:
-            hallado = None
-        if hallado:
-            if silencioso and getattr(self, "_act_pendiente", None) == hallado and not avisar_si_no:
-                self._punto_act(True)
-                return
-            self._tarjeta_act(*hallado)
-            return
+        # (desde la 9.2 ya no se buscan zips en Descargas: solo versiones publicadas en GitHub)
         # en internet (GitHub): en segundo plano y no más de una vez cada 30 min (salvo que lo pidas)
         if not avisar_si_no and time.time() - getattr(self, "_ult_github", 0) < 1800:
             if getattr(self, "_gh_pendiente", None) is None:
@@ -2254,7 +2250,7 @@ class LectorPDF(Base):
         if gh:
             puntos, mas = actualizar.novedades_de_texto(gh.get("notas", ""), VERSION)
         else:
-            puntos, mas = actualizar.novedades(ruta_zip, VERSION) if ruta_zip else ([], 0)
+            puntos, mas = [], 0
         if puntos:
             self.f_nov.pack(fill="x", pady=(12, 0))
             tk.Label(self.f_nov, text="QUÉ TRAE", bg=C["barra"], fg=C["texto3"], font=F(8, "bold"),
@@ -2276,10 +2272,6 @@ class LectorPDF(Base):
                                ("Después", self._cerrar_tarjeta_act)])
         elif gh:
             self._botones_act([("Actualizar ahora", lambda: self._descargar(gh)),
-                               ("Más tarde", self._cerrar_tarjeta_act),
-                               ("No avisar de esta", lambda: self._ignorar_act(version))])
-        else:
-            self._botones_act([("Actualizar ahora", lambda: self._compilar(ruta_zip, version)),
                                ("Más tarde", self._cerrar_tarjeta_act),
                                ("No avisar de esta", lambda: self._ignorar_act(version))])
         f.place(relx=1.0, x=-22, y=70, anchor="ne")
@@ -2316,40 +2308,6 @@ class LectorPDF(Base):
             self.f_act = None
         self._punto_act(False)
 
-    def _compilar(self, ruta_zip, version):
-        if not sys.platform.startswith("win"):
-            messagebox.showinfo(APP, "La actualización automática solo funciona en Windows.")
-            return
-        import actualizar
-        import threading
-        for w in self.f_act_btn.winfo_children():
-            w.destroy()
-        if self.f_nov.winfo_manager():
-            self.f_nov.pack_forget()
-        self.lbl_act.configure(text="Revisando la conexión a internet…")
-        self.lbl_act2.configure(text="Para compilar se bajan algunas piezas (solo la primera vez es más tardado).")
-        self.f_act.reajustar()
-
-        def revisar():
-            ok = actualizar.hay_internet()
-            self.after(0, lambda: seguir(ok))
-
-        def seguir(ok):
-            if getattr(self, "f_act", None) is None:
-                return
-            if not ok:
-                self.lbl_act.configure(text="Sin conexión a internet")
-                self.lbl_act2.configure(text="Conéctate a internet y vuelve a intentar. Nada se cambió en el programa.")
-                self._botones_act([("Reintentar", lambda: self._compilar(ruta_zip, version)),
-                                   ("Más tarde", self._cerrar_tarjeta_act)])
-                return
-            self._compilacion = actualizar.Compilacion(ruta_zip, version)
-            self.cv_act.pack(fill="x", pady=(12, 0))
-            self.lbl_act2.configure(text="Puedes seguir trabajando mientras tanto (tarda 1 a 3 minutos).")
-            self.f_act.reajustar()
-            self._vigilar_compilacion()
-        threading.Thread(target=revisar, daemon=True).start()
-
     def _descargar(self, info):
         import actualizar
         for w in self.f_act_btn.winfo_children():
@@ -2376,9 +2334,7 @@ class LectorPDF(Base):
             self.lbl_act.configure(text="No se pudo actualizar")
             self.lbl_act2.configure(text=c.error[:300])
             self.cv_act.pack_forget()
-            reintentar = (lambda: self._descargar(c.info)) if hasattr(c, "info") else \
-                (lambda: self._compilar(c.zip, c.version))
-            self._botones_act([("Reintentar", reintentar), ("Cerrar", self._cerrar_tarjeta_act)])
+            self._botones_act([("Reintentar", lambda: self._descargar(c.info)), ("Cerrar", self._cerrar_tarjeta_act)])
             return
         if c.estado == "listo":
             self._compilacion = None
@@ -2391,8 +2347,7 @@ class LectorPDF(Base):
             self._botones_act([("Cerrar y abrir la nueva", lambda: self._abrir_nueva(c.exe, c.zip)),
                                ("Después", self._cerrar_tarjeta_act)])
             return
-        self.lbl_act.configure(text=f"Actualizando a la {c.version}… {c.texto}" if not hasattr(c, "info")
-                               else f"Versión {c.version} · {c.texto}")
+        self.lbl_act.configure(text=f"Versión {c.version} · {c.texto}")
         self.after(500, self._vigilar_compilacion)
 
     def _abrir_nueva(self, exe, ruta_zip=None):
@@ -2417,7 +2372,7 @@ class LectorPDF(Base):
         self.destroy()
 
     def _ofrecer_limpieza(self):
-        """Ya en la versión nueva: ofrece borrar el zip de Descargas y las compilaciones viejas."""
+        """Ya en la versión nueva: ofrece borrar lo que quedó de actualizaciones anteriores."""
         import actualizar
         info = self.cfg.get("limpiar_tras_actualizar")
         if not isinstance(info, dict):
@@ -4211,6 +4166,17 @@ def _actualizar_sin_preguntar(app, instalada):
         messagebox.showerror(APP, f"No se pudo actualizar la versión instalada:\n{ex}")
         return
     app.config(cursor="")
+    if not any(d.modificado for d in app.docs):
+        # se sigue en la copia instalada «en carpeta»: abre más rápido y es la que usan los accesos directos
+        abiertos = [d.ruta for d in app.docs if d.ruta]
+        try:
+            if getattr(app, "servidor", None):
+                app.servidor.cerrar()
+            instalador.lanzar_instalado(abiertos + (["--actualizar"] if "--actualizar" in sys.argv else []))
+            app.destroy()
+            return
+        except Exception:
+            pass
     app.aviso(f"✓ Actualizado a la versión {VERSION}. Los accesos directos ya abren la nueva.")
 
 
@@ -4294,6 +4260,19 @@ def main():
         if not cerrar:
             return
         instalador.cerrar_otras_ventanas()
+    if (instalador.es_windows() and instalador.es_exe() and not instalador.corriendo_instalado()
+            and "--portatil" not in sys.argv and instalador.version_instalada() == VERSION
+            and os.path.exists(instalador.DESTINO)):
+        # Se abrió el .exe de un solo archivo (Descargas, USB…) pero esta misma versión ya está instalada
+        # «en carpeta», que abre en ~1 s: se le pasan los archivos y este se cierra.
+        try:
+            if puerto is not None:
+                puerto.close()
+            arranque.cerrar_bienvenida()
+            instalador.lanzar_instalado([a for a in sys.argv[1:] if a != "--actualizar"])
+            return
+        except Exception:
+            pass
     arranque.marcar("antes_de_ventana")
     import tkinter
     tkinter._default_root = None                  # la ventana principal es la «raíz», no la del logo

@@ -74,7 +74,7 @@ class MenuGoma:
         if pend or lista:
             v = pend[1] if pend else lista[1]
             fila = self._fila("actualizar", f"Actualizar a la versión {v}", "", app.mostrar_actualizacion,
-                              nota=("Publicada en internet" if pend[0] == "github" else "La encontré en Descargas")
+                              nota="Publicada en internet"
                               if pend else "Ya bajada: solo falta instalarla")
             punto = tk.Canvas(fila.cuerpo, width=10, height=10, bg=C["barra"], highlightthickness=0)
             punto.create_oval(1, 1, 9, 9, fill=C["goma"], outline="")
