@@ -21,14 +21,21 @@ se publican marcadas como «Latest» y las del Lector PDF no. Solo se instala lo
 
 ## Qué hace
 
+Desde la **10.0** la ventana principal es nueva (pywebview + Edge WebView2): paneles que se deslizan, tema
+oscuro, letra grande y alto contraste, Ctrl+K para cualquier función y F1 para la guía rápida. La ventana
+de la 9.x sigue incluida como **modo clásico** (y se abre sola si el equipo no tiene WebView2).
+
 - **Imprimir** PDF, Word y fotos, con vista previa, varias páginas por hoja, folleto, póster, dúplex
   y cuenta de hojas a color / blanco y negro del día.
 - **Aviso de tinta**: avisa cuando una hoja gasta mucha tinta y la puede imprimir con fondo claro.
 - **Fotos para documentos**: infantil, pasaporte, visa u otra medida, de varias personas en la misma hoja.
 - **Credencial por los dos lados**: INE, licencia o credencial a tamaño real; se endereza y recorta sola.
 - **Hojas en blanco y recortar a lo útil**: quita páginas vacías y deja solo el recuadro con la información.
-- Llenar **formularios** PDF, firmar, juntar, separar, convertir PDF ↔ Word, hacer más ligero, contraseñas,
-  buscar texto (con OCR en escaneos) y más (Ctrl+K muestra todo).
+- **Marcar y llenar**: resaltar, subrayar, notas y texto; formularios PDF escribiendo sobre la hoja; firma.
+- **Leer texto (OCR)**: vuelve buscable un escaneado y copia su texto. **Exportar** tablas a Excel, texto o imagen.
+- **Ordenar páginas** en cuadrícula, **imprimir varios** (repartiendo entre dos impresoras), fila de
+  impresión con «Reimprimir lo último», juntar, separar, convertir PDF ↔ Word, hacer más ligero,
+  contraseñas y más (Ctrl+K muestra todo).
 - **Privacidad**: modo discreto, borrado automático de rastros y la firma guardada cifrada.
 
 ## Actualizaciones
@@ -49,5 +56,5 @@ un registro). Para probar sin compilar: `2_PROBAR_sin_exe.bat`.
 
 ## Hecho con
 
-Python · tkinter · [PyMuPDF](https://pymupdf.readthedocs.io/) · Pillow · PyInstaller ·
+Python · [pywebview](https://pywebview.flowrl.com/) · tkinter · [PyMuPDF](https://pymupdf.readthedocs.io/) · Pillow · PyInstaller ·
 tipografía [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) (OFL).

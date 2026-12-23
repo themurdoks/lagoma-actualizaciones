@@ -9,7 +9,8 @@ import shutil
 import subprocess
 import sys
 
-VERSION = "9.4"
+VERSION = "10.0"
+BETA = False
 NOMBRE = "Lector PDF La Goma"
 EXE = f"{NOMBRE}.exe"
 APP_ID = "LectorPDFLaGoma"
@@ -97,6 +98,13 @@ def _registro():
                 tipo = R.REG_DWORD if isinstance(valor, int) else R.REG_SZ
                 R.SetValueEx(k, nombre, 0, tipo, valor)
 
+    if not BETA:                   # (una beta no se registra para los PDF: no le quitaría nada a la estable)
+        _registro_pdf(poner, cmd, ico)
+    # «Agregar o quitar programas»
+    _registro_desinstalar(poner)
+
+
+def _registro_pdf(poner, cmd, ico):
     # tipo de archivo propio y «Abrir con»
     poner(rf"Software\Classes\{PROGID}", {"": "Documento PDF", "FriendlyTypeName": "Documento PDF"})
     poner(rf"Software\Classes\{PROGID}\DefaultIcon", {"": ico})
@@ -110,7 +118,9 @@ def _registro():
                       "ApplicationDescription": "Lector y editor de PDF de Papelería La Goma"})
     poner(CLAVE_CAP + r"\FileAssociations", {".pdf": PROGID})
     poner(r"Software\RegisteredApplications", {NOMBRE: CLAVE_CAP})
-    # «Agregar o quitar programas»
+
+
+def _registro_desinstalar(poner):
     tam_kb = 0
     for raiz, _, archivos in os.walk(CARPETA):
         for a in archivos:

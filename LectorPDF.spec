@@ -1,16 +1,20 @@
 # -*- mode: python ; coding: utf-8 -*-
-# Receta de compilación de «Lector PDF La Goma.exe».
+# Receta de compilación de «Lector PDF La Goma.exe» (ventana nueva con pywebview + modo clásico Tk).
 # Deja fuera todo lo que el programa no usa para que el .exe pese poco y abra rápido.
 import os
 import sys
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
-datas = [("icono.ico", "."), ("fuentes", "fuentes"), ("tessdata", "tessdata"), ("marca", "marca")]
+datas = [("icono.ico", "."), ("fuentes", "fuentes"), ("tessdata", "tessdata"), ("marca", "marca"), ("web", "web")]
 binaries = []
-hidden = ["win32print", "win32gui", "pywintypes", "papeleria", "convertir", "pdf_a_word", "ventana_config", "estadisticas", "asistente", "tareas", "render_paralelo", "prueba_velocidad", "buscador", "menu_goma", "seguridad", "formularios", "fotos_documentos", "credencial", "limpieza", "actualizar", "temporada", "windows11", "win32com.propsys", "win32com.shell", "pythoncom"]
+hidden = ["win32print", "win32clipboard", "win32gui", "pywintypes", "papeleria", "convertir", "pdf_a_word", "ventana_config", "estadisticas", "asistente", "tareas", "render_paralelo", "prueba_velocidad", "buscador", "menu_goma", "seguridad", "formularios", "fotos_documentos", "credencial", "limpieza", "actualizar", "temporada", "windows11", "win32com.propsys", "win32com.shell", "pythoncom", "lector_pdf", "arranque", "instancia", "webview", "webview.dom", "clr"]
 
-d, b, h = collect_all("tkinterdnd2")
-datas += d; binaries += b; hidden += h
+for paquete in ("tkinterdnd2", "webview", "pythonnet", "clr_loader", "bottle", "proxy_tools"):
+    try:
+        d, b, h = collect_all(paquete)
+        datas += d; binaries += b; hidden += h
+    except Exception:
+        pass
 try:
     hidden += collect_submodules("pillow_heif")
 except Exception:
@@ -19,15 +23,16 @@ except Exception:
 EXCLUIR = [
     "numpy", "cv2", "scipy", "pandas", "matplotlib", "onnxruntime", "IPython", "jupyter",
     "pymupdf.layout", "pymupdf4llm", "fitz_new", "unittest", "pydoc_data", "test", "tkinter.test",
-    "lib2to3", "win32ui", "pythonwin", "setuptools", "pkg_resources", "distutils", "xmlrpc", "email.test",
+    "lib2to3", "win32ui", "pythonwin", "xmlrpc", "email.test",
+    # (setuptools/distutils NO se excluyen: los pide cffi, que usa pywebview; excluirlos rompe la compilación)
     # partes de Python que el programa nunca usa (menos peso, abre más rápido)
     "pydoc", "doctest", "pdb", "ftplib", "turtle", "turtledemo", "tkinter.tix", "curses", "idlelib",
-    "ensurepip", "venv", "sqlite3", "asyncio", "http.server", "wsgiref", "pyexpat.tests",
+    "ensurepip", "venv", "sqlite3", "pyexpat.tests",      # (asyncio, http.server y wsgiref los usa pywebview)
     "PIL.ImageQt", "PyQt5", "PyQt6", "PySide2", "PySide6", "IPython", "matplotlib",
 ]
 
 a = Analysis(
-    ["lector_pdf.py"],
+    ["app_web.py"],
     pathex=[],
     binaries=binaries,
     datas=datas,
@@ -41,7 +46,10 @@ a = Analysis(
 def _sobra(ruta):
     r = ruta.replace("\\", "/").lower()
     return ("pymupdf/layout/" in r or "pymupdf/mupdf-devel" in r or "/tests/" in r
-            or "opencv" in r or r.startswith("cv2/") or r.startswith("numpy")
+            or "opencv" in r
+            # pywebview: solo Windows con Edge (sin GTK, Qt, Cocoa ni Android)
+            or "webview/platforms/android" in r or "webview/lib/runtimes/linux" in r
+            or "webview/lib/runtimes/osx" in r or r.startswith("cv2/") or r.startswith("numpy")
             # arrastrar y soltar: solo hace falta la versión de Windows de 64 bits
             or ("tkinterdnd2/tkdnd/" in r and "/win-x64" not in r)
             # Tcl/Tk: zonas horarias, traducciones del reloj y demos que nunca se usan (~2 MB)

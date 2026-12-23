@@ -1,0 +1,2650 @@
+"""
+Lector PDF La Goma 10 — ventana principal con tecnología web (pywebview + Edge WebView2).
+
+El motor es el mismo de la 9.x (PyMuPDF, impresión, conversiones…). Esta ventana muestra el Inicio y el
+visor nuevos; lo que todavía no se ha rehecho (imprimir, convertir, fotos…) se abre en una ventana del estilo
+actual («modo clásico»), que es el mismo programa arrancado con --modo-clasico.
+
+Todo vive aparte de la 9.x: otra carpeta de instalación, otra configuración (~/.lector_pdf_plus, que al
+principio copia la tuya), otro puerto de «ventana única» y no se actualiza sola.
+"""
+import base64
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+T0 = time.time()
+BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+PERFIL = os.path.join(os.path.expanduser("~"), ".lector_pdf_plus")
+PERFIL_9 = os.path.join(os.path.expanduser("~"), ".lector_pdf_plus")
+
+
+def _migrar_perfil():
+    """La primera vez: copia tus ajustes de la 9.x (sin tocarlos)."""
+    if os.path.isdir(PERFIL) or not os.path.isdir(PERFIL_9):
+        os.makedirs(PERFIL, exist_ok=True)
+        return
+    try:
+        shutil.copytree(PERFIL_9, PERFIL, ignore=shutil.ignore_patterns("cache", "*.log", "arranque*"))
+    except Exception:
+        os.makedirs(PERFIL, exist_ok=True)
+
+
+# ====================================================================== modo clásico (ventanas Tk)
+def _modo_clasico():
+    import instancia
+    instancia.PUERTO = 52820                 # su propia «ventana única», distinta de la web (la beta usa 52819)
+    if "--portatil" not in sys.argv:
+        sys.argv.append("--portatil")         # que no «pase» a la instalada (abriría la ventana web)
+    import arranque
+    arranque.preparar()
+    import lector_pdf
+    lector_pdf._arrancar()
+
+
+def lanzar_clasico(args):
+    """Abre una ventana del modo clásico (proceso aparte) con estos argumentos."""
+    if getattr(sys, "frozen", False):
+        cmd = [sys.executable, "--modo-clasico"] + list(args)
+    else:
+        cmd = [sys.executable, os.path.abspath(__file__), "--modo-clasico"] + list(args)
+    import instalador
+    subprocess.Popen(cmd, close_fds=True, env=instalador.entorno_independiente() if getattr(sys, "frozen", False)
+                     else None)
+
+
+# ====================================================================== páginas por HTTP (beta 9)
+class ServidorPaginas:
+    """Entrega las páginas como imágenes JPEG normales desde 127.0.0.1 (no como texto base64 por el puente):
+    pesan un tercio menos, el navegador las guarda en su caché y varias se piden a la vez.
+    Ruta: /<clave>/p/<doc>/<pagina>/<ancho>/<version>.jpg  — la clave secreta evita que otra página web las lea."""
+
+    def __init__(self, api):
+        import secrets
+        self.api = api
+        self.clave = secrets.token_hex(12)
+        self.cache = {}                 # (doc, version, n, ancho) -> bytes   (LRU sencillo, hasta ~160 MB)
+        self.orden = []
+        self.bytes = 0
+        self.tiempos = []               # últimos tiempos de dibujo (ms) para el panel de medición
+        self.base = None
+
+    def iniciar(self):
+        import http.server
+        srv = self
+
+        class Manejador(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                partes = self.path.split("?")[0].strip("/").split("/")
+                if len(partes) < 2 or partes[0] != srv.clave:
+                    self.send_error(404)
+                    return
+                try:
+                    if partes[1] == "p" and len(partes) == 6:
+                        datos = srv.pagina(int(partes[2]), int(partes[3]), int(partes[4]),
+                                           int(partes[5].split(".")[0]))
+                    else:
+                        datos = None
+                except Exception:
+                    datos = None
+                if datos is None:
+                    self.send_error(404)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Content-Length", str(len(datos)))
+                self.send_header("Cache-Control", "private, max-age=86400, immutable")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Timing-Allow-Origin", "*")
+                self.end_headers()
+                try:
+                    self.wfile.write(datos)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Manejador)
+        self.httpd.daemon_threads = True
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}/{self.clave}"
+        return self.base
+
+    def pagina(self, i, n, ancho, version):
+        import pymupdf
+        clave = (i, version, n, ancho)
+        if clave in self.cache:
+            self.orden.remove(clave)
+            self.orden.append(clave)
+            return self.cache[clave]
+        api = self.api
+        t0 = time.perf_counter()
+        with api._lock:
+            d = api._docs.get(i)
+            if d is None or d.version != version or not (0 <= n < len(d.doc)):
+                return None
+            p = d.doc[n]
+            z = max(0.05, min(6.0, ancho / max(1, p.rect.width)))
+            pix = p.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False)
+        datos = pix.tobytes("jpeg", jpg_quality=86 if ancho > 400 else 72)
+        ms = (time.perf_counter() - t0) * 1000
+        self.tiempos.append((n, ancho, round(ms, 1)))
+        del self.tiempos[:-40]
+        self.cache[clave] = datos
+        self.orden.append(clave)
+        self.bytes += len(datos)
+        while self.bytes > 160_000_000 and self.orden:
+            viejo = self.orden.pop(0)
+            self.bytes -= len(self.cache.pop(viejo, b""))
+        return datos
+
+    def olvidar_todo(self):
+        self.cache.clear()
+        self.bytes = 0
+
+    def olvidar(self, i):
+        for k in [k for k in self.cache if k[0] == i]:
+            self.orden.remove(k)
+            self.bytes -= len(self.cache.pop(k))
+
+
+# ====================================================================== ayudante clásico
+class Ayudante:
+    """Un modo clásico escondido, listo de antemano: imprimir y las demás herramientas abren al instante
+    (sin logo ni ventana principal). Se cierra solo cuando se cierra la ventana web."""
+    PUERTO = 52820
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._lanzado = 0
+
+    def _enviar(self, rutas):
+        import instancia
+        import instalador
+        with self._lock:
+            propio = instancia.PUERTO
+            instancia.PUERTO = self.PUERTO
+            try:
+                return instancia.enviar_a_existente(rutas, instalador.VERSION)
+            finally:
+                instancia.PUERTO = propio
+
+    def preparar(self):
+        if self._enviar_vacio():
+            return
+        if time.time() - self._lanzado < 25:
+            return
+        self._lanzado = time.time()
+        lanzar_clasico(["--segundo-plano", "--ayudante", f"--padre={os.getpid()}"])
+
+    def _enviar_vacio(self):
+        import instancia
+        with self._lock:
+            propio = instancia.PUERTO
+            instancia.PUERTO = self.PUERTO
+            try:
+                return instancia.version_abierta() is not None
+            finally:
+                instancia.PUERTO = propio
+
+    def pedir(self, rutas):
+        """Manda la petición; si el ayudante todavía no está listo, lo arranca y espera (en otro hilo)."""
+        def hacer():
+            if self._enviar(rutas):
+                return
+            self.preparar()
+            for _ in range(60):                     # hasta ~30 s (la primera vez en equipos lentos)
+                time.sleep(0.5)
+                if self._enviar(rutas):
+                    return
+        threading.Thread(target=hacer, daemon=True).start()
+
+
+AYUDANTE = Ayudante()
+
+
+# ====================================================================== documentos abiertos
+class FaltaClave(Exception):
+    pass
+
+
+class Documento:
+    def __init__(self, ruta, clave=None, doc=None, nombre=None):
+        import pymupdf
+        self.ruta = ruta
+        self.nombre = nombre or os.path.basename(ruta)
+        self.modificado = False
+        self.version = 0
+        self.historial = []          # copias anteriores (para Ctrl+Z)
+        self.cifrado, self.clave = False, None
+        self.imagen = False
+        if doc is not None:
+            self.doc = doc
+            return
+        ext = os.path.splitext(ruta)[1].lower()
+        if ext == ".pdf":
+            self.doc = pymupdf.open(ruta)
+        elif ext in (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff", ".heic", ".heif"):
+            from papeleria import abrir_imagen
+            import io
+            im = abrir_imagen(ruta)
+            buf = io.BytesIO()
+            im.save(buf, "PNG")
+            img = pymupdf.open("png", buf.getvalue())
+            self.doc = pymupdf.open("pdf", img.convert_to_pdf())
+            self.imagen = True
+        else:
+            raise ValueError("Ese tipo de archivo se abre en el modo clásico.")
+        if self.doc.needs_pass:
+            if not clave:
+                raise FaltaClave()
+            if not self.doc.authenticate(clave):
+                raise FaltaClave("mal")
+            self.cifrado, self.clave = True, clave
+
+    TOPE_HISTORIAL = 160 * 1024 * 1024        # b11.2: lo que pueden ocupar las copias para deshacer
+
+    def guardar_estado(self):
+        """Antes de cada cambio: una copia para poder deshacer. Hasta 20 pasos, pero sin pasar de ~160 MB
+        en total (con un escaneado grande quedan menos pasos, siempre al menos 2)."""
+        self.historial.append(self.doc.tobytes())
+        del self.historial[:-20]
+        total = sum(len(h) for h in self.historial)
+        while len(self.historial) > 2 and total > self.TOPE_HISTORIAL:
+            total -= len(self.historial.pop(0))
+        self.ultimo_campo = None
+        self.modificado = True
+        self.version += 1
+        self._trabajo = None
+        self._bn_auto = None
+
+
+def _jpeg(pix, calidad=82):
+    try:
+        datos = pix.tobytes("jpeg", jpg_quality=calidad)
+        return "data:image/jpeg;base64," + base64.b64encode(datos).decode()
+    except Exception:
+        return "data:image/png;base64," + base64.b64encode(pix.tobytes("png")).decode()
+
+
+# ====================================================================== lo que la página puede pedir
+class Api:
+    def __init__(self):
+        self._docs = {}
+        self._sig = 1
+        self._lock = threading.Lock()
+        self._mini = {}
+        self._ventana = None
+
+    # ---------------- inicio
+    def datos_inicio(self):
+        import config
+        import estadisticas
+        import instalador
+        import tareas
+        import temporada
+        cfg = config.cargar()
+        h = time.localtime()
+        saludo = ("Buenas noches" if h.tm_hour < 5 or h.tm_hour >= 19 else
+                  "Buenos días" if h.tm_hour < 12 else "Buenas tardes")
+        dias = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+        meses = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
+                 "octubre", "noviembre", "diciembre"]
+        clave = temporada.tema_de() if cfg.get("temporada", True) and not cfg.get("modo_discreto") else None
+        tema = temporada.TEMAS.get(clave) if clave else None
+        hoy = estadisticas.leer()
+        acciones = []
+        for c in tareas.acciones_rapidas(cfg):
+            t = tareas.POR_CLAVE.get(c)
+            if t:
+                acciones.append({"clave": c, "nombre": t.nombre, "desc": t.desc, "icono": t.icono,
+                                 "color": t.color})
+        todas = [{"clave": t.clave, "nombre": t.nombre, "desc": t.desc, "icono": t.icono, "color": t.color,
+                  "grupo": t.grupo} for t in tareas.TAREAS]
+        tono = None
+        if cfg.get("mica", True):
+            try:
+                import windows11
+                tono = windows11.tono_de_fondo()
+            except Exception:
+                tono = None
+        return {
+            "saludo": saludo, "fecha": f"{dias[h.tm_wday].capitalize()} {h.tm_mday} de {meses[h.tm_mon - 1]}",
+            "version": instalador.VERSION, "discreto": bool(cfg.get("modo_discreto")),
+            "actualizado": bool(getattr(self, "_actualizado", False)),
+            "temporada": ({"clave": clave, "saludo": tema["saludo"], "linea": tema["linea"],
+                           "lluvia": tema["lluvia"], "colores": tema["colores"], "guirnalda": tema.get("guirnalda"),
+                           "picado": tema.get("picado"), "acumula": bool(tema.get("acumula")),
+                           "viento": bool(tema.get("viento"))} if tema else None),
+            "hoy": {"color": int(hoy.get("hojas_color", 0)), "bn": int(hoy.get("hojas_bn", 0)),
+                    "trabajos": int(hoy.get("trabajos", 0)), "convertidos": int(hoy.get("convertidos", 0))},
+            "acciones": acciones, "tareas": todas, "recientes": [] if cfg.get("modo_discreto") else self._recientes(), "tono": tono,
+            "tema": cfg.get("web_tema", "auto"), "animaciones": cfg.get("web_animaciones", True),
+            "cristal": cfg.get("web_cristal", True),
+            # beta 11: accesibilidad y vista
+            "letra": cfg.get("web_letra", "normal"), "contraste": bool(cfg.get("web_contraste")),
+            "compacto": bool(cfg.get("web_compacto")), "novedades_visto": cfg.get("web_novedades", ""),
+            "no_buscar_blancas": bool(cfg.get("no_buscar_blancas")), "buscar_act": cfg.get("web_buscar_actualizaciones", True),
+        }
+
+    def _recientes(self):
+        try:
+            with open(os.path.join(PERFIL, "recientes.json"), encoding="utf-8") as f:
+                rec = json.load(f)
+        except Exception:
+            return []
+        res = []
+        for r in rec[:8]:
+            ruta = r.get("ruta", "")
+            res.append({"ruta": ruta, "nombre": os.path.basename(ruta), "existe": os.path.exists(ruta),
+                        "t": r.get("t", 0)})
+        return res
+
+    def _anotar_reciente(self, ruta):
+        import config
+        if config.cargar().get("modo_discreto"):
+            return
+        archivo = os.path.join(PERFIL, "recientes.json")
+        try:
+            with open(archivo, encoding="utf-8") as f:
+                rec = json.load(f)
+        except Exception:
+            rec = []
+        rec = [r for r in rec if os.path.normcase(r.get("ruta", "")) != os.path.normcase(ruta)]
+        rec.insert(0, {"ruta": ruta, "t": time.time()})
+        try:
+            with open(archivo, "w", encoding="utf-8") as f:
+                json.dump(rec[:20], f, ensure_ascii=False, indent=1)
+        except OSError:
+            pass
+
+    def quitar_reciente(self, ruta):
+        archivo = os.path.join(PERFIL, "recientes.json")
+        try:
+            with open(archivo, encoding="utf-8") as f:
+                rec = json.load(f)
+            rec = [r for r in rec if r.get("ruta") != ruta]
+            with open(archivo, "w", encoding="utf-8") as f:
+                json.dump(rec, f, ensure_ascii=False, indent=1)
+        except Exception:
+            pass
+        return True
+
+    def miniatura_archivo(self, ruta):
+        """Primera hoja de un reciente, chiquita (para la tarjeta)."""
+        if ruta in self._mini:
+            return self._mini[ruta]
+        try:
+            import pymupdf
+            if not os.path.exists(ruta):
+                return None
+            if ruta.lower().endswith((".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".gif", ".heic", ".heif")):
+                from PIL import Image, ImageOps
+                import io
+                try:
+                    import pillow_heif
+                    pillow_heif.register_heif_opener()
+                except Exception:
+                    pass
+                with Image.open(ruta) as im:
+                    im = ImageOps.exif_transpose(im).convert("RGB")
+                    im.thumbnail((360, 360))
+                    b = io.BytesIO()
+                    im.save(b, "JPEG", quality=72)
+                url = "data:image/jpeg;base64," + base64.b64encode(b.getvalue()).decode()
+                self._mini[ruta] = url
+                return url
+            if not ruta.lower().endswith(".pdf"):
+                return None
+            with pymupdf.open(ruta) as d:
+                if d.needs_pass:
+                    return None
+                p = d[0]
+                z = 180 / max(1, p.rect.width)
+                url = _jpeg(p.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False), 70)
+            self._mini[ruta] = url
+            return url
+        except Exception:
+            return None
+
+    # ---------------- documentos
+    def abrir_dialogo(self):
+        import webview
+        tipos = ("PDF Word y fotos (*.pdf;*.docx;*.doc;*.rtf;*.odt;*.txt;*.jpg;*.jpeg;*.png;*.heic;*.webp;*.bmp)", "Todos (*.*)")
+        res = self._ventana.create_file_dialog(getattr(getattr(webview, "FileDialog", None), "OPEN", None) or webview.OPEN_DIALOG, allow_multiple=True, file_types=tipos)
+        if not res:
+            return []
+        return [self.abrir(r) for r in res]
+
+    def abrir(self, ruta, clave=None):
+        ruta = os.path.abspath(ruta)
+        ext = os.path.splitext(ruta)[1].lower()
+        if ext in (".docx", ".doc", ".rtf", ".odt", ".docm", ".dotx", ".txt"):
+            return self._abrir_word(ruta)                # b12: el Word se convierte y se abre directo
+        if ext not in (".pdf", ".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff", ".heic", ".heif"):
+            lanzar_clasico([ruta])                 # lo demás: modo clásico
+            return {"clasico": True, "nombre": os.path.basename(ruta)}
+        with self._lock:
+            for i, d in self._docs.items():
+                if d.ruta and os.path.normcase(d.ruta) == os.path.normcase(ruta):
+                    return self._info(i)
+            try:
+                d = Documento(ruta, clave)
+            except FaltaClave as ex:
+                return {"clave": True, "mal": str(ex) == "mal", "ruta": ruta, "nombre": os.path.basename(ruta)}
+            except Exception as ex:
+                msg = str(ex)
+                if not os.path.exists(ruta):
+                    msg = "Ya no está en esa carpeta (lo movieron o lo borraron)."
+                elif os.path.getsize(ruta) == 0:
+                    msg = "El archivo está vacío (0 bytes): seguramente no se terminó de descargar."
+                elif "open file" in msg or "format" in msg.lower() or "broken" in msg.lower() or "syntax" in msg.lower():
+                    msg = "Está dañado o no es un PDF de verdad."
+                return {"error": msg, "nombre": os.path.basename(ruta)}
+            i = self._sig
+            self._sig += 1
+            self._docs[i] = d
+        self._anotar_reciente(ruta)
+        try:
+            import estadisticas
+            impresos = estadisticas.impresos_hoy()
+        except Exception:
+            impresos = {}
+        info = self._info(i)
+        info["impreso"] = impresos.get(d.nombre)
+        return info
+
+    def _abrir_word(self, ruta):
+        """Convierte el Word (o .txt) a PDF en memoria y lo abre en el visor como «nombre.pdf», sin guardar:
+        Ctrl+S pregunta dónde dejar el PDF."""
+        import convertir as CV
+        nombre = os.path.basename(ruta)
+        with self._lock:
+            for i, d in self._docs.items():
+                if getattr(d, "origen", None) and os.path.normcase(d.origen) == os.path.normcase(ruta):
+                    return self._info(i)
+        try:
+            doc, avisos = CV.convertir_lista([ruta])
+            if not len(doc):
+                raise RuntimeError(avisos[0] if avisos else "no se pudo convertir")
+        except Exception as ex:
+            return {"error": f"No se pudo convertir a PDF: {ex}", "nombre": nombre}
+        d = Documento(None, doc=doc, nombre=os.path.splitext(nombre)[0] + ".pdf")
+        d.origen = ruta
+        d.modificado = True
+        with self._lock:
+            i = self._sig
+            self._sig += 1
+            self._docs[i] = d
+        self._anotar_reciente(ruta)
+        info = self._info(i)
+        info["de_word"] = nombre
+        return info
+
+    def _info(self, i):
+        d = self._docs[i]
+        return {"id": i, "nombre": d.nombre, "ruta": d.ruta, "paginas": len(d.doc),
+                "tamanos": [[p.rect.width, p.rect.height] for p in d.doc], "modificado": d.modificado,
+                "version": d.version, "cifrado": d.cifrado, "deshacer": len(d.historial),
+                "formulario": self._hay_formulario(d)}
+
+    @staticmethod
+    def _hay_formulario(d):
+        try:
+            return bool(d.doc.is_form_pdf)
+        except Exception:
+            return False
+
+    # ---------------- editar en el visor (beta 3)
+    def _editar(self, i, accion):
+        with self._lock:
+            d = self._docs.get(int(i))
+            if d is None:
+                return {"error": "El documento ya se cerró."}
+            antes = (d.modificado, getattr(d, "_trabajo", None), getattr(d, "_bn_auto", None))
+            d.guardar_estado()
+            try:
+                accion(d)
+            except Exception as ex:
+                roto = d.doc
+                d.doc = self._de_bytes(d.historial.pop())
+                if d.clave and d.doc.needs_pass:
+                    d.doc.authenticate(d.clave)
+                try:
+                    roto.close()
+                except Exception:
+                    pass
+                d.version += 1
+                d.modificado, d._trabajo, d._bn_auto = antes     # no cambió nada: no pide guardar
+                return {"error": str(ex)}
+            return self._info(int(i))
+
+    @staticmethod
+    def _de_bytes(datos):
+        import pymupdf
+        return pymupdf.open("pdf", datos)
+
+    def girar(self, i, n, grados=90):
+        import pdf_core as core
+        return self._editar(i, lambda d: core.rotar(d.doc, int(n), int(grados)))
+
+    def borrar(self, i, n):
+        import pdf_core as core
+        return self._editar(i, lambda d: core.eliminar(d.doc, int(n)))
+
+    def mover(self, i, origen, destino):
+        import pdf_core as core
+        return self._editar(i, lambda d: core.mover(d.doc, int(origen), int(destino)))
+
+    def deshacer(self, i):
+        with self._lock:
+            d = self._docs.get(int(i))
+            if d is None or not d.historial:
+                return {"error": "No hay nada que deshacer."}
+            viejo = d.doc
+            d.doc = self._de_bytes(d.historial.pop())
+            if d.clave and d.doc.needs_pass:
+                d.doc.authenticate(d.clave)
+            viejo.close()
+            d.version += 1
+            d.modificado = bool(d.historial) or d.ruta is None
+            d._trabajo = None
+            return self._info(int(i))
+
+    def _dialogo_guardar(self, nombre, carpeta=None, tipo="PDF (*.pdf)"):
+        import webview
+        clase = getattr(getattr(webview, "FileDialog", None), "SAVE", None) or webview.SAVE_DIALOG
+        res = self._ventana.create_file_dialog(clase, directory=carpeta or "", save_filename=nombre,
+                                               file_types=(tipo,))
+        if not res:
+            return None
+        ruta = res if isinstance(res, str) else res[0]
+        ext = "." + tipo.split("*.")[-1].rstrip(")")
+        if not ruta.lower().endswith(ext):
+            ruta += ext
+        return ruta
+
+    def _carpeta_de(self, d):
+        return os.path.dirname(d.ruta) if d.ruta else os.path.join(os.path.expanduser("~"), "Documents")
+
+    def guardar(self, i, como=False):
+        import pymupdf
+        d = self._docs.get(int(i))
+        if d is None:
+            return {"error": "El documento ya se cerró."}
+        ruta = d.ruta
+        if como or not ruta or d.imagen:
+            base = os.path.splitext(d.nombre)[0] + ".pdf"
+            ruta = self._dialogo_guardar(base, self._carpeta_de(d))
+            if not ruta:
+                return {"cancelado": True}
+        with self._lock:
+            extra = {}
+            if d.cifrado and d.clave:
+                extra = dict(encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw=d.clave, owner_pw=d.clave)
+            tmp = ruta + ".guardando"
+            try:
+                d.doc.save(tmp, garbage=3, deflate=True, **extra)
+                os.replace(tmp, ruta)          # el original se cambia de golpe: si algo falla, no se pierde
+            except Exception as ex:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+                return {"error": f"No se pudo guardar: {ex}"}
+            d.ruta, d.nombre, d.imagen, d.modificado = ruta, os.path.basename(ruta), False, False
+            d.historial.clear()
+        self._anotar_reciente(ruta)
+        return self._info(int(i))
+
+    def hay_cambios(self):
+        return [d.nombre for d in self._docs.values() if d.modificado]
+
+    # ---------------- herramientas (beta 3)
+    def separar(self, i, paginas, cada=False):
+        import pdf_core as core
+        d = self._docs.get(int(i))
+        if d is None:
+            return {"error": "El documento ya se cerró."}
+        paginas = [int(p) for p in paginas if 0 <= int(p) < len(d.doc)]
+        if not paginas:
+            return {"error": "Elige al menos una página."}
+        base = os.path.splitext(d.nombre)[0]
+        if cada:
+            import webview
+            clase = getattr(getattr(webview, "FileDialog", None), "FOLDER", None) or webview.FOLDER_DIALOG
+            res = self._ventana.create_file_dialog(clase, directory=self._carpeta_de(d))
+            if not res:
+                return {"cancelado": True}
+            carpeta = res if isinstance(res, str) else res[0]
+            with self._lock:
+                for p in paginas:
+                    core.extraer_paginas(d.doc, [p], os.path.join(carpeta, f"{base}_pag{p + 1}.pdf"))
+            return {"ok": True, "texto": f"{len(paginas)} archivo(s) en {os.path.basename(carpeta)}",
+                    "carpeta": carpeta}
+        ruta = self._dialogo_guardar(f"{base}_extracto.pdf", self._carpeta_de(d))
+        if not ruta:
+            return {"cancelado": True}
+        with self._lock:
+            core.extraer_paginas(d.doc, paginas, ruta)
+        return {"ok": True, "ruta": ruta, "texto": f"{len(paginas)} página(s) en {os.path.basename(ruta)}"}
+
+    def rangos(self, texto, total):
+        import pdf_core as core
+        try:
+            return {"paginas": core.parsear_rangos(texto, int(total))}
+        except ValueError as ex:
+            return {"error": str(ex)}
+
+    def tamano_actual(self, i):
+        import pdf_core as core
+        import pdf_impresion as imp
+        d = self._docs.get(int(i))
+        if d is None:
+            return {"error": "El documento ya se cerró."}
+        with self._lock:
+            texto = core.resumen_tamanos(d.doc)
+        return {"texto": texto, "papeles": [p for p in imp.PAPELES if imp.PAPELES[p][0]]}
+
+    def aplicar_tamano(self, i, papel, margen=0, cuales="todas", rango=""):
+        import pdf_core as core
+        import pdf_impresion as imp
+        if papel not in imp.PAPELES or not imp.PAPELES[papel][0]:
+            return {"error": "Elige un tamaño."}
+        (w, h), _ = imp.PAPELES[papel]
+        d = self._docs.get(int(i))
+        if d is None:
+            return {"error": "El documento ya se cerró."}
+        paginas = None
+        if cuales == "rango":
+            try:
+                paginas = core.parsear_rangos(rango, len(d.doc))
+            except ValueError as ex:
+                return {"error": str(ex)}
+        elif cuales == "distintas":
+            paginas = [p.number for p in d.doc if not (abs(min(p.rect.width, p.rect.height) - w) < 3
+                                                        and abs(max(p.rect.width, p.rect.height) - h) < 3)]
+            if not paginas:
+                return {"error": "Todas las páginas ya tienen ese tamaño."}
+        n = len(paginas) if paginas is not None else len(d.doc)
+
+        def hacer(doc):
+            nuevo = core.cambiar_tamano(doc.doc, w, h, max(0, int(margen or 0)), paginas)
+            doc.doc.close()
+            doc.doc = nuevo
+        info = self._editar(i, hacer)
+        info["texto"] = f"{n} página(s) ahora en {papel.split(' (')[0]}"
+        return info
+
+    def peso(self, i):
+        import papeleria as P
+        d = self._docs.get(int(i))
+        if d is None:
+            return {"error": "El documento ya se cerró."}
+        tam = os.path.getsize(d.ruta) if d.ruta and not d.modificado and os.path.exists(d.ruta) else len(d.doc.tobytes())
+        return {"bytes": tam, "texto": P.tam_legible(tam),
+                "niveles": {k: v["desc"] for k, v in P.NIVELES.items()}}
+
+    def comprimir(self, i, nivel="recomendada", gris=False):
+        import pymupdf
+        import papeleria as P
+        d = self._docs.get(int(i))
+        if d is None:
+            return {"error": "El documento ya se cerró."}
+        base = os.path.splitext(d.nombre)[0]
+        ruta = self._dialogo_guardar(f"{base}_ligero.pdf", self._carpeta_de(d))
+        if not ruta:
+            return {"cancelado": True}
+        if d.ruta and os.path.normcase(os.path.abspath(ruta)) == os.path.normcase(os.path.abspath(d.ruta)):
+            return {"error": "Guárdalo con otro nombre para conservar el original."}
+        antes = self.peso(i)["bytes"]
+        with self._lock:
+            datos = d.doc.tobytes()
+        try:
+            with pymupdf.open("pdf", datos) as c:
+                nuevo = P.comprimir(c, ruta, nivel if nivel in P.NIVELES else "recomendada", bool(gris))
+        except Exception as ex:
+            return {"error": f"No se pudo: {ex}"}
+        return {"ok": True, "ruta": ruta, "nombre": os.path.basename(ruta), "antes": antes, "despues": nuevo,
+                "antes_txt": P.tam_legible(antes), "despues_txt": P.tam_legible(nuevo)}
+
+    def proteger(self, i, clave):
+        import pdf_core as core
+        d = self._docs.get(int(i))
+        if d is None:
+            return {"error": "El documento ya se cerró."}
+        if len(clave or "") < 4:
+            return {"error": "Usa una contraseña de al menos 4 caracteres."}
+        base = os.path.splitext(d.nombre)[0]
+        ruta = self._dialogo_guardar(f"{base}_protegido.pdf", self._carpeta_de(d))
+        if not ruta:
+            return {"cancelado": True}
+        with self._lock:
+            core.guardar_con_contrasena(d.doc, ruta, clave)
+        return {"ok": True, "ruta": ruta, "texto": f"Copia protegida: {os.path.basename(ruta)}"}
+
+    def quitar_clave(self, i):
+        import pdf_core as core
+        d = self._docs.get(int(i))
+        if d is None:
+            return {"error": "El documento ya se cerró."}
+        if not d.cifrado:
+            return {"error": "Este PDF no pide contraseña para abrirse."}
+        base = os.path.splitext(d.nombre)[0]
+        ruta = self._dialogo_guardar(f"{base}_sin_contraseña.pdf", self._carpeta_de(d))
+        if not ruta:
+            return {"cancelado": True}
+        with self._lock:
+            core.guardar_sin_contrasena(d.doc, ruta)
+        return {"ok": True, "ruta": ruta, "texto": f"Copia sin contraseña: {os.path.basename(ruta)}"}
+
+    def motor_word(self):
+        try:
+            import pdf_a_word as PW
+            m = PW.motor()
+            return {"word": m[0] == "word", "texto": m[1]}
+        except Exception as ex:
+            return {"word": False, "texto": f"conversión propia ({ex})"}
+
+    def a_word(self, i, ocr=True, basico=False):
+        import pymupdf
+        import pdf_a_word as PW
+        d = self._docs.get(int(i))
+        if d is None:
+            return {"error": "El documento ya se cerró."}
+        base = os.path.splitext(d.nombre)[0]
+        ruta = self._dialogo_guardar(base + ".docx", self._carpeta_de(d), "Word (*.docx)")
+        if not ruta:
+            return {"cancelado": True}
+        with self._lock:
+            datos = d.doc.tobytes()
+        ruta_pdf = d.ruta if (d.ruta and not d.modificado and not d.cifrado and not d.imagen) else None
+
+        def avance(k, t):
+            self._js(f"Herr.progreso({k + 1},{t})")
+        try:
+            with pymupdf.open("pdf", datos) as c:
+                PW.pdf_a_docx(c, ruta, ruta_pdf=ruta_pdf, usar_ocr=bool(ocr), progreso=avance,
+                              forzar_basico=bool(basico))
+        except Exception as ex:
+            return {"error": f"No se pudo crear el Word: {ex}"}
+        try:
+            import estadisticas
+            estadisticas.sumar(convertidos=1)
+        except Exception:
+            pass
+        return {"ok": True, "ruta": ruta, "nombre": os.path.basename(ruta)}
+
+    def elegir_pdfs(self):
+        import webview
+        clase = getattr(getattr(webview, "FileDialog", None), "OPEN", None) or webview.OPEN_DIALOG
+        res = self._ventana.create_file_dialog(clase, allow_multiple=True, file_types=("PDF (*.pdf)",))
+        return [self.info_archivo(r) for r in (res or [])]
+
+    def info_archivo(self, ruta):
+        import pymupdf
+        try:
+            with pymupdf.open(ruta) as d:
+                if d.needs_pass:
+                    return {"ruta": ruta, "nombre": os.path.basename(ruta), "error": "tiene contraseña"}
+                n = len(d)
+        except Exception as ex:
+            return {"ruta": ruta, "nombre": os.path.basename(ruta), "error": str(ex)}
+        return {"ruta": ruta, "nombre": os.path.basename(ruta), "paginas": n, "mini": self.miniatura_archivo(ruta)}
+
+    def juntar(self, rutas):
+        import pymupdf
+        import pdf_core as core
+        rutas = [r for r in rutas if os.path.isfile(r)]
+        if len(rutas) < 2:
+            return {"error": "Elige al menos dos PDF."}
+        nuevo = pymupdf.open()
+        try:
+            core.unir(nuevo, rutas)
+        except Exception as ex:
+            return {"error": f"No se pudo juntar: {ex}"}
+        with self._lock:
+            d = Documento(None, doc=nuevo, nombre="Combinado.pdf")
+            d.modificado = True
+            i = self._sig
+            self._sig += 1
+            self._docs[i] = d
+        return self._info(i)
+
+    def abrir_archivo(self, ruta):
+        try:
+            os.startfile(ruta)                       # noqa (solo Windows)
+            return True
+        except Exception:
+            return False
+
+    def mostrar_en_carpeta(self, ruta):
+        try:
+            subprocess.Popen(["explorer", "/select,", os.path.normpath(ruta)])
+            return True
+        except Exception:
+            return False
+
+    def pagina(self, i, n, ancho):
+        """La hoja n del documento i a «ancho» píxeles (JPEG en base64)."""
+        import pymupdf
+        with self._lock:
+            d = self._docs.get(int(i))
+            if d is None or not (0 <= int(n) < len(d.doc)):
+                return None
+            p = d.doc[int(n)]
+            z = max(0.1, min(6.0, float(ancho) / max(1, p.rect.width)))
+            pix = p.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False)
+        return _jpeg(pix, 85 if ancho > 400 else 70)
+
+    def url_paginas(self):
+        return self._paginas.base if getattr(self, "_paginas", None) else None
+
+    def medicion(self):
+        """Para el panel Ctrl+Mayús+D."""
+        srv = getattr(self, "_paginas", None)
+        m = memoria_mb()
+        return {"memoria": m, "tiempos": list(srv.tiempos) if srv else [],
+                "cache_mb": round(srv.bytes / 1e6, 1) if srv else 0, "cache_n": len(srv.cache) if srv else 0,
+                "docs": len(self._docs), "abrir": round(getattr(self, "_t_abrir", 0) or 0, 2),
+                "clasico": AYUDANTE._enviar_vacio(), "anterior": velocidad_9x()}
+
+    def energia(self):
+        """¿Con batería?, ¿ahorro de energía? y ¿Windows con «efectos de transparencia» apagados?"""
+        res = {"bateria": False, "ahorro": False, "sin_transparencia": False}
+        if not sys.platform.startswith("win"):
+            return res
+        try:
+            import ctypes
+
+            class SPS(ctypes.Structure):
+                _fields_ = [("ACLineStatus", ctypes.c_ubyte), ("BatteryFlag", ctypes.c_ubyte),
+                            ("BatteryLifePercent", ctypes.c_ubyte), ("SystemStatusFlag", ctypes.c_ubyte),
+                            ("BatteryLifeTime", ctypes.c_ulong), ("BatteryFullLifeTime", ctypes.c_ulong)]
+            st = SPS()
+            if ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(st)):
+                res["bateria"] = st.ACLineStatus == 0 and st.BatteryFlag != 128
+                res["ahorro"] = st.SystemStatusFlag == 1
+        except Exception:
+            pass
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                                r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
+                res["sin_transparencia"] = winreg.QueryValueEx(k, "EnableTransparency")[0] == 0
+        except Exception:
+            pass
+        return res
+
+    # ---------------- anotar (beta 10)
+    @staticmethod
+    def _rect_pdf(pg, rect):
+        """[x0,y0,x1,y1] en proporción de la página como se ve → rectángulo en coordenadas del PDF."""
+        import pymupdf
+        w, h = pg.rect.width, pg.rect.height
+        r = pymupdf.Rect(rect[0] * w, rect[1] * h, rect[2] * w, rect[3] * h) * pg.derotation_matrix
+        r.normalize()
+        return r
+
+    def anotar(self, i, n, tipo, rect, texto="", color="amarillo", tam=12):
+        import pdf_core as core
+        colores = {"amarillo": (1, .92, .23), "verde": (.55, .93, .45), "rosa": (1, .6, .78), "azul": (.55, .8, 1)}
+
+        def hacer(d):
+            pg = d.doc[int(n)]
+            r = self._rect_pdf(pg, rect)
+            if tipo == "resaltar":
+                core.anotar_resaltado(d.doc, int(n), r, colores.get(color, colores["amarillo"]))
+            elif tipo == "subrayar":
+                core.anotar_subrayado(d.doc, int(n), r)
+            elif tipo == "nota":
+                if not str(texto).strip():
+                    raise ValueError("Escribe la nota.")
+                core.anotar_nota(d.doc, int(n), r.tl, str(texto))
+            elif tipo == "texto":
+                if not str(texto).strip():
+                    raise ValueError("Escribe el texto.")
+                core.anotar_texto_libre(d.doc, int(n), r, str(texto), int(tam))
+            else:
+                raise ValueError("?")
+        return self._editar(i, hacer)
+
+    def borrar_anotacion(self, i, n, x, y):
+        """Quita la anotación (resaltado, nota, texto…) que está en ese punto de la hoja."""
+        import pymupdf
+
+        def hacer(d):
+            pg = d.doc[int(n)]
+            p = pymupdf.Point(x * pg.rect.width, y * pg.rect.height) * pg.derotation_matrix
+            for a in list(pg.annots() or []):
+                if a.rect + (-4, -4, 4, 4) and (a.rect + (-4, -4, 4, 4)).contains(p):
+                    pg.delete_annot(a)
+                    return
+            raise ValueError("Ahí no hay nada que borrar.")
+        return self._editar(i, hacer)
+
+    def notas(self, i):
+        """Las notas de todo el documento (para verlas como globito al pasar el mouse)."""
+        res = []
+        with self._lock:
+            d = self._docs.get(int(i))
+            if d is None:
+                return res
+            for pg in d.doc:
+                w, h, m = pg.rect.width, pg.rect.height, pg.rotation_matrix
+                for a in pg.annots() or []:
+                    if a.type[0] == 0:          # nota (Text)
+                        r = a.rect * m
+                        r.normalize()
+                        res.append({"n": pg.number, "x": r.x0 / w, "y": r.y0 / h, "texto": a.info.get("content", "")})
+        return res
+
+    # ---------------- OCR (beta 10)
+    def ocr_estado(self, i):
+        import pdf_core as core
+        with self._lock:
+            d = self._docs.get(int(i))
+            if d is None:
+                return {"error": "El documento ya se cerró."}
+            sin = [pg.number for pg in d.doc if not core.pagina_tiene_texto(pg)]
+            total = len(d.doc)
+        return {"sin_texto": len(sin), "total": total, "listo": bool(core.carpeta_tessdata())}
+
+    def ocr(self, i, todas=False):
+        """Le agrega a las páginas escaneadas el texto reconocido como capa invisible (se puede buscar,
+        seleccionar y copiar). Se aplica al documento abierto (Ctrl+Z lo quita) y se guarda con Ctrl+S."""
+        import pymupdf
+        import pdf_core as core
+        try:
+            td, lang = core._exigir()
+        except Exception as ex:
+            return {"error": str(ex)}
+        with self._lock:
+            d = self._docs.get(int(i))
+            if d is None:
+                return {"error": "El documento ya se cerró."}
+            datos = d.doc.tobytes()
+            version = d.version
+            paginas = [pg.number for pg in d.doc if todas or not core.pagina_tiene_texto(pg)]
+            total = len(d.doc)
+        if not paginas:
+            return {"error": "Todas las páginas ya tienen texto: ya se puede buscar y copiar."}
+        dpi = int(core.AJUSTES_OCR.get("dpi", 300))
+        try:
+            rec = core._reconocer(datos, paginas, td, lang, dpi, lambda k, t: self._js(f"Herr.progreso({k},{t})"), total)
+        except Exception as ex:
+            return {"error": f"No se pudo leer: {ex}"}
+        nuevo = pymupdf.open("pdf", datos)
+        for num in paginas:
+            core._capa_invisible(nuevo[num], rec.get(num, []))
+        with self._lock:
+            if d.version != version:
+                nuevo.close()
+                return {"error": "El documento cambió mientras se leía; vuelve a intentarlo."}
+            d.guardar_estado()
+            viejo, d.doc = d.doc, nuevo
+            viejo.close()
+            info = self._info(int(i))
+        info["leidas"] = len(paginas)
+        return info
+
+    def texto_pagina(self, i, n):
+        """El texto de una página (si es escaneada, la lee con OCR en ese momento)."""
+        import pdf_core as core
+        with self._lock:
+            d = self._docs.get(int(i))
+            if d is None:
+                return {"error": "El documento ya se cerró."}
+            pg = d.doc[int(n)]
+            if core.pagina_tiene_texto(pg):
+                return {"texto": pg.get_text("text").strip(), "ocr": False}
+            datos = d.doc.tobytes()
+        try:
+            import pymupdf
+            with pymupdf.open("pdf", datos) as c:
+                return {"texto": core.ocr_texto_pagina(c, int(n)).strip(), "ocr": True}
+        except Exception as ex:
+            return {"error": f"No se pudo leer la página: {ex}"}
+
+    def copiar(self, texto):
+        """Al portapapeles de Windows (por si el de la página no está permitido)."""
+        try:
+            import win32clipboard
+            win32clipboard.OpenClipboard()
+            try:
+                win32clipboard.EmptyClipboard()
+                win32clipboard.SetClipboardText(str(texto), win32clipboard.CF_UNICODETEXT)
+            finally:
+                win32clipboard.CloseClipboard()
+            return True
+        except Exception:
+            return False
+
+    # ---------------- formularios (beta 10)
+    def campos(self, i):
+        import formularios as FO
+        res = []
+        with self._lock:
+            d = self._docs.get(int(i))
+            if d is None or not FO.contar(d.doc):
+                return res
+            for pg in d.doc:
+                w, h, m = pg.rect.width, pg.rect.height, pg.rotation_matrix
+                for c in FO.campos_de_pagina(d.doc, pg.number):
+                    r = c.rect * m
+                    r.normalize()
+                    tipo = {FO.TEXTO: "texto", FO.CASILLA: "casilla", FO.OPCION: "opcion"}.get(c.tipo, "lista")
+                    valor = c.valor
+                    if tipo in ("casilla", "opcion"):
+                        valor = c.lleno()
+                    res.append({"n": pg.number, "xref": c.xref, "tipo": tipo, "nombre": c.nombre,
+                                "valor": "" if valor is None else valor, "opciones": c.opciones,
+                                "multi": c.multilinea, "tope": c.tope,
+                                "r": [r.x0 / w, r.y0 / h, r.x1 / w, r.y1 / h]})
+        return res
+
+    def poner_campo(self, i, n, xref, valor):
+        import formularios as FO
+        with self._lock:                      # b11.2: el mismo campo otra vez → sin otra copia completa del PDF
+            d = self._docs.get(int(i))
+            if d is not None and getattr(d, "ultimo_campo", None) == (int(n), int(xref)) and d.historial:
+                for w in d.doc[int(n)].widgets():
+                    if w.xref == int(xref):
+                        v = valor
+                        if w.field_type in (FO.CASILLA, FO.OPCION):
+                            v = (w.on_state() or True) if valor else "Off"
+                        try:
+                            self._valor_campo(d.doc, w, v)
+                        except Exception as ex:
+                            return {"error": str(ex)}
+                        d.version += 1
+                        d.modificado = True
+                        d._trabajo = None
+                        return self._info(int(i))
+
+        def hacer(d):
+            pg = d.doc[int(n)]
+            for w in pg.widgets():
+                if w.xref == int(xref):
+                    v = valor
+                    if w.field_type in (FO.CASILLA, FO.OPCION):
+                        v = (w.on_state() or True) if valor else "Off"
+                    self._valor_campo(d.doc, w, v)
+                    d.ultimo_campo = (int(n), int(xref))
+                    return
+            raise ValueError("No encontré ese campo.")
+        return self._editar(i, hacer)
+
+    def formulario(self, i, accion):
+        import formularios as FO
+
+        def hacer(d):
+            if accion == "aplanar":
+                d.doc.bake(annots=False, widgets=True)
+                return
+            for pg in d.doc:
+                for w in pg.widgets():
+                    if w.field_type in FO.EDITABLES and not ((w.field_flags or 0) & FO.SOLO_LECTURA):
+                        self._valor_campo(d.doc, w, "Off" if w.field_type in (FO.CASILLA, FO.OPCION) else "")
+        return self._editar(i, hacer)
+
+    @staticmethod
+    def _valor_campo(doc, w, v):
+        """PyMuPDF no acepta un texto vacío (lo ignora): se pone un espacio para redibujar y luego se vacía el valor."""
+        if v == "" or v is None:
+            w.field_value = " "
+            w.update()
+            doc.xref_set_key(w.xref, "V", "()")
+        else:
+            w.field_value = v
+            w.update()
+
+    # ---------------- cuadrícula de páginas (beta 10)
+    def reordenar(self, i, orden):
+        def hacer(d):
+            orden_ = [int(k) for k in orden]
+            if sorted(orden_) != list(range(len(d.doc))):
+                raise ValueError("Orden no válido.")
+            d.doc.select(orden_)
+        return self._editar(i, hacer)
+
+    def paginas_accion(self, i, accion, paginas, grados=90):
+        def hacer(d):
+            ps = sorted({int(k) for k in paginas if 0 <= int(k) < len(d.doc)})
+            if not ps:
+                raise ValueError("Elige páginas.")
+            if accion == "girar":
+                for k in ps:
+                    d.doc[k].set_rotation((d.doc[k].rotation + int(grados)) % 360)
+            elif accion == "borrar":
+                if len(ps) >= len(d.doc):
+                    raise ValueError("El PDF debe conservar al menos una página.")
+                d.doc.delete_pages(ps)
+            elif accion == "duplicar":
+                for k in reversed(ps):
+                    d.doc.fullcopy_page(k, k + 1)
+            else:
+                raise ValueError("?")
+        return self._editar(i, hacer)
+
+    # ---------------- beta 12: lo que tenía la 9.x y faltaba
+    def blancas(self, i):
+        """Hojas en blanco (en una copia, sin detener lo demás)."""
+        import pymupdf
+        import limpieza
+        with self._lock:
+            d = self._docs.get(int(i))
+            if d is None or len(d.doc) > 400:
+                return []
+            datos, version = d.doc.tobytes(), d.version
+        try:
+            with pymupdf.open("pdf", datos) as c:
+                vacias = limpieza.hojas_en_blanco(c)
+        except Exception:
+            return []
+        with self._lock:
+            if d.version != version:
+                return []
+        return list(vacias)
+
+    def caja_util(self, i, n):
+        """Lo útil de la página (sin margen blanco), en proporción de la página como se ve."""
+        import limpieza
+        with self._lock:
+            d = self._docs.get(int(i))
+            if d is None:
+                return None
+            pg = d.doc[int(n)]
+            caja = limpieza.caja_util(pg)
+            r = pg.rect
+            if caja.width > r.width * .96 and caja.height > r.height * .96:
+                caja = r + (r.width * .04, r.height * .04, -r.width * .04, -r.height * .04)
+            v = caja * pg.rotation_matrix
+            v.normalize()
+            w, h = r.width, r.height
+            if pg.rotation % 180:
+                w, h = h, w
+            return [v.x0 / w, v.y0 / h, v.x1 / w, v.y1 / h]
+
+    def recortar(self, i, n, rect, todas=False):
+        import limpieza
+
+        def hacer(d):
+            cuantas = 0
+            for k in (range(len(d.doc)) if todas else [int(n)]):
+                pg = d.doc[k]
+                if k == int(n) and rect:
+                    caja = self._rect_pdf(pg, rect)
+                else:
+                    caja = limpieza.caja_util(pg)
+                    if caja.width >= pg.rect.width * .97 and caja.height >= pg.rect.height * .97:
+                        continue
+                limpieza.recortar(pg, caja)
+                cuantas += 1
+            if not cuantas:
+                raise ValueError("No había margen blanco que quitar.")
+            d.recortadas = cuantas
+        r = self._editar(i, hacer)
+        if not r.get("error"):
+            r["recortadas"] = getattr(self._docs[int(i)], "recortadas", 1)
+        return r
+
+    def exportar(self, i, tipo, n=0):
+        """Tablas a Excel, todo el texto a .txt o la página como imagen PNG."""
+        import webview
+        import pdf_core as core
+        with self._lock:
+            d = self._docs.get(int(i))
+            if d is None:
+                return {"error": "El documento ya se cerró."}
+            base = os.path.splitext(d.nombre)[0]
+        ext, filtro, nombre = {"excel": (".xlsx", "Excel (*.xlsx)", f"{base}_tablas.xlsx"),
+                               "texto": (".txt", "Texto (*.txt)", f"{base}.txt"),
+                               "png": (".png", "Imagen PNG (*.png)", f"{base}_pag{int(n) + 1}.png")}[tipo]
+        tipo_d = getattr(getattr(webview, "FileDialog", None), "SAVE", None) or webview.SAVE_DIALOG
+        res = self._ventana.create_file_dialog(tipo_d, save_filename=nombre, file_types=(filtro,))
+        if not res:
+            return {"cancelado": True}
+        ruta = res if isinstance(res, str) else res[0]
+        if not ruta.lower().endswith(ext):
+            ruta += ext
+        try:
+            with self._lock:
+                if tipo == "excel":
+                    cuantas = core.extraer_tablas(d.doc, ruta)
+                    if not cuantas:
+                        return {"error": "No encontré tablas en este PDF (si es escaneado, primero usa «Leer texto»)."}
+                    texto = f"{cuantas} tabla(s) a Excel"
+                elif tipo == "texto":
+                    core.extraer_texto(d.doc, ruta)
+                    texto = "Texto guardado"
+                else:
+                    d.doc[int(n)].get_pixmap(dpi=200, alpha=False).save(ruta)
+                    texto = f"Página {int(n) + 1} como imagen"
+        except Exception as ex:
+            return {"error": f"No se pudo guardar: {ex}"}
+        return {"ok": True, "ruta": ruta, "carpeta": os.path.dirname(ruta), "texto": texto}
+
+    def resaltar_busqueda(self, i, texto, color="amarillo"):
+        """«Resaltar todo»: lo que encontró Ctrl+F queda resaltado dentro del PDF."""
+        import pdf_core as core
+        colores = {"amarillo": (1, .92, .23), "verde": (.55, .93, .45), "rosa": (1, .6, .78), "azul": (.55, .8, 1)}
+        texto = str(texto or "").strip()
+        if not texto:
+            return {"error": "Escribe qué buscar."}
+
+        def hacer(d):
+            total = 0
+            for pg in d.doc:
+                for q in pg.search_for(texto, quads=False):
+                    core.anotar_resaltado(d.doc, pg.number, q, colores.get(color, colores["amarillo"]))
+                    total += 1
+            if not total:
+                raise ValueError("No hay nada que resaltar.")
+            d.resaltados = total
+        r = self._editar(i, hacer)
+        if not r.get("error"):
+            r["resaltados"] = getattr(self._docs[int(i)], "resaltados", 0)
+        return r
+
+    def quitar_comentarios(self, i, n=None):
+        import pdf_core as core
+
+        def hacer(d):
+            total = 0
+            for k in (range(len(d.doc)) if n is None else [int(n)]):
+                total += len(list(d.doc[k].annots() or []))
+                core.quitar_anotaciones(d.doc, k)
+            if not total:
+                raise ValueError("No hay comentarios que quitar" + (" en esta página." if n is not None else "."))
+        return self._editar(i, hacer)
+
+    # ---------------- Windows: visor predeterminado, desinstalar, quedarse lista, actualizaciones
+    def visor_predeterminado(self):
+        import instalador
+        instalador.abrir_predeterminadas()
+        return {"ok": True}
+
+    def desinstalar(self):
+        lanzar_clasico(["--desinstalar"])
+        return {"ok": True}
+
+    def _a_reposo(self):
+        with self._lock:
+            for d in self._docs.values():
+                try:
+                    d.doc.close()
+                except Exception:
+                    pass
+            self._docs.clear()
+        self._en_reposo = True
+        try:
+            self._paginas.olvidar_todo()
+        except Exception:
+            pass
+        try:
+            import pymupdf
+            import gc
+            pymupdf.TOOLS.store_shrink(100)
+            gc.collect()
+        except Exception:
+            pass
+
+    def salir_del_todo(self):
+        self._salir_todo = True
+        try:
+            self._ventana.destroy()
+        except Exception:
+            pass
+        return True
+
+    @staticmethod
+    def _version_para_comparar(v):
+        """«10.0-b12» cuenta como antes de «10.0» (que no se brinque la estable cuando salga)."""
+        import re
+        if "-b" not in v:
+            return v
+        base = [int(x) for x in re.findall(r"\d+", v.split("-")[0])]
+        if base and base[-1] > 0:
+            base[-1] -= 1
+            return ".".join(map(str, base)) + ".999"
+        return f"{max(0, base[0] - 1)}.999" if base else "0"
+
+    def buscar_actualizacion(self):
+        import actualizar
+        import instalador
+        info = actualizar.buscar_github(self._version_para_comparar(instalador.VERSION))
+        if not info:
+            return None
+        self._act_info = info
+        try:
+            puntos, _ = actualizar.novedades_de_texto(info.get("notas", ""), instalador.VERSION)
+        except Exception:
+            puntos = []
+        return {"version": info["version"], "mb": round(info.get("bytes", 0) / 1e6), "novedades": list(puntos)[:5]}
+
+    def bajar_actualizacion(self):
+        import actualizar
+        info = getattr(self, "_act_info", None)
+        if not info:
+            return {"error": "Primero busca la actualización."}
+        self._descarga = actualizar.Descarga(info)
+        return {"ok": True}
+
+    def estado_actualizacion(self):
+        dsc = getattr(self, "_descarga", None)
+        if not dsc:
+            return {"estado": "nada"}
+        return {"estado": dsc.estado, "texto": dsc.texto, "avance": dsc.avance, "error": dsc.error}
+
+    def instalar_actualizacion(self):
+        import actualizar
+        dsc = getattr(self, "_descarga", None)
+        if not dsc or dsc.estado != "listo":
+            return {"error": "La descarga no ha terminado."}
+        if self.hay_cambios():
+            return {"error": "Guarda o cierra los documentos con cambios antes de actualizar."}
+        actualizar.abrir_nueva(dsc.exe)
+        self._salir_todo = True
+        threading.Timer(1.0, lambda: self._ventana.destroy()).start()
+        return {"ok": True}
+
+    # ---------------- buscar (beta 9)
+    def buscar(self, i, texto):
+        """Todas las apariciones de «texto»; los rectángulos van en proporción de la página tal como se ve."""
+        texto = (texto or "").strip()
+        if len(texto) < 1:
+            return {"hits": []}
+        res, total = [], 0
+        with self._lock:
+            d = self._docs.get(int(i))
+            if d is None:
+                return {"hits": []}
+            for pg in d.doc:
+                try:
+                    rects = pg.search_for(texto, quads=False)
+                except Exception:
+                    rects = []
+                if not rects:
+                    continue
+                w, h, m = pg.rect.width, pg.rect.height, pg.rotation_matrix
+                for r in rects:
+                    r = r * m
+                    r.normalize()
+                    res.append([pg.number, r.x0 / w, r.y0 / h, r.x1 / w, r.y1 / h])
+                    total += 1
+                    if total >= 3000:
+                        break
+                if total >= 3000:
+                    break
+        return {"hits": res, "sin_texto": not res and not self._tiene_texto(int(i))}
+
+    def _tiene_texto(self, i):
+        with self._lock:
+            d = self._docs.get(i)
+            if d is None:
+                return True
+            return any(pg.get_text("text").strip() for pg in list(d.doc)[:5])
+
+    def cerrar(self, i):
+        if getattr(self, "_paginas", None):
+            self._paginas.olvidar(int(i))
+        with self._lock:
+            d = self._docs.pop(int(i), None)
+        if d is not None:
+            try:
+                d.doc.close()
+            except Exception:
+                pass
+        return True
+
+    # ---------------- imprimir (panel que se desliza, beta 2)
+    def opciones_impresion(self):
+        import config
+        import pdf_impresion as imp
+        cfg = config.cargar()
+        directa = imp.hay_impresion_directa()
+        nombres, pred = [], None
+        if directa:
+            try:
+                nombres, pred = imp.listar_impresoras()
+            except Exception:
+                nombres, pred = [], None
+        guardado = cfg.get("web_imprimir", {}) or {}
+        if guardado.get("impresora") in nombres:
+            pred = guardado["impresora"]
+        elif cfg.get("impresora_pred") in nombres:
+            pred = cfg["impresora_pred"]
+        color = guardado.get("color") or {"Todo en blanco y negro": "bn",
+                                          "Automático (detectar páginas a color)": "auto"}.get(cfg.get("color_pred"), "color")
+        papel = guardado.get("papel") if guardado.get("papel") in imp.PAPELES else (
+            cfg.get("papel_pred") if cfg.get("papel_pred") in imp.PAPELES else "Carta (21.6 × 27.9 cm)")
+        return {"directa": directa, "impresoras": nombres, "pred": pred,
+                "solo_bn": [n for n in nombres if imp.solo_bn(n)],
+                "error": "" if nombres else (imp.ERROR_IMPRESORAS or imp.ERROR_DIRECTA or "No se encontraron impresoras."),
+                "papeles": list(imp.PAPELES), "papel": papel, "color": color,
+                "lados": guardado.get("lados", "no")}
+
+    def _opciones(self, d, o):
+        import config
+        import pdf_impresion as imp
+        cfg = config.cargar()
+        op = imp.Opciones()
+        op.impresora = o.get("impresora") or None
+        op.copias = max(1, min(999, int(o.get("copias") or 1)))
+        op.rango = {"todas": "todas", "actual": "actual", "algunas": "personalizado"}.get(o.get("paginas"), "todas")
+        op.rango_texto = str(o.get("rango") or "")
+        op.pagina_actual = max(0, min(len(d.doc) - 1, int(o.get("actual") or 0)))
+        op.modo_color = o.get("color") if o.get("color") in ("color", "bn", "auto") else "color"
+        op.grises = op.modo_color == "bn"
+        if op.modo_color == "auto":
+            if getattr(d, "_bn_auto", None) is None:
+                import papeleria
+                sens = "cualquiera" if cfg.get("sensibilidad_color") == "cualquiera" else "detalles"
+                d._bn_auto = {i for i, pg in enumerate(d.doc) if not papeleria.analizar_pagina(pg, sens)["color"]}
+            op.auto_bn = set(d._bn_auto)
+        op.duplex = o.get("lados") if o.get("lados") in ("no", "largo", "manual") else "no"
+        # forma (beta 4): normal | nup | libro | folleto | poster
+        op.modo = o.get("modo") if o.get("modo") in ("normal", "nup", "libro", "folleto", "poster") else "normal"
+        if op.modo in ("libro", "folleto") and op.duplex == "largo":
+            op.duplex = "corto"                     # hoja horizontal: se voltea por el borde corto
+        if op.modo == "poster":
+            op.duplex = "no"
+        def num(clave, defecto, mini, maxi, tipo=int):
+            try:
+                return max(mini, min(maxi, tipo(str(o.get(clave, defecto)).replace(",", "."))))
+            except (TypeError, ValueError):
+                return defecto
+        op.por_hoja = num("por_hoja", 2, 2, 16) if num("por_hoja", 2, 2, 16) in imp.REJILLAS else 2
+        op.orden_nup = "vertical" if o.get("orden_nup") == "vertical" else "horizontal"
+        op.bordes = bool(o.get("bordes"))
+        op.hojas_por_cuadernillo = num("cuadernillo", 0, 0, 20)
+        op.lectura_derecha = bool(o.get("lectura_derecha"))
+        op.libro_portada = o.get("libro_portada", True) is not False
+        op.poster_por = "medida" if o.get("poster_por") == "medida" else "hojas"
+        op.poster_cols = num("poster_cols", 2, 1, imp.MAX_HOJAS_LADO)
+        op.poster_filas = num("poster_filas", 2, 1, imp.MAX_HOJAS_LADO)
+        op.poster_ancho_cm = num("poster_ancho", 60.0, 10.0, 500.0, float)
+        op.poster_alto_cm = num("poster_alto", 90.0, 10.0, 500.0, float)
+        op.traslape_mm = num("traslape", 8, 0, 30)
+        op.marcas_corte = o.get("marcas", True) is not False
+        op.hoja_guia = o.get("guia", True) is not False
+        op.poster_recortar = o.get("recortar", True) is not False
+        if o.get("escala") in ("ajustar", "real"):
+            op.escala = o["escala"]                 # credencial y fotos: a tamaño real
+        if o.get("papel") in imp.PAPELES:
+            op.papel = o["papel"]
+        try:
+            op.margen_mm = int(cfg.get("margen_pred", 5))
+        except (TypeError, ValueError):
+            pass
+        op.dpi = {"B": 150, "N": 300, "A": 600}.get(str(o.get("calidad") or cfg.get("calidad_pred", "N"))[:1], 300)
+        op.intercalar = bool(cfg.get("intercalar_pred", True))
+        op.numerar = bool(cfg.get("numerar_pred", False))
+        return op
+
+    def preparar_impresion(self, i, o):
+        """Arma las hojas tal como saldrán y devuelve el resumen y unas miniaturas («así saldrán»)."""
+        import pymupdf
+        import pdf_impresion as imp
+        with self._lock:
+            d = self._docs.get(int(i))
+            if d is None:
+                return {"error": "El documento ya se cerró."}
+            try:
+                op = self._opciones(d, o)
+                trabajo = imp.armar_trabajo(d.doc, op)
+                texto = imp.resumen(d.doc, op)
+            except ValueError as ex:
+                return {"error": str(ex)}
+            except Exception as ex:
+                return {"error": f"No se pudo preparar: {ex}"}
+            viejo = getattr(d, "_trabajo", None)
+            if viejo is not None:
+                try:
+                    viejo[1].close()
+                except Exception:
+                    pass
+            d._trabajo = (op, trabajo)
+            n = len(trabajo)
+            grises = [imp.hoja_gris(op, k) or imp.solo_bn(op.impresora or "") for k in range(n)]
+            minis = []
+            for k in range(min(n, 8)):
+                pg = trabajo[k]
+                z = 120 / max(1, pg.rect.width)
+                pix = pg.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False,
+                                    colorspace=pymupdf.csGRAY if grises[k] else pymupdf.csRGB)
+                minis.append(_jpeg(pix, 70))
+            poster = None
+            if op.modo == "poster":
+                try:
+                    pags = imp.paginas_seleccionadas(d.doc, op)
+                    base = imp.base_poster(d.doc, pags[0], op)
+                    pl = imp.plan_poster(base[0].rect, op)
+                    _ppp, nivel, txt_n = imp.nitidez_poster(base[0], pl)
+                    z = 240 / max(1, base[0].rect.width)
+                    poster = {"cols": pl["cols"], "filas": pl["filas"], "ancho_cm": round(pl["ancho_cm"]),
+                              "alto_cm": round(pl["alto_cm"]), "orientacion": pl["orientacion"],
+                              "demasiado": pl.get("demasiado", False), "nivel": nivel, "nitidez": txt_n,
+                              "proporcion": [base[0].rect.width, base[0].rect.height],
+                              "mini": _jpeg(base[0].get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False), 75),
+                              "paginas": len(pags)}
+                    base.close()
+                except Exception:
+                    poster = None
+        bn = sum(grises)
+        if op.modo_color == "auto":
+            texto += f" · {n - bn} a color, {bn} en B/N"
+        if op.copias > 1:
+            texto += f" · ×{op.copias} copias"
+        hojas = (-(-n // 2) if op.duplex in ("largo", "manual") else n) * op.copias
+        return {"resumen": texto, "caras": n, "hojas": hojas, "miniaturas": minis, "mas": max(0, n - 8),
+                "poster": poster, "duplex": op.duplex}
+
+    def imprimir(self, i, o):
+        """Manda a la impresora en otro hilo; avisa a la página con Impresion.avance / .fin / .voltear."""
+        import config
+        d = self._docs.get(int(i))
+        if d is None or getattr(d, "_trabajo", None) is None:
+            return {"error": "Espera a que termine de prepararse."}
+        op, trabajo = d._trabajo
+        if not op.impresora:
+            return {"error": "Elige una impresora (o usa «Guardar como PDF»)."}
+        cfg = config.cargar()
+        cfg["web_imprimir"] = {"impresora": op.impresora, "color": op.modo_color, "papel": op.papel,
+                               "lados": op.duplex}
+        try:
+            config.guardar(cfg)
+        except Exception:
+            pass
+        datos = trabajo.tobytes()
+        n = len(trabajo)
+        self._ultima = (d.nombre, op, datos, n)              # beta 11: «Reimprimir lo último»
+        if op.duplex == "manual":
+            frentes, reversos = list(range(0, n, 2)), list(range(1, n, 2))
+            d._reversos = (op, datos, reversos)
+            self._mandar(d, op, datos, frentes, "frentes", final=False)
+        else:
+            self._mandar(d, op, datos, list(range(n)), "", final=True)
+        return {"ok": True}
+
+    def ultima_impresion(self):
+        u = getattr(self, "_ultima", None)
+        if u and u[0] == "varios":
+            n = len(u[1])
+            return {"nombre": f"{n} archivo{'s' if n != 1 else ''} (Imprimir varios)", "hojas": None, "archivos": n,
+                    "impresora": u[2].get("impresora")}
+        return {"nombre": u[0], "hojas": u[3] * max(1, u[1].copias), "impresora": u[1].impresora} if u else None
+
+    def reimprimir(self):
+        """Manda otra vez lo último que se imprimió (mismas opciones), aunque el PDF ya esté cerrado."""
+        u = getattr(self, "_ultima", None)
+        if not u:
+            return {"error": "Todavía no se ha impreso nada en esta sesión."}
+        if u[0] == "varios":
+            r = self.imprimir_varios(u[1], u[2], js="FilaVarios")
+            if r.get("error"):
+                return r
+            return {"ok": True, "nombre": f"{len(u[1])} archivos (Imprimir varios)", "hojas": 0, "varios": len(u[1])}
+        nombre, op, datos, n = u
+
+        class _Doc:
+            pass
+        d = _Doc()
+        d.nombre = nombre
+        if op.duplex == "manual":
+            self._reimp_reversos = (op, datos, list(range(1, n, 2)), d)
+            self._mandar(d, op, datos, list(range(0, n, 2)), "frentes", final=False, js="Fila")
+        else:
+            self._mandar(d, op, datos, list(range(n)), "", final=True, js="Fila")
+        return {"ok": True, "nombre": nombre, "hojas": n * max(1, op.copias)}
+
+    def reimprimir_reversos(self):
+        pend = getattr(self, "_reimp_reversos", None)
+        if not pend:
+            return {"error": "No hay reversos pendientes."}
+        op, datos, reversos, d = pend
+        self._reimp_reversos = None
+        self._mandar(d, op, datos, reversos, "reversos", final=True, js="Fila")
+        return {"ok": True}
+
+    def imprimir_reversos(self, i):
+        d = self._docs.get(int(i))
+        pend = getattr(d, "_reversos", None) if d else None
+        if not pend:
+            return {"error": "No hay reversos pendientes."}
+        op, datos, reversos = pend
+        d._reversos = None
+        self._mandar(d, op, datos, reversos, "reversos", final=True)
+        return {"ok": True}
+
+    def _js(self, codigo):
+        try:
+            self._ventana.evaluate_js(codigo)
+        except Exception:
+            pass
+
+    def _mandar(self, d, op, datos, paginas, etiqueta, final, js="Impresion"):
+        import pymupdf
+        import pdf_impresion as imp
+
+        def tarea():
+            try:
+                with pymupdf.open("pdf", datos) as t:
+                    imp.imprimir_windows(t, op, titulo=f"{d.nombre} {etiqueta}".strip(), paginas=paginas,
+                                         progreso=lambda k, tot: self._js(f"{js}.avance({k},{tot})"))
+                    if final:
+                        n = len(t)
+                        bn = sum(1 for k in range(n) if imp.hoja_gris(op, k) or imp.solo_bn(op.impresora))
+                        try:
+                            import estadisticas
+                            from ventana_imprimir import forma_de
+                            estadisticas.registrar_impresion(d.nombre, op.impresora, (n - bn) * op.copias,
+                                                             bn * op.copias, op.copias, forma_de(op))
+                        except Exception:
+                            pass
+            except Exception as ex:
+                self._js(f"{js}.fin(false, {json.dumps(str(ex))})")
+                return
+            if final:
+                hora = time.strftime("%H:%M")
+                self._js(f"{js}.fin(true, {json.dumps(hora)})")
+            else:
+                self._js(f"{js}.voltear({len(paginas)})")
+        threading.Thread(target=tarea, daemon=True).start()
+
+    # ---------------- firmar (beta 7)
+    RUTA_FIRMA = os.path.join(PERFIL, "firma.goma")          # cifrada con tu cuenta de Windows (igual que la 9.x)
+
+    def firma_estado(self):
+        if not os.path.exists(self.RUTA_FIRMA):
+            return {"tiene": False}
+        try:
+            import seguridad
+            datos = seguridad.leer_protegido(self.RUTA_FIRMA)
+            return {"tiene": True, "url": "data:image/png;base64," + base64.b64encode(datos).decode()}
+        except Exception:
+            return {"tiene": False, "error": "No se pudo leer tu firma guardada (¿otra cuenta de Windows?)."}
+
+    @staticmethod
+    def _bytes_de_url(url):
+        return base64.b64decode(url.split(",", 1)[1])
+
+    def firma_guardar(self, url):
+        import seguridad
+        try:
+            seguridad.guardar_protegido(self.RUTA_FIRMA, self._bytes_de_url(url))
+            return {"ok": True}
+        except Exception as ex:
+            return {"error": f"No se pudo guardar la firma: {ex}"}
+
+    def firma_borrar(self):
+        try:
+            os.remove(self.RUTA_FIRMA)
+        except OSError:
+            pass
+        return {"ok": True}
+
+    def firma_imagen(self):
+        """Una imagen de firma o sello (PNG/JPG). Se manda a la página como dataURL."""
+        import io
+        r = self._elegir_fotos(False)
+        if not r:
+            return {"cancelado": True}
+        try:
+            from PIL import Image
+            im = Image.open(r[0])
+            im.load()
+            if im.mode not in ("RGBA", "LA"):
+                im = im.convert("RGB")
+            im.thumbnail((1600, 1600))
+            buf = io.BytesIO()
+            im.save(buf, "PNG")
+            return {"url": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode(),
+                    "nombre": os.path.basename(r[0])}
+        except Exception as ex:
+            return {"error": f"No se pudo abrir la imagen: {ex}"}
+
+    def firmar(self, i, n, rect, url):
+        """Pone la imagen (firma o sello) en la página n, dentro de rect = [x0, y0, x1, y1] en proporción de la
+        página (0 a 1, tal como se ve)."""
+        import pymupdf
+        import pdf_core as core
+        datos = self._bytes_de_url(url)
+
+        def hacer(d):
+            pg = d.doc[int(n)]
+            w, h = pg.rect.width, pg.rect.height                # ya considera el giro
+            r = pymupdf.Rect(rect[0] * w, rect[1] * h, rect[2] * w, rect[3] * h)
+            r = r * pg.derotation_matrix                        # a coordenadas sin girar
+            r.normalize()
+            core.poner_imagen(d.doc, int(n), r, datos)
+        return self._editar(i, hacer)
+
+    # ---------------- configuración (beta 7)
+    CONFIG_WEB = {
+        "web_tema": ("auto", "claro", "oscuro", "hora"), "temporada": bool, "mica": bool, "web_animaciones": bool, "web_cristal": bool,
+        "modo_discreto": bool, "pantalla_bienvenida": bool, "impresora_pred": str, "sensibilidad_color": ("detalles", "cualquiera"),
+        "papel_pred": str, "color_pred": ("Todo a color", "Todo en blanco y negro", "Automático (detectar páginas a color)"),
+        "calidad_pred": ("Borrador (150 ppp)", "Normal (300 ppp)", "Alta (600 ppp)"), "margen_pred": int,
+        "numerar_pred": bool, "conv_papel": ("Carta", "Oficio", "A4", "Tamaño de la imagen"),
+        "web_letra": ("normal", "grande", "muy_grande"), "web_contraste": bool, "web_compacto": bool, "web_novedades": str,
+        "web_residente": bool, "no_buscar_blancas": bool, "web_buscar_actualizaciones": bool,
+    }
+
+    def config_leer(self):
+        import config
+        import pdf_impresion as imp
+        cfg = config.cargar()
+        res = {k: cfg.get(k) for k in self.CONFIG_WEB}
+        res.setdefault("web_tema", "auto")
+        res["web_tema"] = cfg.get("web_tema", "auto")
+        res["web_animaciones"] = cfg.get("web_animaciones", True)
+        res["web_cristal"] = cfg.get("web_cristal", True)
+        res["mica"] = cfg.get("mica", True)
+        res["temporada"] = cfg.get("temporada", True)
+        res["web_letra"] = cfg.get("web_letra", "normal")
+        res["web_buscar_actualizaciones"] = cfg.get("web_buscar_actualizaciones", True)
+        res["web_residente"] = cfg.get("web_residente", cfg.get("residente", False))
+        nombres = []
+        if imp.hay_impresion_directa():
+            try:
+                nombres, _ = imp.listar_impresoras()
+            except Exception:
+                nombres = []
+        import instalador
+        return {"cfg": res, "impresoras": nombres, "papeles": [p for p in imp.PAPELES if imp.PAPELES[p][0]],
+                "version": instalador.VERSION, "carpeta": PERFIL,
+                "instalado": bool(instalador.es_exe() and instalador.corriendo_instalado()), "windows": instalador.es_windows()}
+
+    def config_poner(self, clave, valor):
+        import config
+        tipo = self.CONFIG_WEB.get(clave)
+        if tipo is None:
+            return {"error": "?"}
+        if isinstance(tipo, tuple):
+            if valor not in tipo:
+                return {"error": "valor no válido"}
+        elif tipo is bool:
+            valor = bool(valor)
+        elif tipo is int:
+            try:
+                valor = max(0, min(30, int(valor)))
+            except (TypeError, ValueError):
+                return {"error": "número no válido"}
+        else:
+            valor = str(valor)[:200]
+        cfg = config.cargar()
+        cfg[clave] = valor
+        if clave == "web_residente":             # como «residente» de la 9.x: también arranca escondida con Windows
+            cfg["residente"] = valor
+            try:
+                import instalador
+                instalador.inicio_con_windows(valor)
+            except Exception:
+                pass
+        config.guardar(cfg)
+        return {"ok": True, "valor": valor}
+
+    def borrar_recientes(self):
+        try:
+            os.remove(os.path.join(PERFIL, "recientes.json"))
+        except OSError:
+            pass
+        self._mini.clear()
+        try:
+            import windows11
+            windows11.borrar_recientes_windows()
+        except Exception:
+            pass
+        return {"ok": True}
+
+    # ---------------- historial de impresiones (beta 7)
+    def historial(self, periodo="semana"):
+        import datetime
+        import estadisticas
+        hoy = datetime.date.today()
+        desde = {"hoy": hoy, "semana": hoy - datetime.timedelta(days=6), "mes": hoy.replace(day=1),
+                 "todo": None}.get(periodo, hoy - datetime.timedelta(days=6))
+        filas = estadisticas.leer_historial(desde.isoformat() if desde else None, None)
+        tot = {"color": sum(f["hojas_color"] for f in filas), "bn": sum(f["hojas_bn"] for f in filas),
+               "trabajos": len(filas)}
+        por_dia = {}
+        for f in filas:
+            por_dia[f["fecha"]] = por_dia.get(f["fecha"], 0) + f["hojas_color"] + f["hojas_bn"]
+        return {"filas": list(reversed(filas[-400:])), "total": tot, "por_dia": sorted(por_dia.items())[-31:],
+                "mas": max(0, len(filas) - 400)}
+
+    def historial_exportar(self, periodo="semana"):
+        import datetime
+        import estadisticas
+        datos = self.historial(periodo)
+        filas = list(reversed(datos["filas"]))
+        if not filas:
+            return {"error": "No hay impresiones en ese periodo."}
+        ruta = self._dialogo_guardar(f"historial_impresiones_{datetime.date.today().isoformat()}.xlsx",
+                                     os.path.join(os.path.expanduser("~"), "Documents"), "Excel (*.xlsx)")
+        if not ruta:
+            return {"cancelado": True}
+        try:
+            estadisticas.exportar_excel(filas, ruta)
+        except Exception as ex:
+            return {"error": f"No se pudo exportar: {ex}"}
+        return {"ok": True, "ruta": ruta, "nombre": os.path.basename(ruta)}
+
+    def historial_borrar(self):
+        import estadisticas
+        estadisticas.borrar_historial()
+        return {"ok": True}
+
+    # ---------------- estudio (beta 6): fotos para documentos y credencial
+    @staticmethod
+    def _jpg_pil(im, lado=None, calidad=82):
+        import io
+        if lado:
+            im = im.copy()
+            im.thumbnail((lado, lado))
+        buf = io.BytesIO()
+        im.convert("RGB").save(buf, "JPEG", quality=calidad)
+        return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+
+    def _elegir_fotos(self, varias=True):
+        import webview
+        clase = getattr(getattr(webview, "FileDialog", None), "OPEN", None) or webview.OPEN_DIALOG
+        res = self._ventana.create_file_dialog(
+            clase, allow_multiple=varias,
+            file_types=("Fotos (*.jpg;*.jpeg;*.png;*.heic;*.heif;*.webp;*.bmp;*.tif;*.tiff)",))
+        return list(res or [])
+
+    # --- fotos para documentos
+    def fd_iniciar(self):
+        import fotos_documentos as FD
+        self._fd = {"personas": [], "cache": {}}
+        return {"medidas": {f: [[c, FD.nombre_medida(c, w, h) if c not in FD.OTRAS else n + "…", w, h]
+                                for c, n, w, h in lista] for f, lista in FD.MEDIDAS.items()},
+                "papeles": list(FD.PAPELES), "rellenos": FD.RELLENOS, "otras": sorted(FD.OTRAS)}
+
+    def _fd_info(self, i):
+        import fotos_documentos as FD
+        p = self._fd["personas"][i]
+        return {"i": i, "nombre": p.nombre, "cantidad": p.cantidad, "tamano": p.tamano, "forma": p.forma,
+                "cara": list(p.cara_mm), "ancho": p.ancho_mm, "alto": p.alto_mm, "doblez": p.doblez,
+                "luz": p.luz, "fondo": p.fondo, "bn": p.bn, "relleno": p.relleno, "cx": p.cx, "cy": p.cy, "k": p.k,
+                "ang": p.ang, "w": p.img.width, "h": p.img.height, "hueco": p.hueco(),
+                "pared": "#%02x%02x%02x" % p.color_pared(),
+                "medida": FD.nombre_medida(p.tamano, *p.cara_mm)}
+
+    def fd_agregar(self, rutas=None):
+        import fotos_documentos as FD
+        from papeleria import abrir_imagen
+        rutas = rutas or self._elegir_fotos(True)
+        personas, errores = self._fd["personas"], []
+        for r in rutas:
+            try:
+                img = abrir_imagen(r)
+            except Exception as ex:
+                errores.append(f"{os.path.basename(r)}: {ex}")
+                continue
+            base = personas[-1] if personas else None
+            p = FD.Persona(r, img, f"Persona {len(personas) + 1}", base.tamano if base else "infantil",
+                           base.cantidad if base else 6)
+            if base:
+                p.relleno = base.relleno
+                p.poner_tamano(base.tamano, base.cara_mm[0], base.cara_mm[1], base.doblez)
+            personas.append(p)
+        return {"personas": [self._fd_info(k) for k in range(len(personas))], "errores": errores}
+
+    def fd_foto(self, i):
+        """La vista reducida de la persona (ya con más luz, fondo aclarado o B/N si se pidió)."""
+        import fotos_documentos as FD
+        p = self._fd["personas"][int(i)]
+        return {"url": self._jpg_pil(FD.ajustar(p.prev, p), calidad=86), "f": p.f_prev}
+
+    def fd_cambiar(self, i, c):
+        import fotos_documentos as FD
+        p = self._fd["personas"][int(i)]
+        if "tamano" in c or "doblez" in c or "otra" in c:
+            clave = c.get("tamano", p.tamano)
+            otra = c.get("otra") or [p.cara_mm[0], p.cara_mm[1]]
+            if clave in FD.OTRAS and FD.FORMA_DE.get(clave) != p.forma:
+                otra = FD.POR_CLAVE[clave][1:]
+            p.poner_tamano(clave, max(8.0, min(180.0, float(otra[0]))), max(8.0, min(180.0, float(otra[1]))),
+                           c.get("doblez", p.doblez))
+            if p.hueco() and p.forma != "rect":
+                p.llenar_marco()
+        for k in ("cx", "cy", "k", "ang"):
+            if k in c:
+                setattr(p, k, float(c[k]))
+        for k in ("luz", "fondo", "bn"):
+            if k in c:
+                setattr(p, k, bool(c[k]))
+        if c.get("relleno") in dict(FD.RELLENOS):
+            p.relleno = c["relleno"]
+        if "cantidad" in c:
+            p.cantidad = max(0, min(99, int(c["cantidad"] or 0)))
+        if "nombre" in c:
+            p.nombre = str(c["nombre"])[:40] or p.nombre
+        return self._fd_info(int(i))
+
+    def fd_llenar(self, i):
+        self._fd["personas"][int(i)].llenar_marco()
+        return self._fd_info(int(i))
+
+    def fd_reencuadrar(self, i):
+        self._fd["personas"][int(i)].encuadrar_inicial()
+        return self._fd_info(int(i))
+
+    def fd_a_todas(self, i):
+        personas = self._fd["personas"]
+        p = personas[int(i)]
+        for q in personas:
+            if q is not p:
+                q.poner_tamano(p.tamano, p.cara_mm[0], p.cara_mm[1], p.doblez)
+        return [self._fd_info(k) for k in range(len(personas))]
+
+    def fd_quitar(self, i):
+        personas = self._fd["personas"]
+        personas.pop(int(i))
+        return [self._fd_info(k) for k in range(len(personas))]
+
+    def _fd_op(self, o):
+        import fotos_documentos as FD
+        op = FD.Opciones()
+        op.papel = o.get("papel") if o.get("papel") in FD.PAPELES else "Carta"
+        def num(k, d, a, b):
+            try:
+                return max(a, min(b, float(o.get(k, d))))
+            except (TypeError, ValueError):
+                return d
+        op.margen, op.sep = num("margen", 5.0, 0, 30), num("sep", 2.0, 0, 20)
+        op.por_fila, op.empezar_fila = int(num("por_fila", 0, 0, 20)), int(num("empezar_fila", 1, 1, 30))
+        op.por_persona, op.nombres, op.guias = (o.get(k, True) is not False for k in ("por_persona", "nombres", "guias"))
+        return op
+
+    def fd_hoja(self, o, pagina=0):
+        import pymupdf
+        import fotos_documentos as FD
+        personas = self._fd["personas"]
+        if not personas:
+            return {"vacio": True}
+        op = self._fd_op(o)
+        doc, _ruta, avisos = FD.crear_pdf(personas, op, dpi=150, cache=self._fd["cache"])
+        if len(self._fd["cache"]) > 40:
+            self._fd["cache"].clear()
+        n = len(doc)
+        pg = doc[max(0, min(n - 1, int(pagina)))]
+        z = 760 / max(1, pg.rect.height)
+        url = _jpeg(pg.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False), 84)
+        doc.close()
+        total = sum(p.cantidad for p in personas)
+        caben = [FD.caben_por_hoja(p, op) for p in personas]
+        return {"url": url, "paginas": n, "avisos": avisos, "total": total, "caben": caben}
+
+    def fd_crear(self, o):
+        import fotos_documentos as FD
+        personas = self._fd["personas"]
+        if not personas or not sum(p.cantidad for p in personas):
+            return {"error": "Agrega al menos una persona con fotos."}
+        op = self._fd_op(o)
+        doc, _ruta, avisos = FD.crear_pdf(personas, op, dpi=600)
+        info = self._nuevo_doc(self._de_bytes(doc.tobytes(garbage=3, deflate=True)), "Fotos para documentos.pdf")
+        doc.close()
+        info["papel"] = FD.PAPELES[op.papel][2]
+        info["avisos"] = avisos
+        return info
+
+    # --- credencial
+    def cred_iniciar(self):
+        import credencial as CR
+        import config
+        cfg = (config.cargar().get("credencial") or {})
+        self._cred = {"frente": None, "vuelta": None}
+        return {"papeles": list(CR.PAPELES), "papel": cfg.get("papel", "Carta") if cfg.get("papel") in CR.PAPELES else "Carta",
+                "duplex": bool(cfg.get("duplex")), "guias": cfg.get("guias", True) is not False,
+                "contraste": bool(cfg.get("contraste"))}
+
+    def _cred_lado(self, clave):
+        lado = self._cred.get(clave)
+        if lado is None:
+            return {"clave": clave, "vacio": True}
+        return {"clave": clave, "url": self._jpg_pil(lado.imagen(), 640, 84), "auto": lado.auto,
+                "detectada": lado.detectada(), "nombre": os.path.basename(lado.ruta)}
+
+    def cred_cargar(self, clave, ruta=None):
+        import credencial as CR
+        from papeleria import abrir_imagen
+        if clave not in ("frente", "vuelta"):
+            return {"error": "?"}
+        if not ruta:
+            r = self._elegir_fotos(False)
+            if not r:
+                return {"cancelado": True}
+            ruta = r[0]
+        try:
+            img = abrir_imagen(ruta)
+        except Exception as ex:
+            return {"error": f"No se pudo abrir {os.path.basename(ruta)}: {ex}"}
+        img.thumbnail((3000, 3000))
+        lado = CR.Lado(ruta, img)
+        lado.detectada()
+        self._cred[clave] = lado
+        return self._cred_lado(clave)
+
+    def cred_girar(self, clave):
+        lado = self._cred.get(clave)
+        if lado:
+            lado.giro = (lado.giro + 1) % 4
+        return self._cred_lado(clave)
+
+    def cred_auto(self, clave):
+        lado = self._cred.get(clave)
+        if lado:
+            lado.auto = not lado.auto
+        return self._cred_lado(clave)
+
+    def cred_quitar(self, clave):
+        self._cred[clave] = None
+        return self._cred_lado(clave)
+
+    def _cred_op(self, o):
+        import credencial as CR
+        op = CR.Opciones()
+        op.papel = o.get("papel") if o.get("papel") in CR.PAPELES else "Carta"
+        if o.get("otra"):
+            try:
+                op.ancho = max(20.0, min(200.0, float(o.get("ancho", 85.6))))
+                op.alto = max(20.0, min(200.0, float(o.get("alto", 54.0))))
+            except (TypeError, ValueError):
+                pass
+        op.duplex, op.guias = bool(o.get("duplex")), o.get("guias", True) is not False
+        op.contraste, op.bn = bool(o.get("contraste")), bool(o.get("bn"))
+        cap = CR.capacidad(op)[0]
+        try:
+            op.copias = max(1, min(int(o.get("copias", 1)), max(1, cap)))
+        except (TypeError, ValueError):
+            op.copias = 1
+        return op, cap
+
+    def cred_hoja(self, o, pagina=0):
+        import pymupdf
+        import credencial as CR
+        op, cap = self._cred_op(o)
+        doc = CR.crear_pdf(self._cred.get("frente"), self._cred.get("vuelta"), op, dpi=150)
+        n = len(doc)
+        pg = doc[max(0, min(n - 1, int(pagina)))]
+        z = 760 / max(1, pg.rect.height)
+        url = _jpeg(pg.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False), 84)
+        doc.close()
+        return {"url": url, "paginas": n, "caben": cap, "copias": op.copias}
+
+    def cred_crear(self, o):
+        import credencial as CR
+        import config
+        if not self._cred.get("frente") and not self._cred.get("vuelta"):
+            return {"error": "Primero elige la foto del frente."}
+        op, _cap = self._cred_op(o)
+        cfg = config.cargar()
+        cfg["credencial"] = {"papel": op.papel, "duplex": op.duplex, "guias": op.guias, "contraste": op.contraste}
+        try:
+            config.guardar(cfg)
+        except Exception:
+            pass
+        doc = CR.crear_pdf(self._cred.get("frente"), self._cred.get("vuelta"), op, dpi=600)
+        info = self._nuevo_doc(self._de_bytes(doc.tobytes(garbage=3, deflate=True)), "credencial.pdf")
+        doc.close()
+        info["papel"] = CR.PAPELES[op.papel][2]
+        info["duplex"] = op.duplex
+        return info
+
+    def guardar_doc_como(self, i, nombre):
+        """Para el estudio: guarda el documento recién creado con un nombre sugerido."""
+        d = self._docs.get(int(i))
+        if d is None:
+            return {"error": "El documento ya se cerró."}
+        ruta = self._dialogo_guardar(nombre, os.path.join(os.path.expanduser("~"), "Documents"))
+        if not ruta:
+            return {"cancelado": True}
+        with self._lock:
+            d.doc.save(ruta, garbage=3, deflate=True)
+            d.ruta, d.nombre, d.modificado = ruta, os.path.basename(ruta), False
+        return self._info(int(i))
+
+    # ---------------- convertir y fotos del celular (beta 5)
+    def _nuevo_doc(self, doc, nombre):
+        with self._lock:
+            d = Documento(None, doc=doc, nombre=nombre)
+            d.modificado = True
+            i = self._sig
+            self._sig += 1
+            self._docs[i] = d
+        return self._info(i)
+
+    def miniatura_imagen(self, ruta, lado=160):
+        import io
+        try:
+            from papeleria import abrir_imagen
+            im = abrir_imagen(ruta)
+            im.thumbnail((lado, lado))
+            buf = io.BytesIO()
+            im.convert("RGB").save(buf, "JPEG", quality=72)
+            return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+        except Exception:
+            return None
+
+    def info_para_convertir(self, ruta):
+        import convertir as CV
+        tipo = CV.tipo_de(ruta)
+        info = {"ruta": ruta, "nombre": os.path.basename(ruta), "tipo": {"imagen": "foto"}.get(tipo, tipo or "?")}
+        if tipo == "pdf":
+            info.update({k: v for k, v in self.info_archivo(ruta).items() if k in ("paginas", "mini", "error")})
+        elif tipo == "imagen":
+            info["mini"] = self.miniatura_imagen(ruta, 90)
+        elif tipo is None:
+            info["error"] = "ese tipo de archivo no se puede convertir"
+        return info
+
+    def elegir_para_convertir(self, solo_fotos=False):
+        import webview
+        clase = getattr(getattr(webview, "FileDialog", None), "OPEN", None) or webview.OPEN_DIALOG
+        fotos = "*.jpg;*.jpeg;*.png;*.heic;*.heif;*.webp;*.bmp;*.tif;*.tiff;*.gif"
+        tipos = (f"Fotos ({fotos})",) if solo_fotos else (
+            f"Word fotos y PDF (*.docx;*.doc;*.rtf;*.odt;*.txt;*.pdf;{fotos})", "Todos (*.*)")
+        res = self._ventana.create_file_dialog(clase, allow_multiple=True, file_types=tipos)
+        return [self.info_para_convertir(r) for r in (res or [])]
+
+    def motor_convertir(self):
+        import convertir as CV
+        try:
+            m = CV.motor_word()
+            return {"motor": m[0], "texto": m[1]}
+        except Exception as ex:
+            return {"motor": "basico", "texto": str(ex)}
+
+    def convertir(self, rutas, papel="Carta", margen=5):
+        import convertir as CV
+        import config
+        rutas = [r for r in rutas if os.path.isfile(r)]
+        if not rutas:
+            return {"error": "Agrega al menos un archivo."}
+        papel = papel if papel in CV.PAPELES else "real"
+        cfg = config.cargar()
+        cfg["conv_papel"], cfg["conv_margen"] = papel if papel != "real" else "Tamaño de la imagen", int(margen or 0)
+        try:
+            config.guardar(cfg)
+        except Exception:
+            pass
+
+        def avance(k, total, nombre):
+            self._js(f"Convertir.avance({k},{total},{json.dumps(nombre or '')})")
+        try:
+            doc, avisos = CV.convertir_lista(rutas, papel, int(margen or 0), avance)
+        except Exception as ex:
+            return {"error": f"No se pudo convertir: {ex}"}
+        if not len(doc):
+            return {"error": "No se pudo convertir ningún archivo.", "avisos": avisos}
+        try:
+            import estadisticas
+            estadisticas.sumar(convertidos=1)
+        except Exception:
+            pass
+        nombre = (os.path.splitext(os.path.basename(rutas[0]))[0] if len(rutas) == 1 else "Convertido") + ".pdf"
+        info = self._nuevo_doc(self._de_bytes(doc.tobytes(garbage=3, deflate=True)), nombre)
+        doc.close()
+        info["avisos"] = avisos
+        return info
+
+    def foto_vista(self, ruta, recortar=True, filtro="Mejorado", giro=0):
+        """La foto ya recortada, enderezada y con filtro (chica, para la tarjeta)."""
+        import io
+        import papeleria as P
+        try:
+            im = P.procesar_foto(ruta, bool(recortar), filtro if filtro in P.FILTROS else "Mejorado", int(giro) % 360,
+                                 max_lado=900)
+            im.thumbnail((420, 520))
+            buf = io.BytesIO()
+            im.convert("RGB").save(buf, "JPEG", quality=78)
+            return {"url": "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode(),
+                    "w": im.width, "h": im.height}
+        except Exception as ex:
+            return {"error": str(ex)}
+
+    def fotos_crear(self, elementos, papel="Carta"):
+        import papeleria as P
+        if not elementos:
+            return {"error": "Agrega al menos una foto."}
+        els = [{"ruta": e["ruta"], "giro": int(e.get("giro", 0)) % 360,
+                "filtro": e.get("filtro") if e.get("filtro") in P.FILTROS else "Mejorado",
+                "recortar": bool(e.get("recortar", True))} for e in elementos]
+        papel = papel if papel in P.PAPEL_FOTOS else "Carta"
+        try:
+            doc = P.fotos_a_pdf(els, papel=papel, progreso=lambda k, t: self._js(f"Herr.progreso({k},{t})"))
+        except Exception as ex:
+            return {"error": f"No se pudo crear el PDF: {ex}"}
+        try:
+            import estadisticas
+            estadisticas.sumar(convertidos=1)
+        except Exception:
+            pass
+        info = self._nuevo_doc(self._de_bytes(doc.tobytes(garbage=3, deflate=True)), "Fotos.pdf")
+        doc.close()
+        return info
+
+    # ---------------- imprimir varios (beta 4)
+    def elegir_para_imprimir(self):
+        import webview
+        clase = getattr(getattr(webview, "FileDialog", None), "OPEN", None) or webview.OPEN_DIALOG
+        res = self._ventana.create_file_dialog(
+            clase, allow_multiple=True,
+            file_types=("PDF Word y fotos (*.pdf;*.docx;*.doc;*.rtf;*.odt;*.txt;*.jpg;*.jpeg;*.png;*.heic;*.webp;*.bmp)",
+                        "Todos (*.*)"))
+        return [self.info_para_imprimir(r) for r in (res or [])]
+
+    def info_para_imprimir(self, ruta):
+        ext = os.path.splitext(ruta)[1].lower()
+        tipo = "pdf" if ext == ".pdf" else ("foto" if ext in (".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".bmp",
+                                                             ".tif", ".tiff", ".gif") else "word")
+        info = {"ruta": ruta, "nombre": os.path.basename(ruta), "tipo": tipo, "carpeta": os.path.dirname(ruta)}
+        if tipo == "foto":
+            info["paginas"] = 1
+        if tipo == "pdf":
+            info.update({k: v for k, v in self.info_archivo(ruta).items() if k in ("paginas", "mini", "error")})
+        return info
+
+    def imprimir_varios(self, rutas, o, js="Varios"):
+        import copy
+        import pymupdf
+        import config
+        import pdf_impresion as imp
+        if not o.get("impresora"):
+            return {"error": "Elige una impresora."}
+        if not rutas:
+            return {"error": "Agrega archivos."}
+        cfg = config.cargar()
+        sens = "cualquiera" if cfg.get("sensibilidad_color") == "cualquiera" else "detalles"
+        falso = Documento(None, doc=pymupdf.open(), nombre="varios")
+        falso.doc.new_page()
+        base = self._opciones(falso, dict(o, paginas="todas", color="color" if o.get("color") == "auto" else o.get("color")))
+        auto = o.get("color") == "auto"
+        if base.duplex == "manual":
+            base.duplex = "no"
+
+        # b11.3: «destinos» = impresora de cada archivo (repartir); cada impresora trabaja en su propio hilo
+        destinos = o.get("destinos") or []
+        grupos = {}
+        for k in range(len(rutas)):
+            nombre = destinos[k] if k < len(destinos) and destinos[k] else base.impresora
+            grupos.setdefault(nombre, []).append(k)
+        cuenta = {"hechos": 0, "errores": [], "faltan": len(grupos)}
+        candado = threading.Lock()
+
+        def tarea(impresora, indices):
+            from ventanas_papeleria import _abrir_como_pdf
+            from ventana_imprimir import forma_de
+            import estadisticas
+            import papeleria
+            for k in indices:
+                ruta = rutas[k]
+                self._js(f"{js}.estado({k}, 'mandando')")
+                try:
+                    doc = _abrir_como_pdf(ruta)
+                    op = copy.copy(base)
+                    op.impresora = impresora
+                    op.pagina_actual = 0
+                    if auto:
+                        op.modo_color = "auto"
+                        op.auto_bn = {i for i, pg in enumerate(doc) if not papeleria.analizar_pagina(pg, sens)["color"]}
+                    trabajo = imp.armar_trabajo(doc, op)
+                    imp.imprimir_windows(trabajo, op, titulo=os.path.basename(ruta),
+                                         progreso=lambda i, t, k=k: self._js(f"{js}.avance({k},{i},{t})"))
+                    n = len(trabajo)
+                    bn = sum(1 for i in range(n) if imp.hoja_gris(op, i) or imp.solo_bn(op.impresora))
+                    estadisticas.registrar_impresion(os.path.basename(ruta), op.impresora, (n - bn) * op.copias,
+                                                     bn * op.copias, op.copias, "Varios · " + forma_de(op))
+                    trabajo.close()
+                    doc.close()
+                    with candado:
+                        cuenta["hechos"] += 1
+                    self._js(f"{js}.estado({k}, 'ok', {json.dumps(f'{n} hoja(s)')})")
+                except Exception as ex:
+                    with candado:
+                        cuenta["errores"].append(os.path.basename(ruta))
+                    self._js(f"{js}.estado({k}, 'error', {json.dumps(str(ex))})")
+            with candado:
+                cuenta["faltan"] -= 1
+                ultimo = cuenta["faltan"] == 0
+            if ultimo:
+                self._js(f"{js}.fin({cuenta['hechos']}, {len(cuenta['errores'])})")
+        for impresora, indices in grupos.items():
+            threading.Thread(target=tarea, args=(impresora, indices), daemon=True).start()
+        self._ultima = ("varios", list(rutas), dict(o))
+        return {"ok": True}
+
+    def guardar_impresion_pdf(self, i):
+        import webview
+        import pdf_impresion as imp
+        d = self._docs.get(int(i))
+        if d is None or getattr(d, "_trabajo", None) is None:
+            return {"error": "Espera a que termine de prepararse."}
+        op, trabajo = d._trabajo
+        base = os.path.splitext(d.nombre)[0] + "_imprimir.pdf"
+        tipo = getattr(getattr(webview, "FileDialog", None), "SAVE", None) or webview.SAVE_DIALOG
+        res = self._ventana.create_file_dialog(tipo, save_filename=base, file_types=("PDF (*.pdf)",))
+        if not res:
+            return {"cancelado": True}
+        ruta = res if isinstance(res, str) else res[0]
+        if not ruta.lower().endswith(".pdf"):
+            ruta += ".pdf"
+        with self._lock:
+            imp.guardar_trabajo(imp.version_para_guardar(trabajo, op), ruta)
+        return {"ok": True, "ruta": ruta, "nombre": os.path.basename(ruta)}
+
+    # ---------------- tareas (modo clásico por ahora)
+    def tarea(self, clave, ruta=None):
+        AYUDANTE.pedir(([ruta] if ruta else []) + [f"lagoma:tarea:{clave}", "lagoma:solo-dialogo"])
+        return True
+
+    def abrir_clasico(self, ruta=None):
+        AYUDANTE.pedir([ruta] if ruta else [])
+        return True
+
+    # ---------------- la beta
+    def listo(self):
+        """La página ya se ve: se anota cuánto tardó en abrir (para comparar con la 9.x)."""
+        try:
+            import arranque
+            inicio = arranque._creacion_proceso() or T0
+            total = time.time() - inicio
+            import instalador
+            arranque.guardar(instalador.VERSION, total, "web")
+            self._t_abrir = total
+        except Exception:
+            self._t_abrir = time.time() - T0
+        # beta 9: el modo clásico ya NO se prepara escondido: arranca solo cuando se pide (ahorra ~100 MB)
+        return round(self._t_abrir, 2)
+
+    def memoria(self):
+        """MB usados: este programa y los procesos de Edge (WebView2) que dibujan la ventana."""
+        return memoria_mb()
+
+    def instalar(self):
+        import instalador
+        try:
+            instalador.instalar(escritorio=True)
+            return {"ok": True}
+        except Exception as ex:
+            return {"ok": False, "error": str(ex)}
+
+    def estado_instalacion(self):
+        import instalador
+        return {"exe": instalador.es_exe(), "instalada": instalador.corriendo_instalado(),
+                "windows": instalador.es_windows()}
+
+
+# ====================================================================== memoria (Windows)
+def velocidad_9x():
+    """El promedio de arranque de la 9.x en esta computadora (de su registro), para comparar."""
+    try:
+        import re
+        import arranque
+        ruta = os.path.join(PERFIL_9, "arranque.log")
+        if not os.path.exists(ruta):
+            return None
+        tiempos = []
+        with open(ruta, encoding="utf-8", errors="ignore") as f:
+            for linea in f.readlines()[-80:]:
+                m = re.search(r"total ([\d.]+) s", linea)
+                if m and arranque._fue_normal(linea):
+                    tiempos.append(float(m.group(1)))
+        t = tiempos[-20:]
+        return round(sum(t) / len(t), 2) if t else None
+    except Exception:
+        return None
+
+
+def memoria_mb():
+    if not sys.platform.startswith("win"):
+        try:
+            import resource
+            return {"programa": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024), "edge": 0}
+        except Exception:
+            return {"programa": 0, "edge": 0}
+    import ctypes
+    from ctypes import wintypes
+    k32, psapi = ctypes.windll.kernel32, ctypes.windll.psapi
+
+    class PROCESSENTRY32(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_void_p), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                    ("szExeFile", ctypes.c_char * 260)]
+
+    class PMC(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                    ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t),
+                    ("PrivateUsage", ctypes.c_size_t)]
+
+    def privada(pid):
+        h = k32.OpenProcess(0x1000 | 0x0010, False, pid)        # QUERY_LIMITED_INFORMATION | VM_READ
+        if not h:
+            return 0
+        try:
+            m = PMC()
+            m.cb = ctypes.sizeof(m)
+            if psapi.GetProcessMemoryInfo(h, ctypes.byref(m), m.cb):
+                return m.PrivateUsage
+            return 0
+        finally:
+            k32.CloseHandle(h)
+    try:
+        snap = k32.CreateToolhelp32Snapshot(0x2, 0)
+        hijos, e = {}, PROCESSENTRY32()
+        e.dwSize = ctypes.sizeof(e)
+        ok = k32.Process32First(snap, ctypes.byref(e))
+        while ok:
+            hijos.setdefault(e.th32ParentProcessID, []).append(e.th32ProcessID)
+            ok = k32.Process32Next(snap, ctypes.byref(e))
+        k32.CloseHandle(snap)
+        yo = os.getpid()
+        pend, vistos = list(hijos.get(yo, [])), set()
+        while pend:
+            p = pend.pop()
+            if p in vistos:
+                continue
+            vistos.add(p)
+            pend += hijos.get(p, [])
+        edge = sum(privada(p) for p in vistos)
+        return {"programa": round(privada(yo) / 1e6), "edge": round(edge / 1e6)}
+    except Exception:
+        return {"programa": round(privada(os.getpid()) / 1e6), "edge": 0}
+
+
+# ====================================================================== arranque
+def _webview2_instalado():
+    if not sys.platform.startswith("win"):
+        return True
+    try:
+        import winreg
+        for raiz, ruta in ((winreg.HKEY_LOCAL_MACHINE,
+                            r"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"),
+                           (winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}")):
+            try:
+                with winreg.OpenKey(raiz, ruta) as k:
+                    v = winreg.QueryValueEx(k, "pv")[0]
+                    if v and v != "0.0.0.0":
+                        return True
+            except OSError:
+                continue
+    except Exception:
+        return True
+    return False
+
+
+def main():
+    if "--modo-clasico" in sys.argv or "--desinstalar" in sys.argv:
+        _migrar_perfil()
+        if "--desinstalar" in sys.argv:
+            sys.argv.append("--modo-clasico")
+        _modo_clasico()
+        return
+    _migrar_perfil()
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("LaGoma.LectorPDF")
+        except Exception:
+            pass
+    import instancia
+    import instalador
+    rutas = [os.path.abspath(a) for a in sys.argv[1:] if os.path.isfile(a)]
+    tareas_pedidas = [a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--tarea=")]
+    if tareas_pedidas:                                   # desde el clic derecho del ícono: ventana clásica
+        lanzar_clasico(sys.argv[1:])
+        return
+    segundo_plano = "--segundo-plano" in sys.argv          # al prender Windows («quedarse lista»)
+    actualizando = "--actualizar" in sys.argv
+    puerto = instancia.reservar()
+    if puerto is None:
+        abierta = instancia.version_abierta()
+        if abierta == instalador.VERSION and instancia.enviar_a_existente(rutas, instalador.VERSION):
+            return                                          # ya estaba abierta: los archivos se abren allá
+        if abierta is not None and abierta != instalador.VERSION:
+            # hay abierta otra versión (la 9.x vieja, quizá escondida en segundo plano): hay que cerrarla
+            if not (actualizando or segundo_plano):
+                import ctypes
+                r = ctypes.windll.user32.MessageBoxW(
+                    None, f"Hay una ventana de Lector PDF La Goma de otra versión abierta ({abierta}).\n\n"
+                          f"Para usar la versión {instalador.VERSION} hay que cerrarla.\n"
+                          "¿Cerrarla ahora? (si tenía cambios sin guardar, se perderán)",
+                    "Lector PDF La Goma", 0x24)
+                if r != 6:
+                    return
+            instalador.cerrar_otras_ventanas()
+            time.sleep(0.8)
+            puerto = instancia.reservar()
+    if instalador.es_windows() and instalador.es_exe() and not instalador.corriendo_instalado():
+        instalada = instalador.version_instalada()
+        if instalada and instalada != instalador.VERSION:
+            # el .exe nuevo (bajado por la actualización o a mano) reemplaza a la copia instalada
+            try:
+                instalador.instalar(escritorio=True)
+                if puerto is not None:
+                    puerto.close()
+                instalador.lanzar_instalado([a for a in sys.argv[1:] if a != "--actualizar"] + ["--actualizado"])
+                return
+            except Exception as ex:
+                import ctypes
+                ctypes.windll.user32.MessageBoxW(None, f"No se pudo actualizar la versión instalada:\n{ex}",
+                                                 "Lector PDF La Goma", 0x10)
+        elif instalada == instalador.VERSION and os.path.exists(instalador.DESTINO):
+            # la copia de un solo archivo pasa a la instalada «en carpeta» (abre más rápido)
+            if puerto is not None:
+                puerto.close()
+            instalador.lanzar_instalado([a for a in sys.argv[1:] if a != "--actualizar"])
+            return
+    if not _webview2_instalado():
+        import ctypes
+        if not segundo_plano:
+            ctypes.windll.user32.MessageBoxW(
+                None, "La ventana nueva necesita el componente «Microsoft Edge WebView2», que ya viene en Windows 11.\n\n"
+                      "Bájalo gratis de Microsoft (busca «WebView2 Runtime») y vuelve a abrir el programa.\n"
+                      "Mientras tanto se abre el modo clásico.", "Lector PDF La Goma", 0x40)
+        else:                                    # al prender Windows sin WebView2: no se abre nada
+            if puerto is not None:
+                puerto.close()
+            return
+        if puerto is not None:
+            puerto.close()
+        lanzar_clasico(rutas)
+        return
+    import webview
+    api = Api()
+    api._paginas = ServidorPaginas(api)
+    api._paginas.iniciar()
+    ventana = webview.create_window(
+        "Lector PDF La Goma", url=os.path.join(BASE, "web", "index.html"), js_api=api,
+        width=1360, height=860, min_size=(980, 640), background_color="#FBF4EA", text_select=False,
+        hidden=segundo_plano)
+    api._ventana = ventana
+    api._en_reposo = segundo_plano
+    api._actualizado = "--actualizado" in sys.argv
+
+    def recibir(rs):
+        if getattr(api, "_en_reposo", False):            # b12: estaba lista en segundo plano → aparece al instante
+            api._en_reposo = False
+            try:
+                ventana.show()
+                ventana.restore()
+            except Exception:
+                pass
+            ventana.evaluate_js("window.despertar && window.despertar()")
+        if rs:
+            ventana.evaluate_js(f"window.abrirRutas && window.abrirRutas({json.dumps(rs)})")
+    if puerto is not None:
+        instancia.Servidor(recibir, instalador.VERSION, sock=puerto)
+
+    def al_cargar():
+        try:
+            ventana.dom  # noqa: B018  (inicializa)
+            from webview.dom import DOMEventHandler
+
+            def soltar(e):
+                archivos = [f.get("pywebviewFullPath") for f in e.get("dataTransfer", {}).get("files", [])]
+                archivos = [a for a in archivos if a]
+                if archivos:
+                    recibir(archivos)
+            ventana.dom.document.events.drop += DOMEventHandler(soltar, True, True)
+        except Exception:
+            pass
+        if rutas:
+            recibir(rutas)
+    ventana.events.loaded += al_cargar
+
+    def al_cerrar():
+        pend = [] if getattr(api, "_salir_todo", False) else api.hay_cambios()
+        if pend:
+            lista = "\n".join("• " + n for n in pend[:8])
+            if not ventana.create_confirmation_dialog(
+                    "Hay cambios sin guardar", f"Estos documentos tienen cambios sin guardar:\n{lista}\n\n"
+                                                "¿Cerrar de todos modos? (Se perderán los cambios.)"):
+                return False
+        # b12: «quedarse lista en segundo plano»: se esconde y suelta los documentos en lugar de cerrarse
+        try:
+            import config
+            c = config.cargar()
+            residente = bool(c.get("web_residente", c.get("residente", False))) and puerto is not None
+        except Exception:
+            residente = False
+        if residente and not getattr(api, "_salir_todo", False):
+            api._a_reposo()
+            try:
+                ventana.hide()
+            except Exception:
+                return True
+            ventana.evaluate_js("window.aReposo && window.aReposo()")
+            return False
+        return True
+    try:
+        ventana.events.closing += al_cerrar
+    except Exception:
+        pass
+    webview.start(gui="edgechromium" if sys.platform.startswith("win") else None, private_mode=False,
+                  storage_path=os.path.join(PERFIL, "webview"))
+
+
+if __name__ == "__main__":
+    import multiprocessing
+    multiprocessing.freeze_support()
+    main()

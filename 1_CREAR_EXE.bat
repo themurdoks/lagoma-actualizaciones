@@ -17,7 +17,7 @@ if not defined PY (
 echo Usando: %PY%
 %PY% --version
 echo ================================================
-echo   Creando "Lector PDF La Goma.exe"  (tarda 1-3 minutos)
+echo   Creando "Lector PDF La Goma.exe"  (tarda 2-4 minutos; la primera vez baja pywebview)
 echo ================================================
 %PY% -m pip install --upgrade pip
 %PY% -m pip install -r requirements.txt pyinstaller
@@ -30,7 +30,8 @@ rmdir /s /q dist >nul 2>nul
 del /q "Lector PDF La Goma.spec" >nul 2>nul
 echo.
 echo LISTO: "Lector PDF La Goma.exe" esta en esta misma carpeta.
-echo Abrelo con doble clic: te ofrecera instalarse en este equipo.
+echo Abrelo con doble clic: se instala (o actualiza la 9.x) en este equipo.
+echo Abrelo con doble clic. En la tarjeta "Version de prueba" puedes instalarla.
 echo Tambien puedes copiarlo a otra PC con Windows 10/11; no necesita Python.
 if not defined NOPAUSE explorer /select,"%~dp0Lector PDF La Goma.exe"
 if not defined NOPAUSE pause

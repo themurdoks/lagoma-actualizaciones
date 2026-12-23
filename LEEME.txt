@@ -1,4 +1,21 @@
-LECTOR PDF LA GOMA — versión 9.4 (para la papelería)
+LECTOR PDF LA GOMA — versión 10.0 (para la papelería)
+NOVEDADES 10.0
+  • Ventana nueva, más moderna y rápida: paneles que se deslizan, tema oscuro, cristal, letra grande,
+    alto contraste y modo compacto. Ctrl+K busca cualquier función y F1 abre la guía rápida.
+  • Las páginas aparecen al instante y solo se dibuja lo que ves; Ctrl+F marca lo encontrado en las
+    hojas y en las miniaturas, y «Resaltar todo» lo deja resaltado en el PDF.
+  • Imprimir: ves cómo saldrán las hojas antes de mandarlas, y una fila arriba dice cómo va.
+    «Reimprimir lo último» en un clic. «Imprimir varios» rehecho: ordenar por nombre, arrastrar,
+    soltar archivos, repartir entre dos impresoras y reintentar los que fallaron.
+  • Marcar y llenar: resaltar, subrayar, notas y texto sobre la hoja; los formularios PDF se llenan
+    escribiendo directo en la hoja; firma o sello.
+  • Leer texto (OCR): un escaneado se vuelve buscable y se puede copiar su texto.
+  • Ordenar páginas en una cuadrícula grande (tecla G): arrastrar, girar, duplicar y borrar varias.
+  • Hojas en blanco (avisa al abrir), recortar a lo útil y exportar: tablas a Excel, texto o imagen.
+  • Word directo: un .docx se abre ya convertido a PDF.
+  • Tus ajustes, impresoras e historial siguen igual. La ventana de la 9.x sigue a la mano como
+    «modo clásico» (menú ⋯), y se abre sola si el equipo no tiene WebView2.
+
 NOVEDADES 9.4
   • Fotos para documentos: nueva «Forma» → Rectangular, Redonda u Ovalada.
     - Redonda: dijes (1.5 y 2 cm), botones (2.5, 3.2, 4.4 y 5.8 cm) u otro diámetro que tú escribas.

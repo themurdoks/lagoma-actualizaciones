@@ -4,3 +4,4 @@ pillow
 tkinterdnd2
 pillow-heif
 pywin32; sys_platform == "win32"
+pywebview>=5.0; sys_platform == "win32"

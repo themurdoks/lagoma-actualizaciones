@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Lector PDF La Goma</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="fondo"></div>
+<canvas id="lluvia"></canvas>
+
+<header class="barra vidrio">
+  <button class="marca" id="ir-inicio" title="Inicio">
+    <img src="goma.png" alt=""><span class="tit">La <b>Goma</b></span>
+  </button>
+  <nav id="pestanas"></nav>
+  <button class="buscar" id="abrir-paleta"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span>¿Qué quieres hacer?</span><kbd>Ctrl K</kbd></button>
+  <button class="btn suave-barra" id="btn-guardar" hidden title="Guardar (Ctrl+S)">Guardar</button>
+  <button class="btn rojo" id="btn-imprimir" hidden>Imprimir</button>
+  <button class="icono-btn" id="btn-mas" title="Más"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
+</header>
+
+<!-- ================= INICIO ================= -->
+<main id="inicio" class="vista activa">
+  <div class="columna">
+    <div class="aparece temporada-linea" id="linea-temporada" hidden></div>
+    <h1 class="tit saludo aparece" id="saludo">Hola.</h1>
+    <div class="fecha aparece" id="fecha"></div>
+
+    <div class="zona vidrio nieve-tapa aparece" id="zona" tabindex="0">
+      <span class="zona-ico"><svg viewBox="0 0 24 24"><path d="M12 16V5M7.5 9.5L12 5l4.5 4.5M5 19h14"/></svg></span>
+      <div><div class="zona-tit">Suelta aquí el archivo del cliente</div><div class="zona-sub">PDF, Word o fotos · o haz clic para buscarlo</div></div>
+    </div>
+
+    <div class="cab aparece"><span></span><button class="link" id="mas-tareas">Más tareas <kbd>Ctrl K</kbd></button></div>
+    <div class="acciones" id="acciones"></div>
+
+    <div class="cab aparece"><h2 class="tit">Recientes</h2></div>
+    <div class="recientes" id="recientes"></div>
+  </div>
+
+  <aside class="lateral">
+    <div class="ticket vidrio nieve-tapa aparece">
+      <div class="et">HOY</div>
+      <div class="grande"><span class="tit" id="t-total">0</span><span>hojas impresas</span></div>
+      <div class="renglon"><span>A color</span><b id="t-color">0</b></div>
+      <div class="renglon"><span>Blanco y negro</span><b id="t-bn">0</b></div>
+      <div class="renglon"><span>Trabajos</span><b id="t-trab">0</b></div>
+      <div class="renglon"><span>Convertidos</span><b id="t-conv">0</b></div>
+    </div>
+    <div class="beta-tarjeta vidrio aparece">
+      <div class="et">ESTE EQUIPO</div>
+      <div class="renglon"><span>Tardó en abrir</span><b id="m-abrir">…</b></div>
+      <div class="renglon"><span>Memoria del programa</span><b id="m-prog">…</b></div>
+      <div class="renglon"><span>Memoria de Edge</span><b id="m-edge">…</b></div>
+      <button class="link" id="btn-clasico">Abrir el modo clásico</button>
+      <button class="btn suave" id="btn-instalar" hidden>Instalar en este equipo</button>
+    </div>
+  </aside>
+</main>
+
+<!-- ================= VISOR ================= -->
+<main id="visor" class="vista">
+  <div class="miniaturas vidrio" id="miniaturas"></div>
+  <div class="hojas" id="hojas"></div>
+  <div class="pastilla" id="pastilla">
+    <button id="p-ant" title="Página anterior (RePág)">‹</button>
+    <span class="pag"><input id="p-num" value="1"><span id="p-tot">de 1</span></span>
+    <button id="p-sig" title="Página siguiente (AvPág)">›</button>
+    <i></i>
+    <button id="z-menos" title="Alejar (Ctrl −)">−</button>
+    <span id="z-val">100%</span>
+    <button id="z-mas" title="Acercar (Ctrl +)">+</button>
+    <button id="z-ajustar" title="Al ancho ↔ página completa (Ctrl+0)">⤢</button>
+    <span class="impreso" id="impreso" hidden></span>
+  </div>
+</main>
+
+<!-- ================= PANEL IMPRIMIR (se desliza desde la orilla) ================= -->
+<aside class="panel-imp" id="panel-imp" aria-hidden="true">
+  <div class="pi-cab escalon">
+    <div><div class="tit pi-tit">Imprimir</div><div class="pi-doc" id="pi-doc"></div></div>
+    <button class="icono-btn" id="pi-cerrar" title="Cerrar (Esc)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg></button>
+  </div>
+  <div class="pi-cuerpo" id="pi-cuerpo">
+    <div class="pi-et escalon">IMPRESORA</div>
+    <div class="pi-impresora escalon"><select id="pi-imp"></select><span class="pi-estado" id="pi-estado">● Lista</span></div>
+    <div class="pi-fila escalon">
+      <div><div class="pi-et">COPIAS</div>
+        <div class="pi-copias"><button id="pi-menos">−</button><input id="pi-copias" value="1"><button id="pi-mas">+</button></div></div>
+      <div><div class="pi-et">COLOR</div>
+        <div class="seg" data-campo="color"><button data-v="color">Color</button><button data-v="bn">B/N</button><button data-v="auto" title="Cada hoja sale a color solo si tiene color">Auto</button></div></div>
+    </div>
+    <div class="pi-et escalon">FORMA</div>
+    <div class="seg ancho seg5 escalon" data-campo="modo"><button data-v="normal" title="Una página por hoja">Normal</button><button data-v="nup" title="2, 4, 6, 9 o 16 páginas en cada hoja">Varias</button><button data-v="libro" title="Dos páginas seguidas por hoja, como libro abierto">Libro</button><button data-v="folleto" title="Para doblar a la mitad y grapar al centro">Folleto</button><button data-v="poster" title="Una página en varias hojas para pegarlas">Póster</button></div>
+    <div class="pi-sub escalon" id="pi-sub"><div class="pi-sub-in" id="pi-sub-in"></div></div>
+    <div class="pi-et escalon">PÁGINAS</div>
+    <div class="seg ancho escalon" data-campo="paginas"><button data-v="todas">Todas</button><button data-v="actual" id="pi-esta">Esta</button><button data-v="algunas">Algunas</button></div>
+    <input class="pi-rango" id="pi-rango" placeholder="Por ejemplo: 1-3, 5, 8-10" hidden>
+    <div class="pi-et escalon">LADOS</div>
+    <div class="seg ancho escalon" data-campo="lados"><button data-v="no">Un lado</button><button data-v="largo" title="La impresora voltea la hoja">Dos lados</button><button data-v="manual" title="Primero los frentes; luego volteas las hojas">A mano</button></div>
+    <div class="pi-et escalon">PAPEL</div>
+    <select class="pi-papel escalon" id="pi-papel"></select>
+    <div class="pi-et escalon">ASÍ SALDRÁN</div>
+    <div class="pi-hojas escalon" id="pi-hojas"></div>
+    <div class="pi-resumen escalon" id="pi-resumen">Preparando…</div>
+    <div class="pi-mas escalon">
+      <button class="link" id="pi-pdf">Guardar como PDF</button>
+      <button class="link" id="pi-clasico" title="Dos impresoras, color por rangos, escala, calidad…">Todas las opciones…</button>
+    </div>
+  </div>
+  <div class="pi-voltear" id="pi-voltear" hidden>
+    <div class="pi-voltear-ico">↻</div>
+    <div class="tit">Voltea las hojas</div>
+    <div>Ya salieron los frentes. Toma las hojas, voltéalas como indica tu impresora y vuelve a ponerlas en la bandeja.</div>
+    <button class="btn rojo" id="pi-reversos">Imprimir los reversos</button>
+  </div>
+  <button class="pi-boton" id="pi-boton"><span class="pi-relleno" id="pi-relleno"></span><span class="pi-txt" id="pi-txt">Imprimir</span></button>
+</aside>
+
+<aside class="panel-imp panel-herr" id="panel-herr" aria-hidden="true"></aside>
+<section class="estudio" id="estudio" aria-hidden="true"></section>
+
+<!-- ================= PALETA (Ctrl+K) ================= -->
+<div class="velo" id="velo-paleta" hidden>
+  <div class="paleta vidrio">
+    <input id="paleta-q" placeholder="¿Qué quieres hacer? (imprimir, credencial, juntar…)" autocomplete="off">
+    <div class="paleta-lista" id="paleta-lista"></div>
+  </div>
+</div>
+<div class="menu vidrio" id="menu-mas" hidden></div>
+<div class="aviso" id="aviso"></div>
+
+<script src="cristal.js"></script>
+<script src="herramientas.js"></script>
+<script src="estudio.js"></script>
+<script src="medir.js"></script>
+<script src="anotar.js"></script>
+<script src="app.js"></script>
+<script src="vista.js"></script>
+<script src="extras.js"></script>
+</body>
+</html>

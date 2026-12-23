@@ -111,6 +111,7 @@ class Documento:
 
 _TRAZA_VISOR = None       # (pruebas) qué atributo provocó armar el visor
 SEGUNDO_PLANO = False     # arrancó con Windows («--segundo-plano»): la ventana empieza escondida
+AYUDANTE = False          # beta 10: proceso escondido que abre las herramientas clásicas para la ventana web
 
 
 class LectorPDF(Base):
@@ -1868,6 +1869,10 @@ class LectorPDF(Base):
         """Archivos enviados desde otra ventana (doble clic en un PDF con el programa abierto)."""
         t0 = getattr(getattr(self, "servidor", None), "ultimo_t0", None)
 
+        if "lagoma:solo-dialogo" in rutas:        # beta 10: solo la herramienta, sin la ventana principal
+            self.after(0, lambda: self._solo_dialogo(rutas))
+            return
+
         def hacer():
             try:
                 if self._en_reposo:
@@ -1884,6 +1889,59 @@ class LectorPDF(Base):
                 if r.startswith("lagoma:tarea:"):
                     self.after(300, lambda c=r[13:]: self._tarea_externa(c))
         self.after(0, hacer)
+
+    # ---------------------------------------------------------------- beta 10: herramientas para la ventana web
+    def _sueltas(self):
+        return [w for w in self.winfo_children() if isinstance(w, tk.Toplevel)]
+
+    def _solo_dialogo(self, rutas):
+        """Abre la herramienta pedida (imprimir, credencial…) como ventana propia, sin mostrar la principal."""
+        antes = set(self._sueltas())
+        self._en_reposo = False
+        archivos = [r for r in rutas if os.path.isfile(r)]
+        if archivos:
+            self._abrir_varios(archivos)
+        tareas_ = [r[13:] for r in rutas if r.startswith("lagoma:tarea:")]
+        for c in tareas_:
+            self._tarea_externa(c)
+
+        def soltar(intento=0):
+            nuevas = [w for w in self._sueltas() if w not in antes]
+            for w in nuevas:
+                try:
+                    w.tk.call("wm", "transient", w._w, "")     # que no dependa de la principal escondida
+                    w.deiconify()
+                    w.lift()
+                    w.attributes("-topmost", True)
+                    w.after(400, lambda w=w: w.attributes("-topmost", False))
+                    w.focus_force()
+                except tk.TclError:
+                    pass
+            if nuevas:
+                self.after(1500, self._vigilar_ayudante)
+            elif intento < 8:
+                self.after(150, lambda: soltar(intento + 1))
+            elif self.state() == "withdrawn" and (tareas_ or archivos):
+                # la tarea trabaja en la ventana principal (o abrió un diálogo de Windows): se muestra
+                try:
+                    self.deiconify()
+                    self.lift()
+                    self.focus_force()
+                except tk.TclError:
+                    pass
+        self.after(120, soltar)
+
+    def _vigilar_ayudante(self):
+        """Cuando se cierra la herramienta y la principal sigue escondida: suelta documentos y memoria."""
+        try:
+            if self.state() != "withdrawn":
+                return
+            if any(w.winfo_exists() and w.state() != "withdrawn" for w in self._sueltas()):
+                self.after(1500, self._vigilar_ayudante)
+                return
+        except tk.TclError:
+            return
+        self._a_reposo()
 
     def _abrir_varios(self, rutas):
         word = [r for r in rutas if r.lower().endswith(EXT_WORD)]
@@ -2175,6 +2233,8 @@ class LectorPDF(Base):
         cuando vuelves al programa."""
         self._act_pendiente = None              # (ruta_zip, versión) encontrada pero con «Más tarde»
         self._ult_revision = 0
+        if getattr(instalador, "BETA", False):   # la beta no se actualiza sola ni revisa GitHub
+            return
         self.after(3000, self._buscar_actualizacion)
         self.bind("<FocusIn>", self._al_volver, add="+")
         self.after(4000, self._ofrecer_limpieza)
@@ -2466,7 +2526,7 @@ class LectorPDF(Base):
                 self.activar(d)
                 if not self._confirmar_cambios():
                     return
-        if self.cfg.get("residente", False) and not del_todo and getattr(self, "servidor", None) \
+        if (self.cfg.get("residente", False) or AYUDANTE) and not del_todo and getattr(self, "servidor", None) \
                 and self.servidor.activo():
             self._a_reposo()
             return
@@ -4310,9 +4370,23 @@ def main():
     arranque.marcar("antes_de_ventana")
     import tkinter
     tkinter._default_root = None                  # la ventana principal es la «raíz», no la del logo
-    global SEGUNDO_PLANO
+    global SEGUNDO_PLANO, AYUDANTE
     SEGUNDO_PLANO = "--segundo-plano" in sys.argv
+    AYUDANTE = "--ayudante" in sys.argv
     app = LectorPDF()
+    if AYUDANTE:
+        padre = next((int(a.split("=", 1)[1]) for a in sys.argv if a.startswith("--padre=")), None)
+        if padre:
+            def vigilar_padre():
+                if _proceso_vivo(padre):
+                    app.after(4000, vigilar_padre)
+                elif app.state() == "withdrawn" and not any(w.state() != "withdrawn" for w in app._sueltas()):
+                    if getattr(app, "servidor", None):
+                        app.servidor.cerrar()
+                    app.destroy()                 # se cerró la ventana web y no hay nada abierto
+                else:
+                    app.after(4000, vigilar_padre)
+            app.after(4000, vigilar_padre)
     if SEGUNDO_PLANO:
         app.withdraw()                            # al prender Windows: lista, pero escondida
         app._en_reposo = True
@@ -4326,10 +4400,28 @@ def main():
         for r in rutas:
             if r.startswith("lagoma:tarea:"):
                 app.after(900, lambda c=r[13:]: app._tarea_externa(c))
-    if not SEGUNDO_PLANO:
+    if not SEGUNDO_PLANO and "--modo-clasico" not in sys.argv:
         app.after(800, lambda: _ofrecer_instalacion(app))
     app.after_idle(lambda: app.after(0, app._ventana_lista))
     app.mainloop()
+
+
+def _proceso_vivo(pid):
+    if not sys.platform.startswith("win"):
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+    import ctypes
+    k = ctypes.windll.kernel32
+    h = k.OpenProcess(0x00100000, False, pid)           # SYNCHRONIZE
+    if not h:
+        return False
+    try:
+        return k.WaitForSingleObject(h, 0) == 0x102       # WAIT_TIMEOUT: sigue vivo
+    finally:
+        k.CloseHandle(h)
 
 
 def _arrancar():
