@@ -1,4 +1,12 @@
-LECTOR PDF LA GOMA — versión 10.1 (para la papelería)
+LECTOR PDF LA GOMA — versión 10.2 (para la papelería)
+NOVEDADES 10.2
+  • Tarjeta de video dedicada: el programa le pide a Windows y a Edge que dibujen la ventana con la
+    tarjeta de alto rendimiento (NVIDIA, AMD…) en lugar del video de la tarjeta madre. Si aun así se
+    dibuja con el video Intel, avisa: casi siempre es porque el cable del monitor está conectado a la
+    salida de la tarjeta madre y no a la de la tarjeta de video.
+  • Configuración → Vista y accesibilidad → Rendimiento muestra qué tarjetas tiene el equipo y con
+    cuál se está dibujando, y permite apagar «Usar la tarjeta de video dedicada».
+
 NOVEDADES 10.1
   • Modo ligero para computadoras sin tarjeta de video moderna (por ejemplo una OptiPlex con Intel HD
     2500): sin vidrio, desenfoques, lluvia de temporada ni animaciones largas. Se prende solo cuando

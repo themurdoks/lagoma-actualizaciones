@@ -320,6 +320,7 @@ class Api:
             "version": instalador.VERSION, "discreto": bool(cfg.get("modo_discreto")),
             "actualizado": bool(getattr(self, "_actualizado", False)),
             "rendimiento": cfg.get("web_rendimiento", "auto"), "aviso_lento": cfg.get("web_aviso_lento", True),
+            "aviso_gpu": cfg.get("web_aviso_gpu", True),
             "residente": bool(cfg.get("web_residente", cfg.get("residente", False))),
             "temporada": ({"clave": clave, "saludo": tema["saludo"], "linea": tema["linea"],
                            "lluvia": tema["lluvia"], "colores": tema["colores"], "guirnalda": tema.get("guirnalda"),
@@ -1767,6 +1768,7 @@ class Api:
         "web_letra": ("normal", "grande", "muy_grande"), "web_contraste": bool, "web_compacto": bool, "web_novedades": str,
         "web_residente": bool, "no_buscar_blancas": bool, "web_buscar_actualizaciones": bool,
         "web_rendimiento": ("auto", "ligero", "completo"), "web_usar_clasico": bool, "web_aviso_lento": bool,
+        "web_gpu_alta": bool, "web_aviso_gpu": bool,
     }
 
     def config_leer(self):
@@ -1784,6 +1786,7 @@ class Api:
         res["web_buscar_actualizaciones"] = cfg.get("web_buscar_actualizaciones", True)
         res["web_residente"] = cfg.get("web_residente", cfg.get("residente", False))
         res["web_rendimiento"] = cfg.get("web_rendimiento", "auto")
+        res["web_gpu_alta"] = cfg.get("web_gpu_alta", True)
         nombres = []
         if imp.hay_impresion_directa():
             try:
@@ -2410,6 +2413,10 @@ class Api:
         threading.Timer(8.0, rastros).start()
         return round(self._t_abrir, 2)
 
+    def video(self):
+        t = tarjetas_video()
+        return {"tarjetas": t, "dedicada": tarjeta_dedicada(t)}
+
     def memoria(self):
         """MB usados: este programa y los procesos de Edge (WebView2) que dibujan la ventana."""
         return memoria_mb()
@@ -2508,6 +2515,80 @@ def memoria_mb():
         return {"programa": round(privada(yo) / 1e6), "edge": round(edge / 1e6)}
     except Exception:
         return {"programa": round(privada(os.getpid()) / 1e6), "edge": 0}
+
+
+# ====================================================================== tarjeta de video (10.2)
+_CLASE_VIDEO = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+_MARCAS_DEDICADAS = ("nvidia", "geforce", "quadro", "radeon", "amd", "ati ", "firepro", "intel(r) arc", "intel arc")
+
+
+def tarjetas_video():
+    """Las tarjetas de video que Windows tiene instaladas (del registro: no tarda nada)."""
+    if not sys.platform.startswith("win"):
+        return []
+    import winreg
+    res = []
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _CLASE_VIDEO) as k:
+            i = 0
+            while True:
+                try:
+                    sub = winreg.EnumKey(k, i)
+                except OSError:
+                    break
+                i += 1
+                try:
+                    with winreg.OpenKey(k, sub) as s:
+                        nombre = str(winreg.QueryValueEx(s, "DriverDesc")[0])
+                except OSError:
+                    continue
+                n = nombre.lower()
+                if any(x in n for x in ("basic", "remote", "virtual", "indirect", "parsec", "citrix", "vmware")):
+                    continue
+                if nombre not in res:
+                    res.append(nombre)
+    except OSError:
+        pass
+    return res
+
+
+def tarjeta_dedicada(tarjetas=None):
+    for t in tarjetas if tarjetas is not None else tarjetas_video():
+        if any(m in t.lower() for m in _MARCAS_DEDICADAS):
+            return t
+    return None
+
+
+def preferir_tarjeta_dedicada():
+    """Pide a Windows y a Edge (WebView2) que dibujen con la tarjeta de video «de alto rendimiento».
+    · Edge: la opción --force_high_performance_gpu.
+    · Windows: Configuración › Pantalla › Gráficos guarda «Alto rendimiento» por programa; se pone para este
+      .exe y para msedgewebview2.exe (que es quien dibuja la ventana).
+    Solo cambia algo en equipos con dos tarjetas; si el monitor está conectado a la salida de la placa
+    (video Intel), Windows sigue dibujando con esa: hay que conectar el cable a la tarjeta dedicada."""
+    import glob
+    args = os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "")
+    if "force_high_performance_gpu" not in args:
+        os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (args + " --force_high_performance_gpu").strip()
+    if not sys.platform.startswith("win"):
+        return
+    try:
+        import winreg
+        exes = [sys.executable]
+        for base in (os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), os.environ.get("ProgramFiles", r"C:\Program Files"),
+                     os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft")):
+            exes += glob.glob(os.path.join(base, "Microsoft", "EdgeWebView", "Application", "*", "msedgewebview2.exe"))
+            exes += glob.glob(os.path.join(base, "EdgeWebView", "Application", "*", "msedgewebview2.exe"))
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\DirectX\UserGpuPreferences") as k:
+            for exe in exes:
+                try:
+                    actual = winreg.QueryValueEx(k, exe)[0]
+                except OSError:
+                    actual = ""
+                if "GpuPreference=2" not in str(actual):
+                    winreg.SetValueEx(k, exe, 0, winreg.REG_SZ, "GpuPreference=2;")
+    except Exception:
+        pass
 
 
 # ====================================================================== arranque
@@ -2618,6 +2699,12 @@ def main():
             puerto.close()
         lanzar_clasico(rutas)
         return
+    try:
+        import config
+        if config.cargar().get("web_gpu_alta", True):
+            preferir_tarjeta_dedicada()
+    except Exception:
+        pass
     import webview
     api = Api()
     api._paginas = ServidorPaginas(api)

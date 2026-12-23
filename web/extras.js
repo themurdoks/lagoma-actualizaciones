@@ -309,6 +309,7 @@ window.despertar = () => { cargarInicio(); };
 window.alArrancar = t => {
   // la configuración manda sobre lo guardado en el navegador
   if (DATOS && DATOS.rendimiento && DATOS.rendimiento !== Rendimiento.pref) Rendimiento.poner(DATOS.rendimiento);
+  setTimeout(() => Video.revisar(), 2500);
   if (!(t > 5) || !DATOS || DATOS.residente || DATOS.aviso_lento === false || ACTIVO) return;
   if ($("#t-lento")) return;
   const c = document.createElement("div"); c.id = "t-lento"; c.className = "t-act t-lento vidrio";
@@ -323,3 +324,25 @@ window.alArrancar = t => {
     aviso("La próxima vez abrirá en modo clásico · se cambia en Configuración › Vista y accesibilidad", 5000); };
   $("#tl-no").onclick = () => { api().config_poner("web_aviso_lento", false); c.remove(); };
 };
+
+/* ------------------------------------------------------------------ 10.2: ¿se dibuja con la tarjeta dedicada? */
+const DEDICADA = /nvidia|geforce|quadro|radeon|\bamd\b|firepro|\bati\b|\barc\b/i;
+const Video = {
+  info: null,
+  async revisar() {
+    try { this.info = await api().video(); } catch (e) { return; }
+    const ded = this.info.dedicada;
+    this.usando = DEDICADA.test(Rendimiento.gpu);
+    if (!ded || this.usando || !DATOS || DATOS.aviso_gpu === false || $("#t-gpu")) return;
+    const c = document.createElement("div"); c.id = "t-gpu"; c.className = "t-act vidrio";
+    c.innerHTML = `${icono("info", 22)}<div><b>La ventana no se está dibujando con tu ${esc(ded)}</b>
+      <small>Windows la dibuja con «${esc(Rendimiento.gpu.replace(/^ANGLE \(|\)$/g, ""))}». En una computadora de escritorio eso pasa
+      cuando el cable del monitor está conectado a la salida de la tarjeta madre: conéctalo a la salida de la tarjeta de video
+      (la de abajo, en la parte de atrás) y vuelve a abrir el programa. Ya le pedí a Windows que use la tarjeta dedicada.</small>
+      <div class="tb-bot"><button class="btn rojo" id="tg-ok">Entendido</button><button class="link" id="tg-no">No volver a avisar</button></div></div>`;
+    document.body.appendChild(c);
+    $("#tg-ok").onclick = () => c.remove();
+    $("#tg-no").onclick = () => { api().config_poner("web_aviso_gpu", false); c.remove(); };
+  },
+};
+window.Video = Video;

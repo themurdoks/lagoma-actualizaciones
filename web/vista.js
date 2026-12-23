@@ -221,6 +221,7 @@ document.addEventListener("pointerdown", () => document.documentElement.classLis
       <h3 class="tit" style="margin-top:26px">Rendimiento</h3>
       ${this.fila("Modo de dibujo", `Ligero quita vidrio, desenfoques y animaciones: mucho más rápido en una PC sin tarjeta de video moderna.<br><small>Este equipo: ${esc(Rendimiento.gpu)}${Rendimiento.auto ? ` · en Automático se usa Ligero (${esc(Rendimiento.razon)})` : " · en Automático se usa Completo"}</small>`,
         `<div class="seg" data-campo="web_rendimiento">${[["auto", "Automático"], ["ligero", "Ligero"], ["completo", "Completo"]].map(([v, t]) => `<button data-v="${v}">${t}</button>`).join("")}</div>`)}
+      ${this.fila("Usar la tarjeta de video dedicada", `Le pide a Windows y a Edge que dibujen con la de alto rendimiento (se aplica al volver a abrir).<br><small id="cf-tarjetas">Tarjetas: buscando…</small>`, this.sw("web_gpu_alta"))}
       ${this.fila("Abrir siempre en modo clásico", "La ventana de la 9.x: es la más rápida en computadoras muy lentas (se aplica al volver a abrir)", this.sw("web_usar_clasico"))}
       ${this.fila("Qué hay de nuevo en la 10", "Volver a ver las tarjetas de bienvenida", '<button class="btn suave-barra" id="cf-nov">Ver</button>')}
       <p class="cf-txt">Con el teclado: Tab recorre los botones (se marca con un anillo morado), Ctrl+K busca cualquier función y Esc cierra lo que esté abierto.</p>`;
@@ -229,6 +230,8 @@ document.addEventListener("pointerdown", () => document.documentElement.classLis
     activarSegs(cont, { web_letra: c.web_letra || "normal", web_rendimiento: c.web_rendimiento || "auto" }, () => {});
     cont.querySelectorAll('.seg[data-campo="web_rendimiento"] button').forEach(b => b.addEventListener("click", () => this.poner("web_rendimiento", b.dataset.v)));
     cont.querySelectorAll('.seg[data-campo="web_letra"] button').forEach(b => b.addEventListener("click", () => this.poner("web_letra", b.dataset.v)));
+    api().video().then(v => { const e = $("#cf-tarjetas"); if (!e) return;
+      e.textContent = v.tarjetas.length ? `Tarjetas: ${v.tarjetas.join(" · ")}${v.dedicada ? (DEDICADA.test(Rendimiento.gpu) ? " · ✓ dibujando con la dedicada" : " · ⚠ dibujando con otra (revisa a qué salida está conectado el monitor)") : ""}` : "Tarjetas: no se pudieron leer"; }).catch(() => {});
     $("#cf-nov").onclick = () => { Estudio.cerrar(); setTimeout(() => Novedades.abrir(), 300); };
   };
   CONF.poner = async function (k, v) {
