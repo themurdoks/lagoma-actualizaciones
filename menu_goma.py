@@ -87,6 +87,9 @@ class MenuGoma:
                 self._fila("abrir", "Instalar en este equipo…", "", app.instalar)
         except Exception:
             pass
+        if app.cfg.get("web_usar_clasico"):          # 10.1
+            self._fila("abrir", "Volver a la ventana nueva", "", app._volver_ventana_nueva,
+                       nota="La de la versión 10 (se eligió abrir siempre en modo clásico)")
         nota = "Se queda listo en segundo plano" if app.cfg.get("residente", False) else ""
         self._fila("cerrar", "Salir", "", app.salir, nota=nota)
 

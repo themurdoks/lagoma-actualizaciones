@@ -218,11 +218,16 @@ document.addEventListener("pointerdown", () => document.documentElement.classLis
         `<div class="seg" data-campo="web_letra">${[["normal", "Normal"], ["grande", "Grande"], ["muy_grande", "Muy grande"]].map(([v, t]) => `<button data-v="${v}">${t}</button>`).join("")}</div>`)}
       ${this.fila("Alto contraste", "Colores fuertes, orillas marcadas y sin transparencias", this.sw("web_contraste"))}
       ${this.fila("Modo compacto", "Barra, miniaturas y paneles más chicos para pantallas pequeñas", this.sw("web_compacto"))}
+      <h3 class="tit" style="margin-top:26px">Rendimiento</h3>
+      ${this.fila("Modo de dibujo", `Ligero quita vidrio, desenfoques y animaciones: mucho más rápido en una PC sin tarjeta de video moderna.<br><small>Este equipo: ${esc(Rendimiento.gpu)}${Rendimiento.auto ? ` · en Automático se usa Ligero (${esc(Rendimiento.razon)})` : " · en Automático se usa Completo"}</small>`,
+        `<div class="seg" data-campo="web_rendimiento">${[["auto", "Automático"], ["ligero", "Ligero"], ["completo", "Completo"]].map(([v, t]) => `<button data-v="${v}">${t}</button>`).join("")}</div>`)}
+      ${this.fila("Abrir siempre en modo clásico", "La ventana de la 9.x: es la más rápida en computadoras muy lentas (se aplica al volver a abrir)", this.sw("web_usar_clasico"))}
       ${this.fila("Qué hay de nuevo en la 10", "Volver a ver las tarjetas de bienvenida", '<button class="btn suave-barra" id="cf-nov">Ver</button>')}
       <p class="cf-txt">Con el teclado: Tab recorre los botones (se marca con un anillo morado), Ctrl+K busca cualquier función y Esc cierra lo que esté abierto.</p>`;
     void cont.offsetWidth; cont.classList.add("entra");
     cont.querySelectorAll("input[data-k]").forEach(i => i.onchange = () => this.poner(i.dataset.k, i.checked));
-    activarSegs(cont, { web_letra: c.web_letra || "normal" }, () => {});
+    activarSegs(cont, { web_letra: c.web_letra || "normal", web_rendimiento: c.web_rendimiento || "auto" }, () => {});
+    cont.querySelectorAll('.seg[data-campo="web_rendimiento"] button').forEach(b => b.addEventListener("click", () => this.poner("web_rendimiento", b.dataset.v)));
     cont.querySelectorAll('.seg[data-campo="web_letra"] button').forEach(b => b.addEventListener("click", () => this.poner("web_letra", b.dataset.v)));
     $("#cf-nov").onclick = () => { Estudio.cerrar(); setTimeout(() => Novedades.abrir(), 300); };
   };
@@ -231,12 +236,14 @@ document.addEventListener("pointerdown", () => document.documentElement.classLis
     if (k === "web_letra") Vista.aplicar({ letra: v });
     if (k === "web_contraste") { Vista.aplicar({ contraste: v }); if (!v) Cristal.decidir(this.c.web_cristal !== false); }
     if (k === "web_compacto") Vista.aplicar({ compacto: v });
+    if (k === "web_rendimiento") { Rendimiento.poner(v); Cristal.decidir(this.c.web_cristal !== false);
+      if (!Rendimiento.ligero && DATOS && DATOS.temporada) Temporada.iniciar(DATOS.temporada); }
   };
 })();
 
 /* ------------------------------------------------------------------ transiciones */
 const Transicion = {
-  quieta() { return document.body.classList.contains("sin-anim") || matchMedia("(prefers-reduced-motion: reduce)").matches; },
+  quieta() { return (window.Rendimiento && Rendimiento.ligero) || document.body.classList.contains("sin-anim") || matchMedia("(prefers-reduced-motion: reduce)").matches; },
   volar(src, de, a, { radio = 12, dur = 460, alFinal } = {}) {
     const c = document.createElement("div"); c.className = "vuelo";
     c.innerHTML = src ? `<img src="${src}" alt="">` : "";

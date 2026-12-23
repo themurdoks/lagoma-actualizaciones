@@ -17,6 +17,7 @@ const Cristal = {
   async decidir(quiere) {
     this.quiere = quiere;
     if (!quiere) { this.razon = "apagado en Configuración"; this.iniciar(false); return; }
+    if (window.Rendimiento && Rendimiento.ligero) { this.razon = "modo ligero"; this.iniciar(false); return; }
     let e = {};
     try { e = await api().energia(); } catch (x) { e = {}; }
     try { if (navigator.getBattery && !this._bat) { this._bat = await navigator.getBattery();
@@ -24,7 +25,7 @@ const Cristal = {
     const conBateria = e.bateria || (this._bat && !this._bat.charging && this._bat.level < 1);
     this.razon = e.sin_transparencia ? "Windows sin transparencia" : e.ahorro ? "ahorro de energía" : conBateria ? "con batería" : "";
     this.iniciar(!this.razon);
-    if (!this._iv) this._iv = setInterval(() => this.decidir(this.quiere), 60000);
+    if (!this._iv) this._iv = setInterval(() => { if (!document.hidden) this.decidir(this.quiere); }, 60000);
   },
   pausa(ms) {
     if (!this.activo) return;

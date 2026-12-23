@@ -393,7 +393,7 @@ const Visor = {
     if (this._plan) return;
     this._plan = requestAnimationFrame(() => {
       this._plan = null; const hojas = $("#hojas"); if (!this.doc || !hojas.children.length) return;
-      const alto = hojas.clientHeight, centro = hojas.scrollTop + alto / 2, dpr = window.devicePixelRatio || 1;
+      const alto = hojas.clientHeight, centro = hojas.scrollTop + alto / 2, dpr = Math.min(window.devicePixelRatio || 1, Rendimiento.ligero ? 1 : 3);
       const lista = [];
       for (const p of hojas.children) {
         const top = p.offsetTop, h = p.offsetHeight, dist = Math.max(0, Math.abs(top + h / 2 - centro) - h / 2);
@@ -864,6 +864,7 @@ const Temporada = {
     document.querySelectorAll(".guirnalda").forEach(g => g.remove());
     if (!tema) { this.cosas = []; return; }
     if (tema.guirnalda) this.guirnalda(tema.guirnalda);
+    if (window.Rendimiento && Rendimiento.ligero) { this.cosas = []; return; }     // 10.1: sin lluvia en modo ligero
     if (tema.picado) this.guirnalda("picado", tema.picado);
     this.llover();
   },
@@ -959,9 +960,11 @@ async function empezar() {
   $("#m-abrir").textContent = `${t.toFixed(1)} s`;
   const est = await api().estado_instalacion();
   if (est.exe && est.windows && !est.instalada) $("#btn-instalar").hidden = false;
-  const mem = async () => { const m = await api().memoria();
+  // 10.1: la memoria se mide solo con el Inicio a la vista y cada 20 s (contar los procesos cuesta en una PC vieja)
+  const mem = async () => { if (document.hidden || ACTIVO) return; const m = await api().memoria();
     $("#m-prog").textContent = `${m.programa} MB`; $("#m-edge").textContent = m.edge ? `${m.edge} MB` : "—"; };
-  mem(); setInterval(mem, 5000);
+  setTimeout(mem, 4000); setInterval(mem, 20000);
+  if (window.alArrancar) alArrancar(t);
 }
 if (window.pywebview && window.pywebview.api) empezar();
 else window.addEventListener("pywebviewready", empezar);

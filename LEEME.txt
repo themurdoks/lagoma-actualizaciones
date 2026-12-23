@@ -1,4 +1,15 @@
-LECTOR PDF LA GOMA — versión 10.0 (para la papelería)
+LECTOR PDF LA GOMA — versión 10.1 (para la papelería)
+NOVEDADES 10.1
+  • Modo ligero para computadoras sin tarjeta de video moderna (por ejemplo una OptiPlex con Intel HD
+    2500): sin vidrio, desenfoques, lluvia de temporada ni animaciones largas. Se prende solo cuando
+    la computadora lo necesita; en las pruebas, pasar las páginas fue más de 4 veces más rápido.
+    Se cambia en Configuración → Vista y accesibilidad → Rendimiento (Automático, Ligero o Completo).
+  • Si tarda en abrir, ofrece «Quedarse lista»: al cerrar se esconde y la siguiente vez abre al
+    instante (también al prender Windows). O «Abrir siempre en modo clásico», la ventana de la 9.x.
+  • Las miniaturas de los recientes se guardan y ya no se vuelven a dibujar cada vez que abre.
+  • Gasta menos en segundo plano: la memoria y la batería se revisan con menos frecuencia.
+  • Como en la 9.x, se borran solos los rastros viejos de clientes (miniaturas y recientes).
+
 NOVEDADES 10.0
   • Ventana nueva, más moderna y rápida: paneles que se deslizan, tema oscuro, cristal, letra grande,
     alto contraste y modo compacto. Ctrl+K busca cualquier función y F1 abre la guía rápida.

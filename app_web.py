@@ -319,6 +319,8 @@ class Api:
             "saludo": saludo, "fecha": f"{dias[h.tm_wday].capitalize()} {h.tm_mday} de {meses[h.tm_mon - 1]}",
             "version": instalador.VERSION, "discreto": bool(cfg.get("modo_discreto")),
             "actualizado": bool(getattr(self, "_actualizado", False)),
+            "rendimiento": cfg.get("web_rendimiento", "auto"), "aviso_lento": cfg.get("web_aviso_lento", True),
+            "residente": bool(cfg.get("web_residente", cfg.get("residente", False))),
             "temporada": ({"clave": clave, "saludo": tema["saludo"], "linea": tema["linea"],
                            "lluvia": tema["lluvia"], "colores": tema["colores"], "guirnalda": tema.get("guirnalda"),
                            "picado": tema.get("picado"), "acumula": bool(tema.get("acumula")),
@@ -378,9 +380,36 @@ class Api:
         return True
 
     def miniatura_archivo(self, ruta):
-        """Primera hoja de un reciente, chiquita (para la tarjeta)."""
+        """Primera hoja de un reciente, chiquita (para la tarjeta). 10.1: se guarda en disco (la misma carpeta
+        «miniaturas» que borra «Borrar rastros»), así al abrir otra vez no se vuelven a dibujar los PDF."""
         if ruta in self._mini:
             return self._mini[ruta]
+        import hashlib
+        try:
+            import config
+            if config.cargar().get("modo_discreto"):
+                return self._miniatura_dibujar(ruta)
+            st = os.stat(ruta)
+            clave = hashlib.sha1(f"{ruta}|{st.st_mtime_ns}|{st.st_size}".encode("utf-8")).hexdigest()[:20]
+            disco = os.path.join(PERFIL, "miniaturas", f"w{clave}.jpg")
+            if os.path.exists(disco):
+                with open(disco, "rb") as f:
+                    url = "data:image/jpeg;base64," + base64.b64encode(f.read()).decode()
+                self._mini[ruta] = url
+                return url
+        except OSError:
+            return None
+        url = self._miniatura_dibujar(ruta)
+        if url:
+            try:
+                os.makedirs(os.path.dirname(disco), exist_ok=True)
+                with open(disco, "wb") as f:
+                    f.write(base64.b64decode(url.split(",", 1)[1]))
+            except Exception:
+                pass
+        return url
+
+    def _miniatura_dibujar(self, ruta):
         try:
             import pymupdf
             if not os.path.exists(ruta):
@@ -1737,6 +1766,7 @@ class Api:
         "numerar_pred": bool, "conv_papel": ("Carta", "Oficio", "A4", "Tamaño de la imagen"),
         "web_letra": ("normal", "grande", "muy_grande"), "web_contraste": bool, "web_compacto": bool, "web_novedades": str,
         "web_residente": bool, "no_buscar_blancas": bool, "web_buscar_actualizaciones": bool,
+        "web_rendimiento": ("auto", "ligero", "completo"), "web_usar_clasico": bool, "web_aviso_lento": bool,
     }
 
     def config_leer(self):
@@ -1753,6 +1783,7 @@ class Api:
         res["web_letra"] = cfg.get("web_letra", "normal")
         res["web_buscar_actualizaciones"] = cfg.get("web_buscar_actualizaciones", True)
         res["web_residente"] = cfg.get("web_residente", cfg.get("residente", False))
+        res["web_rendimiento"] = cfg.get("web_rendimiento", "auto")
         nombres = []
         if imp.hay_impresion_directa():
             try:
@@ -2367,6 +2398,16 @@ class Api:
         except Exception:
             self._t_abrir = time.time() - T0
         # beta 9: el modo clásico ya NO se prepara escondido: arranca solo cuando se pide (ahorra ~100 MB)
+        def rastros():                     # como la 9.x: borra lo viejo de los clientes (miniaturas, recientes…)
+            try:
+                import config
+                import seguridad
+                dias = int(config.cargar().get("rastros_dias", 7) or 0)
+                if dias:
+                    seguridad.limpiar_rastros(dias)
+            except Exception:
+                pass
+        threading.Timer(8.0, rastros).start()
         return round(self._t_abrir, 2)
 
     def memoria(self):
@@ -2508,6 +2549,14 @@ def main():
             pass
     import instancia
     import instalador
+    try:                                                  # 10.1: «abrir siempre en modo clásico»
+        import config
+        if config.cargar().get("web_usar_clasico") and "--segundo-plano" not in sys.argv:
+            sys.argv.append("--modo-clasico")
+            _modo_clasico()
+            return
+    except Exception:
+        pass
     rutas = [os.path.abspath(a) for a in sys.argv[1:] if os.path.isfile(a)]
     tareas_pedidas = [a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--tarea=")]
     if tareas_pedidas:                                   # desde el clic derecho del ícono: ventana clásica

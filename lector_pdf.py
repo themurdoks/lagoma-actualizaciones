@@ -650,10 +650,25 @@ class LectorPDF(Base):
             else:
                 m.add_command(label="Instalar en este equipo…", command=self.instalar)
         m.add_command(label="Guía rápida", accelerator="F1", command=self.ayuda)
+        if self.cfg.get("web_usar_clasico"):         # 10.1: se eligió «abrir siempre en modo clásico»
+            m.add_command(label="Volver a la ventana nueva", command=self._volver_ventana_nueva)
         m.add_command(label="Salir", command=self.salir)
         m.add_command(label="Salir del todo (no dejar listo)", command=lambda: self.salir(del_todo=True))
         self._idx_salir_todo = m.index("end")
         self.menu = m
+
+    def _volver_ventana_nueva(self):
+        self.cfg["web_usar_clasico"] = False
+        config.guardar(self.cfg)
+        if any(d.modificado for d in self.docs):
+            self.aviso("Listo: la próxima vez que lo abras será la ventana nueva.")
+            return
+        try:
+            exe = instalador.DESTINO if instalador.corriendo_instalado() else sys.executable
+            instalador.lanzar([exe] if instalador.es_exe() else [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "app_web.py")])
+        except Exception:
+            pass
+        self.salir(del_todo=True)
 
     def _abrir_menu(self):
         if ui.GOMA:                                   # tarjeta propia en vez del menú nativo de Windows
