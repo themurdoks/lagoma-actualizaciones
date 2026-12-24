@@ -890,3 +890,16 @@ html.ligero .escalon{transition-duration:.12s!important;transition-delay:0s!impo
 /* 10.4: adornos fijos (sin parpadeo) */
 .guirnalda .foco,.guirnalda *{animation:none!important}
 #lluvia{transition:opacity .3s}
+
+/* 10.5: la decoración es solo estática (sin animaciones). Se quedan las de uso: paneles que se deslizan,
+   indicadores de «imprimiendo/cargando» y la marca de búsqueda. */
+.ilus,.ilus *{animation:none!important}
+.ilus .il-z text{opacity:.85}
+.nov-t .nov-ic,.nov-t.ver .nov-ic,.nv-demo,.nv-demo *{animation:none!important}
+.nv-panel b{transform:none!important}
+.nv-res mark{background-size:100% 100%!important}
+.nv-rapido i{filter:none!important;opacity:1!important}
+.nv-fila span{border-top-color:var(--morado)}
+.nieve-tapa::before,.nieve-tapa::after{transition:none!important}
+.estado-vacio{animation:none!important}
+.guirnalda,.guirnalda *{animation:none!important;transition:none!important}

@@ -1,4 +1,9 @@
-LECTOR PDF LA GOMA — versión 10.4 (para la papelería)
+LECTOR PDF LA GOMA — versión 10.5 (para la papelería)
+NOVEDADES 10.5
+  • Toda la decoración es estática: La Goma ilustrada ya no flota, las tarjetas de «Qué hay de nuevo»
+    muestran su dibujo quieto y la nieve de las tarjetas ya no crece. Solo se mueven las cosas de uso
+    (paneles, el aviso de «imprimiendo» y la marca de búsqueda).
+
 NOVEDADES 10.4
   • Se quitó el efecto «cristal líquido»: era lo más pesado de dibujar y casi no se notaba. El resto del
     diseño queda igual.
