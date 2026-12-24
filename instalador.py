@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = "10.6.1"
+VERSION = "10.6.2"
 BETA = False
 NOMBRE = "Lector PDF La Goma"
 EXE = f"{NOMBRE}.exe"
@@ -156,17 +156,32 @@ def _copiar_en_carpeta(lanzador):
     shutil.rmtree(nueva, ignore_errors=True)
     shutil.copytree(origen, nueva, ignore=lambda d, nombres: ["lanzador_instalado.bin"]
                     if os.path.samefile(d, origen) else [])
-    try:
-        if os.path.exists(interna):
-            vieja = interna + ".vieja"
+    # 10.6.2: la versión vieja puede tardar unos segundos en soltar sus archivos al cerrarse (la ventana,
+    # WebView2, el modo «quedarse lista»…). Se reintenta hasta ~15 s, cerrando a la fuerza lo que siga abierto.
+    import time
+    vieja = interna + ".vieja"
+    for intento in range(10):
+        try:
+            if os.path.exists(nueva):                     # la carpeta nueva aún no entra
+                if os.path.exists(interna):
+                    shutil.rmtree(vieja, ignore_errors=True)
+                    os.replace(interna, vieja)            # falla si el programa instalado sigue abierto
+                os.replace(nueva, interna)
+            shutil.copy2(lanzador, DESTINO)               # falla si el lanzador viejo sigue abierto
             shutil.rmtree(vieja, ignore_errors=True)
-            os.replace(interna, vieja)                # falla si el programa instalado sigue abierto
-            shutil.rmtree(vieja, ignore_errors=True)
-        os.replace(nueva, interna)
-        shutil.copy2(lanzador, DESTINO)
-    except PermissionError:
-        shutil.rmtree(nueva, ignore_errors=True)
-        raise
+            return
+        except OSError as ex:                             # PermissionError / «el archivo está en uso»
+            if isinstance(ex, FileNotFoundError) or intento == 9:
+                if os.path.exists(nueva) and not os.path.exists(interna) and os.path.exists(vieja):
+                    try:
+                        os.replace(vieja, interna)        # dejar la versión anterior funcionando
+                    except OSError:
+                        pass
+                shutil.rmtree(nueva, ignore_errors=True)
+                raise
+            if intento in (0, 3, 6):
+                cerrar_otras_ventanas()
+            time.sleep(1.5)
 
 
 def instalar(escritorio=True):
@@ -182,7 +197,7 @@ def instalar(escritorio=True):
                 _copiar_en_carpeta(lanzador)
             else:
                 shutil.copy2(sys.executable, DESTINO)
-        except PermissionError:
+        except OSError:
             raise RuntimeError(f"Cierra todas las ventanas de {NOMBRE} y vuelve a intentarlo.")
     _registro()
     _accesos(escritorio)

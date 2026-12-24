@@ -2508,6 +2508,7 @@ class Api:
             except Exception:
                 pass
         threading.Timer(8.0, rastros).start()
+        threading.Timer(25.0, limpiar_actualizaciones).start()
         return round(self._t_abrir, 2)
 
     def video(self):
@@ -2617,6 +2618,42 @@ def memoria_mb():
 # ====================================================================== tarjeta de video (10.2)
 _CLASE_VIDEO = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
 _MARCAS_DEDICADAS = ("nvidia", "geforce", "quadro", "radeon", "amd", "ati ", "firepro", "intel(r) arc", "intel arc")
+
+
+def limpiar_actualizaciones():
+    """10.6.2: borra lo que dejaron las actualizaciones (antes solo lo ofrecía el modo clásico): los .exe
+    bajados, las carpetas de versiones anteriores y los restos de una instalación a medias. Solo corre
+    desde la copia instalada, y nunca toca la versión en uso."""
+    try:
+        import re
+        import shutil
+        import actualizar
+        import config
+        import instalador
+        if not (instalador.es_windows() and instalador.corriendo_instalado()):
+            return
+        base = os.path.dirname(actualizar.carpeta_trabajo("0"))
+        if os.path.isdir(base):
+            for n in os.listdir(base):
+                ruta = os.path.join(base, n)
+                m = re.match(r"v(\d+(?:\.\d+)*)$", n)
+                if m and actualizar._num(m.group(1)) <= actualizar._num(instalador.VERSION):
+                    shutil.rmtree(ruta, ignore_errors=True)     # la del .exe ya instalado tampoco se necesita
+        interna = os.path.join(instalador.CARPETA, "_internal")
+        for resto in (interna + ".vieja", interna + ".nueva"):
+            shutil.rmtree(resto, ignore_errors=True)
+        cfg = config.cargar()
+        info = cfg.pop("limpiar_tras_actualizar", None)          # aviso pendiente del modo clásico
+        if info is not None:
+            zip_ = info.get("zip") if isinstance(info, dict) else ""
+            if zip_ and os.path.isfile(zip_):
+                try:
+                    os.remove(zip_)
+                except OSError:
+                    pass
+            config.guardar(cfg)
+    except Exception:
+        pass
 
 
 def tarjetas_video():

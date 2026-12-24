@@ -1,4 +1,10 @@
-LECTOR PDF LA GOMA — versión 10.6.1 (para la papelería)
+LECTOR PDF LA GOMA — versión 10.6.2 (para la papelería)
+NOVEDADES 10.6.2
+  • Actualizar ya no falla con «Cierra todas las ventanas…»: si la versión anterior tarda en cerrarse,
+    se espera unos segundos y se cierra sola; si aun así no se puede, la versión anterior sigue funcionando.
+  • Después de actualizar se borran solos los archivos bajados y las carpetas de versiones anteriores
+    (unos 61 MB por versión). Antes solo lo ofrecía el modo clásico.
+
 NOVEDADES 10.6.1
   • Las impresoras de etiquetas se reconocen aunque se hayan renombrado (por ejemplo «Brother» en lugar
     de «Brother QL-800»): se revisa el controlador y los papeles que acepta, no solo el nombre.
