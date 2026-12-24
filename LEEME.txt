@@ -1,4 +1,10 @@
-LECTOR PDF LA GOMA — versión 10.6.2 (para la papelería)
+LECTOR PDF LA GOMA — versión 10.7 (para la papelería)
+NOVEDADES 10.7
+  • Configuración › Apariencia › Color de acento: morado (el de siempre), azul, verde, naranja o rosa.
+    Cambia botones, selecciones e íconos; el rojo del logo no cambia.
+  • Configuración › Apariencia › Fondo del visor: crema (el de siempre), gris claro, gris u oscuro, detrás
+    de las hojas del PDF. Funciona con tema claro y oscuro, y en modo ligero.
+
 NOVEDADES 10.6.2
   • Actualizar ya no falla con «Cierra todas las ventanas…»: si la versión anterior tarda en cerrarse,
     se espera unos segundos y se cierra sola; si aun así no se puede, la versión anterior sigue funcionando.

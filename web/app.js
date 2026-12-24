@@ -52,6 +52,12 @@ function aviso(t, ms = 2600) {
 
 /* ------------------------------------------------------------------ tema claro / oscuro (beta 7) */
 const Tema = { elegido: "auto", actual: "claro" };
+/* 10.7: color de acento y fondo del visor (Configuración › Apariencia) */
+function aplicarColores(acento, fondo) {
+  const r = document.documentElement;
+  if (acento !== undefined) r.dataset.acento = acento || "morado";
+  if (fondo !== undefined) r.dataset.fondoVisor = fondo || "crema";
+}
 function aplicarTema(t, animar) {
   Tema.elegido = t || "auto";
   const h = new Date().getHours();
@@ -71,6 +77,7 @@ window.aplicarTema = aplicarTema;
 async function cargarInicio() {
   DATOS = await api().datos_inicio();
   const d = DATOS;
+  aplicarColores(d.acento, d.fondo_visor);
   aplicarTema(d.tema, false); document.body.classList.toggle("sin-anim", d.animaciones === false);
   Cristal.decidir(d.cristal !== false);
   if (d.tono && Tema.actual !== "oscuro") document.documentElement.style.setProperty("--tono", d.tono);

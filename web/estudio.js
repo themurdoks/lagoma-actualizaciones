@@ -378,6 +378,12 @@ const CONF = {
     if (this.sec === "apariencia") h = `<h3 class="tit">Apariencia</h3>
       <div class="cf-temas">${[["auto", "Automático", "Como Windows"], ["claro", "Claro", "Siempre claro"], ["oscuro", "Oscuro", "Siempre oscuro"], ["hora", "Según la hora", "Oscuro de 7 pm a 7 am"]]
         .map(([v, t, d]) => `<button class="cf-tema ${c.web_tema === v ? "sel" : ""}" data-tema="${v}"><span class="cf-muestra ${v}"><i></i><i></i><i></i></span><b>${t}</b><small>${d}</small></button>`).join("")}</div>
+      ${this.fila("Color de acento", "Botones, selecciones e íconos. El rojo del logo no cambia",
+        `<div class="cf-colores">${[["morado", "#6D4AE0", "Morado"], ["azul", "#2563EB", "Azul"], ["verde", "#13976A", "Verde"], ["naranja", "#E2672A", "Naranja"], ["rosa", "#D23C86", "Rosa"]]
+          .map(([v, col, t]) => `<button class="cf-color ${(c.web_acento || "morado") === v ? "sel" : ""}" data-acento="${v}" title="${t}"><i style="background:${col}"></i>${t}</button>`).join("")}</div>`)}
+      ${this.fila("Fondo del visor", "Lo que se ve detrás de las hojas del PDF. En gris u oscuro se distinguen mejor las orillas",
+        `<div class="cf-colores">${[["crema", "#F4EBDD", "Crema"], ["claro", "#DADDE5", "Gris claro"], ["gris", "#8A8F9E", "Gris"], ["oscuro", "#23273A", "Oscuro"]]
+          .map(([v, col, t]) => `<button class="cf-color cf-fv ${(c.web_fondo_visor || "crema") === v ? "sel" : ""}" data-fv="${v}" title="${t}"><i style="background:${col}"></i>${t}</button>`).join("")}</div>`)}
       ${this.fila("Decoración del mes", "Nieve, foquitos, confeti… en el Inicio, según la temporada", this.sw("temporada"))}
       ${this.fila("Tono del fondo de pantalla", "El fondo del programa toma un poco del color de tu fondo de Windows", this.sw("mica"))}
       ${this.fila("Animaciones", "Movimientos suaves al abrir paneles y cambiar cosas (apágalas en equipos muy lentos)", this.sw("web_animaciones"))}`;
@@ -411,6 +417,10 @@ const CONF = {
     cont.querySelectorAll("select[data-k]").forEach(i => i.onchange = () => this.poner(i.dataset.k, i.value));
     cont.querySelectorAll("input[data-bn]").forEach(i => i.onchange = () =>
       this.poner("impresoras_solo_bn", [...cont.querySelectorAll("input[data-bn]:checked")].map(x => x.dataset.bn)));
+    cont.querySelectorAll("[data-acento]").forEach(b => b.onclick = () => { cont.querySelectorAll("[data-acento]").forEach(x => x.classList.toggle("sel", x === b));
+      c.web_acento = b.dataset.acento; this.poner("web_acento", b.dataset.acento); aplicarColores(b.dataset.acento); });
+    cont.querySelectorAll("[data-fv]").forEach(b => b.onclick = () => { cont.querySelectorAll("[data-fv]").forEach(x => x.classList.toggle("sel", x === b));
+      c.web_fondo_visor = b.dataset.fv; this.poner("web_fondo_visor", b.dataset.fv); aplicarColores(undefined, b.dataset.fv); });
     cont.querySelectorAll(".cf-tema").forEach(b => b.onclick = () => { cont.querySelectorAll(".cf-tema").forEach(x => x.classList.toggle("sel", x === b));
       this.poner("web_tema", b.dataset.tema); aplicarTema(b.dataset.tema, true); });
     if ($("#cf-borrar-rec")) $("#cf-borrar-rec").onclick = async () => { await api().borrar_recientes(); aviso("✓ Se borraron los recientes"); };

@@ -331,6 +331,7 @@ class Api:
                     "trabajos": int(hoy.get("trabajos", 0)), "convertidos": int(hoy.get("convertidos", 0))},
             "acciones": acciones, "tareas": todas, "recientes": [] if cfg.get("modo_discreto") else self._recientes(), "tono": tono,
             "tema": cfg.get("web_tema", "auto"), "animaciones": cfg.get("web_animaciones", True),
+            "acento": cfg.get("web_acento", "morado"), "fondo_visor": cfg.get("web_fondo_visor", "crema"),
             "cristal": cfg.get("web_cristal", True),
             # beta 11: accesibilidad y vista
             "letra": cfg.get("web_letra", "normal"), "contraste": bool(cfg.get("web_contraste")),
@@ -1844,7 +1845,7 @@ class Api:
 
     # ---------------- configuración (beta 7)
     CONFIG_WEB = {
-        "web_tema": ("auto", "claro", "oscuro", "hora"), "temporada": bool, "mica": bool, "web_animaciones": bool, "web_cristal": bool,
+        "web_tema": ("auto", "claro", "oscuro", "hora"), "web_acento": ("morado", "azul", "verde", "naranja", "rosa"), "web_fondo_visor": ("crema", "claro", "gris", "oscuro"), "temporada": bool, "mica": bool, "web_animaciones": bool, "web_cristal": bool,
         "modo_discreto": bool, "pantalla_bienvenida": bool, "impresora_pred": str, "sensibilidad_color": ("detalles", "cualquiera"),
         "papel_pred": str, "color_pred": ("Todo a color", "Todo en blanco y negro", "Automático (detectar páginas a color)"),
         "calidad_pred": ("Borrador (150 ppp)", "Normal (300 ppp)", "Alta (600 ppp)"), "margen_pred": int,
@@ -1863,6 +1864,8 @@ class Api:
         cfg = config.cargar()
         res = {k: cfg.get(k) for k in self.CONFIG_WEB}
         res.setdefault("web_tema", "auto")
+        res.setdefault("web_acento", "morado")
+        res.setdefault("web_fondo_visor", "crema")
         res["web_tema"] = cfg.get("web_tema", "auto")
         res["web_animaciones"] = cfg.get("web_animaciones", True)
         res["web_cristal"] = cfg.get("web_cristal", True)
