@@ -1,4 +1,15 @@
-LECTOR PDF LA GOMA — versión 10.5 (para la papelería)
+LECTOR PDF LA GOMA — versión 10.6 (para la papelería)
+NOVEDADES 10.6
+  • Todo lo que quedaba solo en el modo clásico ya está en la ventana nueva; el modo clásico queda
+    solo de respaldo y se quitará en la versión 11.
+  • Configuración: nueva sección «Leer texto (OCR)» (calidad, idioma y núcleos); en Impresión, margen,
+    intercalar copias, preparar hojas en paralelo y calidad justa; en Privacidad, cada cuántos días se
+    borran los rastros de clientes.
+  • Imprimir: con color «Auto», las hojas en blanco y negro se pueden mandar a otra impresora; y el botón
+    «Propiedades de la impresora» abre las opciones del controlador (bandeja, tipo de papel…).
+  • Desinstalar ya no abre la ventana del modo clásico; e Imprimir, Folleto y Póster sin documento
+    abierto piden el archivo en lugar de abrir el modo clásico.
+
 NOVEDADES 10.5
   • Toda la decoración es estática: La Goma ilustrada ya no flota, las tarjetas de «Qué hay de nuevo»
     muestran su dibujo quieto y la nieve de las tarjetas ya no crece. Solo se mueven las cosas de uso

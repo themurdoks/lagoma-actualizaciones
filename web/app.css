@@ -903,3 +903,6 @@ html.ligero .escalon{transition-duration:.12s!important;transition-delay:0s!impo
 .nieve-tapa::before,.nieve-tapa::after{transition:none!important}
 .estado-vacio{animation:none!important}
 .guirnalda,.guirnalda *{animation:none!important;transition:none!important}
+/* 10.6 */
+.pi-dos{display:flex;flex-direction:column;gap:8px;margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(30,42,74,.035)}
+.pi-dos .pi-sel{width:100%}

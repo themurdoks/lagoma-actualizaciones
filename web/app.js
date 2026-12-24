@@ -118,7 +118,9 @@ function cuando(t) {
 }
 
 /* ------------------------------------------------------------------ tareas */
-function hacerTarea(clave) {
+async function hacerTarea(clave) {
+  // 10.6: sin documento abierto, Imprimir / Folleto / Póster primero piden el archivo (ya no abren el modo clásico)
+  if (["imprimir", "folleto", "poster"].includes(clave) && !ACTIVO) { await abrirDialogo(); if (!ACTIVO) return; }
   if (clave === "imprimir" && ACTIVO) { if (Herr.abierto) Herr.cerrar(true); Impresion.abrir(); return; }    // beta 2
   if ((clave === "folleto" || clave === "poster") && ACTIVO) {                                            // beta 4
     if (Herr.abierto) Herr.cerrar(true);
@@ -753,9 +755,20 @@ const Impresion = {
       ${p.nitidez ? `<div class="pi-nitidez ${p.nivel}">${esc(p.nitidez)}</div>` : ""}
       ${p.demasiado ? '<div class="pi-nitidez borroso">Es más grande de lo que se puede: se ajustó al máximo de 15 hojas por lado.</div>' : ""}`;
   },
+  /* 10.6: con color «Auto», las hojas en blanco y negro pueden irse a otra impresora */
+  marcarDos() {
+    const imp = $("#pi-imp").value, otras = (this.ops.impresoras || []).filter(n => n !== imp && !(this.ops.etiquetas || []).includes(n));
+    const ver = this.o && this.o.color === "auto" && otras.length > 0 && this.o.lados !== "manual";
+    $("#pi-dos").hidden = !ver;
+    const sel = $("#pi-imp-bn"), antes = sel.value || (this.ops.solo_bn || []).find(n => otras.includes(n)) || otras[0];
+    sel.innerHTML = otras.map(n => `<option ${n === antes ? "selected" : ""}>${esc(n)}</option>`).join("");
+    sel.hidden = !$("#pi-dos-si").checked;
+    $("#pi-props").textContent = this.ajustadas && this.ajustadas.has(imp) ? "Propiedades de la impresora ✓ (ajustadas)" : "Propiedades de la impresora…";
+  },
   marcarSoloBN() {      // impresora solo de blanco y negro: «Color» no aplica
     const imp = $("#pi-imp").value, solo = (this.ops.solo_bn || []).includes(imp);
     avisoEtiquetas($("#pi-imp"), imp, (this.ops.etiquetas || []).includes(imp), $("#pi-papel").value);
+    this.marcarDos();
     const bColor = document.querySelector('.seg[data-campo="color"] [data-v="color"]');
     bColor.disabled = solo; bColor.style.opacity = solo ? .4 : "";
     if (solo && this.o.color === "color") { this.o.color = "bn"; this.marcarSeg(document.querySelector('.seg[data-campo="color"]'), "bn"); }
@@ -772,7 +785,8 @@ const Impresion = {
   leer() {
     const o = this.o, c = parseInt($("#pi-copias").value) || 1;
     o.copias = Math.max(1, Math.min(999, c)); o.rango = $("#pi-rango").value;
-    return Object.assign({}, o, { impresora: $("#pi-imp").value, papel: $("#pi-papel").value, actual: this.doc.pag || 0 });
+    const dos = !$("#pi-dos").hidden && $("#pi-dos-si").checked ? $("#pi-imp-bn").value : "";
+    return Object.assign({}, o, { impresora: $("#pi-imp").value, papel: $("#pi-papel").value, actual: this.doc.pag || 0, impresora_bn: dos });
   },
   preparar(espera = 280) {
     clearTimeout(this._t);
@@ -863,8 +877,18 @@ $("#pi-papel").onchange = () => { Impresion.marcarSoloBN(); Impresion.preparar(0
 $("#pi-boton").onclick = () => Impresion.imprimir();
 $("#pi-reversos").onclick = () => Impresion.reversos();
 $("#pi-pdf").onclick = () => Impresion.guardarPdf();
-$("#pi-clasico").onclick = () => { const d = Impresion.doc; Impresion.cerrar(true);
-  api().tarea("imprimir", d.ruta); aviso("Abriendo todas las opciones de impresión…", 3000); };
+$("#pi-dos-si").onchange = () => { Impresion.marcarDos(); Impresion.preparar(0); };
+$("#pi-imp-bn").onchange = () => Impresion.preparar(0);
+document.addEventListener("click", e => { if (e.target.closest('#panel-imp .seg[data-campo="color"], #panel-imp .seg[data-campo="lados"]'))
+  setTimeout(() => Impresion.marcarDos(), 0); });
+$("#pi-props").onclick = async () => {
+  const imp = $("#pi-imp").value; if (!imp) { aviso("Elige una impresora"); return; }
+  const r = await api().propiedades_impresora(imp);
+  if (r.error) { aviso(r.error, 4000); return; }
+  Impresion.ajustadas = Impresion.ajustadas || new Set();
+  if (r.ajustada) Impresion.ajustadas.add(imp);
+  Impresion.marcarDos(); if (r.ok) aviso("Listo: se usará lo que elegiste en las propiedades de esta impresora", 3500);
+};
 
 /* ------------------------------------------------------------------ decoración del mes */
 const Temporada = {

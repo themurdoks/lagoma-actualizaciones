@@ -779,18 +779,9 @@ class _ListaArchivos(tk.Frame):
 
 
 def _abrir_como_pdf(ruta):
-    """Abre un PDF, o convierte Word / imagen a PDF en memoria."""
+    """Abre un PDF, o convierte Word / imagen a PDF en memoria (ahora vive en convertir.py)."""
     import convertir as CV
-    if CV.tipo_de(ruta) == "pdf":
-        doc = pymupdf.open(ruta)
-        if doc.needs_pass:
-            doc.close()
-            raise RuntimeError("está protegido con contraseña")
-        return doc
-    doc, avisos = CV.convertir_lista([ruta])
-    if not len(doc):
-        raise RuntimeError(avisos[0] if avisos else "no se pudo convertir")
-    return doc
+    return CV.abrir_como_pdf(ruta)
 
 
 # ====================================================================== imprimir varios archivos

@@ -364,7 +364,8 @@ const CONF = {
   async armar(lado, vista) {
     const r = await api().config_leer(); this.r = r; this.c = r.cfg; this.sec = this.sec || "apariencia";
     const secs = [["apariencia", icono("apariencia", 20), "Apariencia", "Tema, decoración y animaciones"], ["privacidad", icono("candado", 20), "Privacidad", "Modo discreto y recientes"],
-      ["imprimir", icono("impresora", 20), "Impresión", "Impresora, papel y color de siempre"], ["acerca", icono("info", 20), "Acerca de", `Versión ${r.version}`]];
+      ["imprimir", icono("impresora", 20), "Impresión", "Impresora, papel y color de siempre"],
+      ["ocr", icono("letra", 20), "Leer texto (OCR)", "Calidad, idioma y velocidad"], ["acerca", icono("info", 20), "Acerca de", `Versión ${r.version}`]];
     lado.innerHTML = secs.map(([k, ic, t, d]) => `<button class="cf-sec ${k === this.sec ? "sel" : ""}" data-s="${k}"><span class="cf-ic">${ic}</span><span><b>${t}</b><small>${esc(d)}</small></span></button>`).join("");
     lado.querySelectorAll(".cf-sec").forEach(b => b.onclick = () => { lado.querySelectorAll(".cf-sec").forEach(x => x.classList.toggle("sel", x === b)); this.sec = b.dataset.s; this.pintar(); });
     vista.innerHTML = `<div class="cf-cont" id="cf-cont"></div>`;
@@ -382,7 +383,8 @@ const CONF = {
       ${this.fila("Animaciones", "Movimientos suaves al abrir paneles y cambiar cosas (apágalas en equipos muy lentos)", this.sw("web_animaciones"))}`;
     else if (this.sec === "privacidad") h = `<h3 class="tit">Privacidad</h3>
       ${this.fila("Modo discreto", "No guarda recientes ni nombres de archivo en el historial (para documentos de clientes)", this.sw("modo_discreto"))}
-      ${this.fila("Borrar los recientes", "Quita la lista de archivos recientes (también la de Windows)", '<button class="btn suave-barra" id="cf-borrar-rec">Borrar ahora</button>')}`;
+      ${this.fila("Borrar los recientes", "Quita la lista de archivos recientes (también la de Windows)", '<button class="btn suave-barra" id="cf-borrar-rec">Borrar ahora</button>')}
+      ${this.fila("Borrar rastros de clientes", "Miniaturas y recientes de más días que esto se borran solos al abrir el programa", `<select class="pi-sel" data-k="rastros_dias">${[[0, "Nunca"], [1, "Cada día"], [3, "3 días"], [7, "7 días"], [14, "14 días"], [30, "30 días"]].map(([v, t]) => `<option value="${v}" ${String(c.rastros_dias) === String(v) ? "selected" : ""}>${t}</option>`).join("")}</select>`)}`;
     else if (this.sec === "imprimir") h = `<h3 class="tit">Impresión</h3>
       ${this.fila("Impresora de siempre", "Con la que abre el panel Imprimir", `<select class="pi-sel" data-k="impresora_pred"><option value="">La predeterminada de Windows</option>${this.r.impresoras.map(n => `<option ${n === c.impresora_pred ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`)}
       ${this.r.impresoras.length ? this.fila("Solo blanco y negro", "Impresoras que no tienen color (o que no quieres que gasten tinta de color)",
@@ -391,12 +393,19 @@ const CONF = {
       ${this.fila("Color", "", `<select class="pi-sel" data-k="color_pred">${["Todo a color", "Todo en blanco y negro", "Automático (detectar páginas a color)"].map(p => `<option ${p === c.color_pred ? "selected" : ""}>${p}</option>`).join("")}</select>`)}
       ${this.fila("Calidad", "", `<select class="pi-sel" data-k="calidad_pred">${["Borrador (150 ppp)", "Normal (300 ppp)", "Alta (600 ppp)"].map(p => `<option ${p === c.calidad_pred ? "selected" : ""}>${p}</option>`).join("")}</select>`)}
       ${this.fila("Detectar color", "En «Auto»: ¿qué cuenta como página a color?", `<select class="pi-sel" data-k="sensibilidad_color"><option value="detalles" ${c.sensibilidad_color !== "cualquiera" ? "selected" : ""}>Solo si tiene fotos o dibujos a color</option><option value="cualquiera" ${c.sensibilidad_color === "cualquiera" ? "selected" : ""}>Cualquier toque de color</option></select>`)}
-      ${this.fila("Numerar las hojas", "Un número chiquito para juntarlas después", this.sw("numerar_pred"))}`;
+      ${this.fila("Numerar las hojas", "Un número chiquito para juntarlas después", this.sw("numerar_pred"))}
+      ${this.fila("Margen", "Espacio en blanco alrededor de cada hoja al acomodar páginas", `<select class="pi-sel" data-k="margen_pred">${[[0, "Sin margen"], [3, "3 mm"], [5, "5 mm"], [8, "8 mm"], [10, "10 mm"], [15, "15 mm"]].map(([v, t]) => `<option value="${v}" ${String(c.margen_pred) === String(v) ? "selected" : ""}>${t}</option>`).join("")}</select>`)}
+      ${this.fila("Intercalar copias", "Con varias copias: 1-2-3, 1-2-3… (apagado: 1-1, 2-2, 3-3)", this.sw("intercalar_pred"))}
+      ${this.fila("Preparar hojas en paralelo", "Usa todos los núcleos del procesador para preparar las hojas más rápido", this.sw("imprimir_paralelo"))}
+      ${this.fila("Calidad justa", "Cada hoja se prepara solo con la resolución que necesita (más rápido y menos memoria)", this.sw("calidad_justa"))}`;
+    else if (this.sec === "ocr") h = `<h3 class="tit">Leer texto (OCR)</h3>
+      ${this.fila("Calidad de lectura", "Más calidad lee mejor letras chicas, pero tarda más", `<select class="pi-sel" data-k="ocr_dpi">${[[200, "Rápida (200 ppp)"], [300, "Normal (300 ppp)"], [400, "Fina (400 ppp)"]].map(([v, t]) => `<option value="${v}" ${String(c.ocr_dpi) === String(v) ? "selected" : ""}>${t}</option>`).join("")}</select>`)}
+      ${this.fila("Idioma", "En qué idioma están los documentos escaneados", `<select class="pi-sel" data-k="ocr_idioma">${[["spa", "Español"], ["spa+eng", "Español e inglés"], ["eng", "Inglés"]].map(([v, t]) => `<option value="${v}" ${String(c.ocr_idioma) === String(v) ? "selected" : ""}>${t}</option>`).join("")}</select>`)}
+      ${this.fila("Núcleos del procesador", `Cuántos usar al leer varias hojas (este equipo tiene ${(this.c.nucleos_equipo || 4)})`, `<select class="pi-sel" data-k="ocr_nucleos">${[[0, "Automático"], ...Array.from({ length: Math.min(8, (this.c.nucleos_equipo || 4)) }, (_, i) => [i + 1, String(i + 1)])].map(([v, t]) => `<option value="${v}" ${String(c.ocr_nucleos) === String(v) ? "selected" : ""}>${t}</option>`).join("")}</select>`)}`;
     else h = `<h3 class="tit">Lector PDF La Goma</h3>
       <div class="cf-acerca"><div><small>Versión</small><b>${esc(this.r.version)}</b></div><div><small>Tardó en abrir</small><b>${$("#m-abrir").textContent}</b></div>
         <div><small>Memoria</small><b>${$("#m-prog").textContent} + ${$("#m-edge").textContent}</b></div></div>
-      <p class="cf-txt">Hecho para el mostrador de Papelería La Goma. El modo clásico (la ventana de la 9.x) sigue a la mano por si lo necesitas.</p>
-      ${this.fila("Configuración completa", "Todas las opciones del modo clásico (OCR, rendimiento, temas de color…)", '<button class="btn suave-barra" id="cf-clasica">Abrir en el modo clásico</button>')}`;
+      <p class="cf-txt">Hecho para el mostrador de Papelería La Goma. Todas las opciones están aquí; el modo clásico (la ventana de la 9.x) solo queda de respaldo y se quitará en la versión 11.</p>`;
     cont.classList.remove("entra"); cont.innerHTML = h; void cont.offsetWidth; cont.classList.add("entra");
     cont.querySelectorAll("input[data-k]").forEach(i => i.onchange = () => this.poner(i.dataset.k, i.checked));
     cont.querySelectorAll("select[data-k]").forEach(i => i.onchange = () => this.poner(i.dataset.k, i.value));

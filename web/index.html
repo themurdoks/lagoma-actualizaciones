@@ -92,6 +92,10 @@
       <div><div class="pi-et">COLOR</div>
         <div class="seg" data-campo="color"><button data-v="color">Color</button><button data-v="bn">B/N</button><button data-v="auto" title="Cada hoja sale a color solo si tiene color">Auto</button></div></div>
     </div>
+    <div class="pi-dos escalon" id="pi-dos" hidden>
+      <label class="cf-chk"><input type="checkbox" id="pi-dos-si"> Las hojas en blanco y negro, a otra impresora</label>
+      <select class="pi-sel" id="pi-imp-bn" hidden></select>
+    </div>
     <div class="pi-et escalon">FORMA</div>
     <div class="seg ancho seg5 escalon" data-campo="modo"><button data-v="normal" title="Una página por hoja">Normal</button><button data-v="nup" title="2, 4, 6, 9 o 16 páginas en cada hoja">Varias</button><button data-v="libro" title="Dos páginas seguidas por hoja, como libro abierto">Libro</button><button data-v="folleto" title="Para doblar a la mitad y grapar al centro">Folleto</button><button data-v="poster" title="Una página en varias hojas para pegarlas">Póster</button></div>
     <div class="pi-sub escalon" id="pi-sub"><div class="pi-sub-in" id="pi-sub-in"></div></div>
@@ -107,7 +111,7 @@
     <div class="pi-resumen escalon" id="pi-resumen">Preparando…</div>
     <div class="pi-mas escalon">
       <button class="link" id="pi-pdf">Guardar como PDF</button>
-      <button class="link" id="pi-clasico" title="Dos impresoras, color por rangos, escala, calidad…">Todas las opciones…</button>
+      <button class="link" id="pi-props" title="Bandeja, tipo de papel, calidad… del controlador de la impresora">Propiedades de la impresora…</button>
     </div>
   </div>
   <div class="pi-voltear" id="pi-voltear" hidden>

@@ -278,6 +278,7 @@ def _jpeg(pix, calidad=82):
 class Api:
     def __init__(self):
         self._docs = {}
+        self._devmodes = {}           # 10.6: lo elegido en «Propiedades de la impresora», por impresora
         self._sig = 1
         self._lock = threading.Lock()
         self._mini = {}
@@ -990,6 +991,7 @@ class Api:
     def ocr(self, i, todas=False):
         """Le agrega a las páginas escaneadas el texto reconocido como capa invisible (se puede buscar,
         seleccionar y copiar). Se aplica al documento abierto (Ctrl+Z lo quita) y se guarda con Ctrl+S."""
+        self._ajustes_modulos()
         import pymupdf
         import pdf_core as core
         try:
@@ -1027,6 +1029,7 @@ class Api:
 
     def texto_pagina(self, i, n):
         """El texto de una página (si es escaneada, la lee con OCR en ese momento)."""
+        self._ajustes_modulos()
         import pdf_core as core
         with self._lock:
             d = self._docs.get(int(i))
@@ -1303,8 +1306,45 @@ class Api:
         return {"ok": True}
 
     def desinstalar(self):
-        lanzar_clasico(["--desinstalar"])
+        """10.6: sin la ventana del modo clásico: quita accesos, registro y la carpeta, y cierra."""
+        import instalador
+        if not (instalador.es_windows() and instalador.es_exe() and instalador.corriendo_instalado()):
+            return {"error": "Este programa no está instalado en este equipo (se abrió desde el .exe)."}
+        try:
+            instalador.inicio_con_windows(False)
+        except Exception:
+            pass
+        try:
+            instalador.desinstalar()
+        except Exception as ex:
+            return {"error": f"No se pudo desinstalar: {ex}"}
+        self._salir_todo = True
+        threading.Timer(2.5, lambda: self._ventana.destroy()).start()
         return {"ok": True}
+
+    def propiedades_impresora(self, impresora):
+        """Abre la ventana de propiedades del controlador (bandeja, tipo de papel, calidad de la impresora…).
+        Lo que se elija ahí se usa en las siguientes impresiones a esa impresora mientras el programa siga abierto."""
+        import pdf_impresion as imp
+        if not impresora:
+            return {"error": "Elige una impresora."}
+        try:
+            import ctypes
+            hwnd = ctypes.windll.user32.GetForegroundWindow()
+        except Exception:
+            hwnd = 0
+        try:
+            dm = imp.propiedades_impresora(hwnd, impresora, self._devmodes.get(impresora))
+        except Exception as ex:
+            return {"error": f"No se pudieron abrir las propiedades: {ex}"}
+        if dm is None:
+            return {"cancelado": True, "ajustada": impresora in self._devmodes}
+        self._devmodes[impresora] = dm
+        return {"ok": True, "ajustada": True}
+
+    def olvidar_propiedades(self, impresora):
+        self._devmodes.pop(impresora, None)
+        return True
 
     def _a_reposo(self):
         with self._lock:
@@ -1520,6 +1560,9 @@ class Api:
                 d._bn_auto = {i for i, pg in enumerate(d.doc) if not papeleria.analizar_pagina(pg, sens)["color"]}
             op.auto_bn = set(d._bn_auto)
         op.duplex = o.get("lados") if o.get("lados") in ("no", "largo", "manual") else "no"
+        # 10.6: las hojas en blanco y negro a otra impresora (como la casilla «dos impresoras» del modo clásico)
+        bn2 = o.get("impresora_bn") or None
+        op.impresora_bn = bn2 if (bn2 and bn2 != op.impresora and op.modo_color == "auto" and op.duplex != "manual") else None
         # forma (beta 4): normal | nup | libro | folleto | poster
         op.modo = o.get("modo") if o.get("modo") in ("normal", "nup", "libro", "folleto", "poster") else "normal"
         if op.modo in ("libro", "folleto") and op.duplex == "largo":
@@ -1708,13 +1751,15 @@ class Api:
             try:
                 with pymupdf.open("pdf", datos) as t:
                     imp.imprimir_windows(t, op, titulo=f"{d.nombre} {etiqueta}".strip(), paginas=paginas,
+                                         devmode_base=self._devmodes.get(op.impresora),
+                                         devmode_bn=self._devmodes.get(op.impresora_bn) if op.impresora_bn else None,
                                          progreso=lambda k, tot: self._js(f"{js}.avance({k},{tot})"))
                     if final:
                         n = len(t)
                         bn = sum(1 for k in range(n) if imp.hoja_gris(op, k) or imp.solo_bn(op.impresora))
                         try:
                             import estadisticas
-                            from ventana_imprimir import forma_de
+                            forma_de = imp.forma_de
                             estadisticas.registrar_impresion(d.nombre, op.impresora, (n - bn) * op.copias,
                                                              bn * op.copias, op.copias, forma_de(op))
                         except Exception:
@@ -1808,6 +1853,8 @@ class Api:
         "web_residente": bool, "no_buscar_blancas": bool, "web_buscar_actualizaciones": bool,
         "web_rendimiento": ("auto", "ligero", "completo"), "web_usar_clasico": bool, "web_aviso_lento": bool,
         "web_gpu_alta": bool, "web_aviso_gpu": bool, "impresoras_solo_bn": list,
+        "intercalar_pred": bool, "imprimir_paralelo": bool, "calidad_justa": bool,
+        "ocr_dpi": (200, 300, 400), "ocr_idioma": ("spa", "spa+eng", "eng"), "ocr_nucleos": int, "rastros_dias": int,
     }
 
     def config_leer(self):
@@ -1826,6 +1873,10 @@ class Api:
         res["web_residente"] = cfg.get("web_residente", cfg.get("residente", False))
         res["web_rendimiento"] = cfg.get("web_rendimiento", "auto")
         res["web_gpu_alta"] = cfg.get("web_gpu_alta", True)
+        for k, v in (("intercalar_pred", True), ("imprimir_paralelo", True), ("calidad_justa", True), ("ocr_dpi", 300),
+                     ("ocr_idioma", "spa+eng"), ("ocr_nucleos", 0), ("rastros_dias", 7), ("margen_pred", 5)):
+            res[k] = cfg.get(k, v)
+        res["nucleos_equipo"] = os.cpu_count() or 4
         nombres = []
         if imp.hay_impresion_directa():
             try:
@@ -1843,6 +1894,8 @@ class Api:
         if tipo is None:
             return {"error": "?"}
         if isinstance(tipo, tuple):
+            if isinstance(tipo[0], int) and isinstance(valor, str) and valor.isdigit():
+                valor = int(valor)
             if valor not in tipo:
                 return {"error": "valor no válido"}
         elif tipo is bool:
@@ -2363,8 +2416,8 @@ class Api:
         candado = threading.Lock()
 
         def tarea(impresora, indices):
-            from ventanas_papeleria import _abrir_como_pdf
-            from ventana_imprimir import forma_de
+            from convertir import abrir_como_pdf as _abrir_como_pdf
+            forma_de = imp.forma_de
             import estadisticas
             import papeleria
             for k in indices:
@@ -2379,7 +2432,7 @@ class Api:
                         op.modo_color = "auto"
                         op.auto_bn = {i for i, pg in enumerate(doc) if not papeleria.analizar_pagina(pg, sens)["color"]}
                     trabajo = imp.armar_trabajo(doc, op)
-                    imp.imprimir_windows(trabajo, op, titulo=os.path.basename(ruta),
+                    imp.imprimir_windows(trabajo, op, titulo=os.path.basename(ruta), devmode_base=self._devmodes.get(impresora),
                                          progreso=lambda i, t, k=k: self._js(f"{js}.avance({k},{i},{t})"))
                     n = len(trabajo)
                     bn = sum(1 for i in range(n) if imp.hoja_gris(op, i) or imp.solo_bn(op.impresora))

@@ -446,3 +446,18 @@ def ruta_libre(ruta):
         ruta = f"{base} ({n}){ext}"
         n += 1
     return ruta
+
+
+def abrir_como_pdf(ruta):
+    """Abre un PDF, o convierte Word / imagen a PDF en memoria (lo usan la ventana nueva y la clásica)."""
+    import pymupdf
+    if tipo_de(ruta) == "pdf":
+        doc = pymupdf.open(ruta)
+        if doc.needs_pass:
+            doc.close()
+            raise RuntimeError("está protegido con contraseña")
+        return doc
+    doc, avisos = convertir_lista([ruta])
+    if not len(doc):
+        raise RuntimeError(avisos[0] if avisos else "no se pudo convertir")
+    return doc

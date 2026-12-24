@@ -1237,3 +1237,9 @@ def orden_de_envio(plan):
             if ids:
                 orden.append((n, ids.pop(0)))
     return orden
+
+
+def forma_de(op):
+    """Nombre corto del tipo de impresión, para el historial."""
+    return {"normal": "Normal", "nup": f"{getattr(op, 'por_hoja', 2)} por hoja", "libro": "Libro 2 en 1",
+            "folleto": "Folleto", "poster": "Póster"}.get(getattr(op, "modo", "normal"), "Normal")

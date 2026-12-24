@@ -14,10 +14,7 @@ APP = "Lector PDF La Goma"
 SIN_IMPRESORA = "(Guardar como PDF listo para imprimir)"
 
 
-def forma_de(op):
-    """Nombre corto del tipo de impresión, para el historial."""
-    return {"normal": "Normal", "nup": f"{getattr(op, 'por_hoja', 2)} por hoja", "libro": "Libro 2 en 1",
-            "folleto": "Folleto", "poster": "Póster"}.get(getattr(op, "modo", "normal"), "Normal")
+forma_de = imp.forma_de          # (ahora vive en pdf_impresion.py)
 
 
 class VentanaImprimir(tk.Toplevel):
