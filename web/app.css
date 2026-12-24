@@ -99,7 +99,7 @@ kbd{font:600 11px Archivo;background:rgba(30,42,74,.07);border-radius:6px;paddin
   box-shadow:0 1px 0 rgba(120,140,200,.45),0 4px 10px rgba(80,90,160,.20)}
 .nieve-tapa::after{content:"";position:absolute;left:40%;top:0;width:var(--nieve,0px);height:calc(var(--nieve,0px) * 1.3);
   border-radius:0 0 999px 999px;background:var(--carta);box-shadow:0 2px 4px rgba(80,90,160,.18);pointer-events:none;transition:all 1s}
-.en-visor .guirnalda{opacity:0}
+.en-visor .guirnalda,.en-visor #lluvia{opacity:0}
 .guirnalda{transition:opacity .4s;position:fixed;left:0;right:0;width:100%;top:68px;height:40px;pointer-events:none;z-index:29}
 
 /* ---------- visor ---------- */
@@ -869,7 +869,6 @@ html.ligero .nov,html.ligero .aviso,html.ligero .pastilla,html.ligero .anotar,ht
 html.ligero .vidrio,html.ligero .panel-imp,html.ligero .estudio,html.ligero .menu,html.ligero .dlg,html.ligero .paleta,
 html.ligero .accion,html.ligero .reciente .hoja,html.ligero .pag-hoja,html.ligero .mini-caja,html.ligero .zona{box-shadow:0 1px 3px rgba(30,30,60,.14)!important}
 html.ligero .velo{background:rgba(20,16,40,.35)!important}
-html.ligero #lluvia{display:none!important}
 html.ligero #fondo{background:var(--papel)!important;animation:none!important}
 html.ligero .borrosa{filter:none!important}
 html.ligero .escalon,html.ligero .hojaEntra,html.ligero .estado-vacio,html.ligero .v-fila,html.ligero .cu-p,html.ligero .campo-f,
@@ -887,3 +886,7 @@ html.ligero .escalon{transition-duration:.12s!important;transition-delay:0s!impo
 .cf-bn{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
 .cf-chk{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer}.cf-chk input{width:16px;height:16px;accent-color:var(--morado)}
 .ta-barra.error i{background:var(--rojo)!important}
+
+/* 10.4: adornos fijos (sin parpadeo) */
+.guirnalda .foco,.guirnalda *{animation:none!important}
+#lluvia{transition:opacity .3s}

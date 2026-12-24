@@ -97,7 +97,7 @@ const Medicion = {
       <div class="md-fila"><span>Páginas en memoria (Python)</span><b>${r.cache_n} · ${r.cache_mb} MB</b></div>
       <div class="md-fila"><span>De la caché del navegador</span><b>${deCache} de ${res.length}</b></div>
       <div class="md-fila"><span>Modo clásico escondido</span><b>${r.clasico ? "abierto" : "no (ahorra memoria)"}</b></div>
-      <div class="md-fila"><span>Cristal líquido</span><b>${Cristal.activo ? "sí" : "no"}${Cristal.razon ? " · " + Cristal.razon : ""}</b></div>
+      <div class="md-fila"><span>Modo de dibujo</span><b>${Rendimiento.ligero ? "ligero" : "completo"} · ${esc(Rendimiento.gpu)}</b></div>
       <div class="md-et">Dibujar en Python (último)</div><div class="md-lista">${px}</div>
       <div class="md-et">Hasta verse en pantalla</div><div class="md-lista">${js}</div>`;
   },

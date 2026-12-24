@@ -379,7 +379,6 @@ const CONF = {
         .map(([v, t, d]) => `<button class="cf-tema ${c.web_tema === v ? "sel" : ""}" data-tema="${v}"><span class="cf-muestra ${v}"><i></i><i></i><i></i></span><b>${t}</b><small>${d}</small></button>`).join("")}</div>
       ${this.fila("Decoración del mes", "Nieve, foquitos, confeti… en el Inicio, según la temporada", this.sw("temporada"))}
       ${this.fila("Tono del fondo de pantalla", "El fondo del programa toma un poco del color de tu fondo de Windows", this.sw("mica"))}
-      ${this.fila("Cristal líquido", "Los paneles doblan lo que tienen detrás en sus orillas, como una gota de vidrio, con un brillo que sigue al mouse", this.sw("web_cristal"))}
       ${this.fila("Animaciones", "Movimientos suaves al abrir paneles y cambiar cosas (apágalas en equipos muy lentos)", this.sw("web_animaciones"))}`;
     else if (this.sec === "privacidad") h = `<h3 class="tit">Privacidad</h3>
       ${this.fila("Modo discreto", "No guarda recientes ni nombres de archivo en el historial (para documentos de clientes)", this.sw("modo_discreto"))}
@@ -412,7 +411,6 @@ const CONF = {
     const r = await api().config_poner(k, v); if (r.error) { aviso(r.error); return; }
     this.c[k] = r.valor;
     if (k === "web_animaciones") document.body.classList.toggle("sin-anim", !v);
-    if (k === "web_cristal") { await Cristal.decidir(v); if (v && Cristal.razon) aviso(`El cristal líquido se pausa: ${Cristal.razon}`, 4000); }
     if (k === "temporada" || k === "modo_discreto") cargarInicio();
     aviso("✓ Guardado", 1200);
   },

@@ -1,4 +1,11 @@
-LECTOR PDF LA GOMA — versión 10.3 (para la papelería)
+LECTOR PDF LA GOMA — versión 10.4 (para la papelería)
+NOVEDADES 10.4
+  • Se quitó el efecto «cristal líquido»: era lo más pesado de dibujar y casi no se notaba. El resto del
+    diseño queda igual.
+  • Los adornos de temporada ahora son fijos: la guirnalda ya no parpadea y la nieve, los corazones o el
+    confeti ya no caen; se dibujan una sola vez en las orillas del Inicio y no gastan nada después.
+    Las animaciones cortas de uso (paneles que se deslizan, la hoja que crece al abrir) se quedan.
+
 NOVEDADES 10.3
   • Impresoras «solo blanco y negro»: la ventana nueva no respetaba lo marcado en la 9.x y podía mandar
     a color. Ya se respeta, y se marca en Configuración → Impresión.

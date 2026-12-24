@@ -871,48 +871,36 @@ const Temporada = {
   tema: null, cosas: [], ultimo: 0, corriendo: false, nieve: 0,
   DURA: 5000, CUANTOS: 46, DESCANSO: 120000,
   iniciar(tema) {
-    this.tema = tema; this.cv = $("#lluvia"); this.ctx = this.cv.getContext("2d"); this.medir();
+    this.tema = tema; this.cv = $("#lluvia"); this.ctx = this.cv.getContext("2d");
     document.querySelectorAll(".guirnalda").forEach(g => g.remove());
-    if (!tema) { this.cosas = []; return; }
+    if (!tema) { this.cosas = []; this.medir(); return; }
     if (tema.guirnalda) this.guirnalda(tema.guirnalda);
-    if (window.Rendimiento && Rendimiento.ligero) { this.cosas = []; return; }     // 10.1: sin lluvia en modo ligero
     if (tema.picado) this.guirnalda("picado", tema.picado);
-    this.llover();
+    if (tema.acumula) { this.nieve = 10; this.acumular(); }
+    this.medir();
   },
-  volver() { /* al volver al Inicio llueve otra vez si ya pasaron 2 min (lo decide llover) */ },
+  volver() { requestAnimationFrame(() => this.fijas()); },
+  /* 10.4: los adornos de temporada son fijos: se dibujan una sola vez (y al cambiar el tamaño de la ventana)
+     en las orillas, siempre en el mismo lugar. No se mueven ni gastan nada después. */
   medir() { if (!this.cv) return; const r = devicePixelRatio || 1;
-    this.cv.width = innerWidth * r; this.cv.height = innerHeight * r; this.ctx.setTransform(r, 0, 0, r, 0, 0); },
-  llover() {
-    const ahora = performance.now();
-    if (this.ultimo && ahora - this.ultimo < this.DESCANSO) return;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    this.ultimo = ahora;
-    const t = this.tema, tipos = [];
-    t.lluvia.forEach(([k, p]) => { for (let i = 0; i < Math.round(p * 20); i++) tipos.push(k); });
-    for (let i = 0; i < this.CUANTOS; i++) {
-      const k = tipos[Math.floor(Math.random() * tipos.length)];
-      this.cosas.push({ k, x: Math.random() * innerWidth, y: -30 - Math.random() * 60, nace: ahora + Math.random() * this.DURA,
-        v: 55 + Math.random() * 70, osc: Math.random() * 6.28, rot: Math.random() * 6.28, vr: (Math.random() - .5) * 2,
-        tam: k === "nieve" ? 3 + Math.random() * 4 : 7 + Math.random() * 7,
-        color: t.colores[Math.floor(Math.random() * t.colores.length)], viento: t.viento ? 40 + Math.random() * 40 : 0 });
+    this.cv.width = innerWidth * r; this.cv.height = innerHeight * r; this.ctx.setTransform(r, 0, 0, r, 0, 0); this.fijas(); },
+  fijas() {
+    const ctx = this.ctx, t = this.tema; ctx.clearRect(0, 0, innerWidth, innerHeight);
+    if (!t || !t.lluvia || !t.lluvia.length) return;
+    let semilla = 7; const azar = () => (semilla = (semilla * 16807) % 2147483647) / 2147483647;
+    const tipos = []; t.lluvia.forEach(([k, p]) => { for (let i = 0; i < Math.round(p * 20); i++) tipos.push(k); });
+    // solo en los márgenes vacíos de los lados (nunca encima de botones o textos)
+    const W = innerWidth, H = innerHeight, col = $(".columna"), lat = $(".lateral");
+    const mi = col ? col.getBoundingClientRect().left - 14 : 0, md = lat ? W - lat.getBoundingClientRect().right - 14 : 0;
+    const lados = [mi >= 26 ? [8, mi] : null, md >= 26 ? [W - md, W - 8] : null].filter(Boolean);
+    if (!lados.length) return;
+    for (let i = 0; i < 26; i++) {
+      const [a0, a1] = lados[i % lados.length], k = tipos[Math.floor(azar() * tipos.length)];
+      const c = { k, x: a0 + azar() * (a1 - a0), y: 120 + azar() * (H - 160), rot: azar() * 6.28,
+        tam: k === "nieve" ? 3 + azar() * 4 : 7 + azar() * 7, color: t.colores[Math.floor(azar() * t.colores.length)] };
+      ctx.globalAlpha = .55 + azar() * .35; this.dibujar(ctx, c);
     }
-    if (!this.corriendo) { this.corriendo = true; this.t0 = ahora; requestAnimationFrame(x => this.cuadro(x)); }
-  },
-  cuadro(ahora) {
-    const ctx = this.ctx, dt = Math.min(.05, (ahora - this.t0) / 1000); this.t0 = ahora;
-    ctx.clearRect(0, 0, innerWidth, innerHeight);
-    const enInicio = !ACTIVO;
-    this.cosas = this.cosas.filter(c => {
-      if (ahora < c.nace) return true;
-      c.y += c.v * dt; c.osc += dt * 1.6; c.rot += c.vr * dt; c.x += (Math.sin(c.osc) * 22 + c.viento) * dt;
-      if (c.k === "globo" || c.k === "burbuja") c.y -= c.v * 1.6 * dt;   // suben en vez de caer
-      if (!enInicio) return c.y < innerHeight + 40;
-      this.dibujar(ctx, c);
-      if (c.k === "nieve" && this.tema.acumula && c.y > 150 && c.y < 175 && Math.random() < .05) this.acumular();
-      return c.y < innerHeight + 40 && c.y > -200;
-    });
-    if (this.cosas.length) requestAnimationFrame(x => this.cuadro(x));
-    else { this.corriendo = false; ctx.clearRect(0, 0, innerWidth, innerHeight); }
+    ctx.globalAlpha = 1;
   },
   acumular() { this.nieve = Math.min(16, this.nieve + .8);
     document.querySelectorAll(".nieve-tapa").forEach(e => e.style.setProperty("--nieve", this.nieve + "px")); },
