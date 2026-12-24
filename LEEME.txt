@@ -1,4 +1,12 @@
-LECTOR PDF LA GOMA — versión 10.6 (para la papelería)
+LECTOR PDF LA GOMA — versión 10.6.1 (para la papelería)
+NOVEDADES 10.6.1
+  • Las impresoras de etiquetas se reconocen aunque se hayan renombrado (por ejemplo «Brother» en lugar
+    de «Brother QL-800»): se revisa el controlador y los papeles que acepta, no solo el nombre.
+  • Las impresoras que no tienen color (como la Brother DCP-L5650DN) se detectan solas: cuentan como
+    «solo blanco y negro» sin marcarlas en Configuración.
+  • En el modo ligero, la barra de páginas y zoom y los avisos que salen abajo ya se leen bien (antes
+    quedaban con letra blanca sobre fondo claro).
+
 NOVEDADES 10.6
   • Todo lo que quedaba solo en el modo clásico ya está en la ventana nueva; el modo clásico queda
     solo de respaldo y se quitará en la versión 11.

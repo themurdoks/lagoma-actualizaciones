@@ -961,17 +961,67 @@ def _devmode(impresora, op, horizontal, base=None, gris=None):
 SOLO_BN = set()          # impresoras marcadas «usar siempre en blanco y negro» (pestaña Configuración)
 
 
+_MONO = {}
+
+
+def es_monocromo(impresora):
+    """10.6.1: la impresora no tiene color según su controlador (p. ej. Brother DCP-L5650DN, láser B/N)."""
+    if impresora in _MONO:
+        return _MONO[impresora]
+    res = False
+    try:
+        import win32print
+        h = win32print.OpenPrinter(impresora)
+        try:
+            puerto = win32print.GetPrinter(h, 2)["pPortName"]
+        finally:
+            win32print.ClosePrinter(h)
+        res = win32print.DeviceCapabilities(impresora, puerto, 32) == 0      # DC_COLORDEVICE
+    except Exception:
+        res = False
+    _MONO[impresora] = res
+    return res
+
+
 def solo_bn(impresora):
-    return bool(impresora) and impresora in SOLO_BN
+    return bool(impresora) and (impresora in SOLO_BN or es_monocromo(impresora))
 
 
 import re as _re
 _ETIQUETAS = _re.compile(r"\bQL-|\bTD-\d|\bPT-[PE]?\d|label|etiquet|zebra|\bZ[DTP]\d|\bGK\d|\bTSC\b|dymo|\bXP-\d+B", _re.I)
 
 
+_DRIVERS = {}
+
+
+def controlador_de(impresora):
+    """Nombre del controlador (p. ej. «Brother QL-800»), aunque la impresora se haya renombrado a «Brother»."""
+    if impresora in _DRIVERS:
+        return _DRIVERS[impresora]
+    nombre = ""
+    try:
+        import win32print
+        h = win32print.OpenPrinter(impresora)
+        try:
+            nombre = win32print.GetPrinter(h, 2).get("pDriverName") or ""
+        finally:
+            win32print.ClosePrinter(h)
+    except Exception:
+        nombre = ""
+    _DRIVERS[impresora] = nombre
+    return nombre
+
+
 def es_etiquetas(impresora):
-    """Impresoras de etiquetas o de rollo (Brother QL/TD/PT, Zebra, Dymo, TSC…): no llevan hojas Carta."""
-    return bool(impresora) and bool(_ETIQUETAS.search(impresora))
+    """Impresoras de etiquetas o de rollo (Brother QL/TD/PT, Zebra, Dymo, TSC…): no llevan hojas Carta.
+    10.6.1: se revisa el nombre, el controlador (por si la renombraron, p. ej. «Brother») y los papeles que
+    acepta: si no tiene ni Carta ni A4 ni Oficio, es de etiquetas o de rollo."""
+    if not impresora:
+        return False
+    if _ETIQUETAS.search(impresora) or _ETIQUETAS.search(controlador_de(impresora)):
+        return True
+    papeles = papeles_de(impresora)
+    return bool(papeles) and not (papeles & {1, 5, 9, 14, 41})
 
 
 _PAPELES_IMPRESORA = {}

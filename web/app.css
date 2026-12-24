@@ -865,7 +865,7 @@ html.cristal .t-blancas{top:calc(40px + var(--bh) * var(--zl))}
    capas semitransparentes que se mueven y animaciones de muchos elementos. Aquí se quitan o se acortan. */
 html.ligero *,html.ligero *::before,html.ligero *::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 html.ligero .vidrio,html.ligero .panel-imp,html.ligero .estudio,html.ligero .menu,html.ligero .dlg,html.ligero .paleta,
-html.ligero .nov,html.ligero .aviso,html.ligero .pastilla,html.ligero .anotar,html.ligero .form-barra,html.ligero .buscador{background:var(--panel)!important}
+html.ligero .nov,html.ligero .anotar,html.ligero .form-barra,html.ligero .buscador{background:var(--panel)!important}
 html.ligero .vidrio,html.ligero .panel-imp,html.ligero .estudio,html.ligero .menu,html.ligero .dlg,html.ligero .paleta,
 html.ligero .accion,html.ligero .reciente .hoja,html.ligero .pag-hoja,html.ligero .mini-caja,html.ligero .zona{box-shadow:0 1px 3px rgba(30,30,60,.14)!important}
 html.ligero .velo{background:rgba(20,16,40,.35)!important}
@@ -881,6 +881,9 @@ html.ligero .pag-hoja,html.ligero .mini{contain:layout paint}
 html.ligero{--panel:#FFFCF7;--vidrio:#FFFCF7}
 html.ligero[data-tema="oscuro"]{--panel:#1F2539;--vidrio:#1F2539}
 html.ligero .escalon{transition-duration:.12s!important;transition-delay:0s!important}
+/* 10.6.1: la pastilla de páginas y los avisos son oscuros con letra blanca: en modo ligero, oscuros sólidos */
+html.ligero .pastilla,html.ligero .aviso{background:#262B4A!important}
+html.ligero[data-tema="oscuro"] .pastilla,html.ligero[data-tema="oscuro"] .aviso{background:#0F1322!important}
 /* 10.3 */
 .pi-etiqueta{margin-top:8px;background:rgba(240,166,58,.16)!important;color:#8A5300!important}
 .cf-bn{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
