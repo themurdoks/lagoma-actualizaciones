@@ -792,6 +792,7 @@ HERRAMIENTAS.varios = {
     if (p.classList.contains("ancho") !== ancho) { p.classList.toggle("ancho", ancho); document.body.classList.toggle("panel-ancho", ancho);
       setTimeout(() => { if (ACTIVO) Visor.medir();       // la ficha de los botones se vuelve a acomodar al nuevo ancho
         document.querySelectorAll("#h-cuerpo .seg").forEach(sg => Impresion.marcarSeg(sg, this.est[sg.dataset.campo], true)); }, 560); }
+    avisoEtiquetas($("#v-imp"), imp1, (this.ops.etiquetas || []).includes(imp1), $("#v-papel") && $("#v-papel").value);
     const rt = $("#v-reparto-txt");
     if (rt) { if (dest) { const c = { [imp1]: 0, [$("#v-imp2").value]: 0 }; dest.forEach((d, k) => c[d] = (c[d] || 0) + (this.lista[k].paginas || 1));
         rt.innerHTML = Object.entries(c).map(([n, h]) => `<span class="v-dest ${n === imp1 ? "uno" : "dos"}">${esc(corto(n))}</span> ${dest.filter(x => x === n).length} archivo(s) · ${h} hoja(s)`).join("<br>"); }

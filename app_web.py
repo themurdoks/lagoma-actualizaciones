@@ -1365,8 +1365,20 @@ class Api:
         info = getattr(self, "_act_info", None)
         if not info:
             return {"error": "Primero busca la actualización."}
+        dsc = getattr(self, "_descarga", None)
+        if dsc and dsc.estado == "bajando":           # «Reintentar» mientras sigue bajando: no empieza otra
+            return {"ok": True}
         self._descarga = actualizar.Descarga(info)
         return {"ok": True}
+
+    def pagina_actualizacion(self):
+        """Abre en el navegador la página de la versión nueva (para bajar el .exe a mano)."""
+        import webbrowser
+        import actualizar
+        info = getattr(self, "_act_info", None) or {}
+        webbrowser.open(f"https://github.com/{actualizar.REPO}/releases/tag/v{info['version']}" if info.get("version")
+                        else actualizar.PAGINA)
+        return True
 
     def estado_actualizacion(self):
         dsc = getattr(self, "_descarga", None)
@@ -1436,10 +1448,30 @@ class Api:
         return True
 
     # ---------------- imprimir (panel que se desliza, beta 2)
+    @staticmethod
+    def _ajustes_modulos(cfg=None):
+        """Lo que la 9.x aplicaba al abrir y la ventana nueva no: impresoras «solo blanco y negro»,
+        OCR y dibujo en paralelo (10.3)."""
+        import config
+        import pdf_impresion as imp
+        cfg = cfg or config.cargar()
+        imp.SOLO_BN.clear()
+        imp.SOLO_BN.update(cfg.get("impresoras_solo_bn", []) or [])
+        try:
+            import pdf_core as core
+            core.AJUSTES_OCR.update(dpi=int(cfg.get("ocr_dpi", 300)), idioma=cfg.get("ocr_idioma", "spa+eng"),
+                                    nucleos=int(cfg.get("ocr_nucleos", 0) or 0))
+            import render_paralelo
+            render_paralelo.AJUSTES.update(paralelo=bool(cfg.get("imprimir_paralelo", True)),
+                                           justo=bool(cfg.get("calidad_justa", True)))
+        except Exception:
+            pass
+
     def opciones_impresion(self):
         import config
         import pdf_impresion as imp
         cfg = config.cargar()
+        self._ajustes_modulos(cfg)
         directa = imp.hay_impresion_directa()
         nombres, pred = [], None
         if directa:
@@ -1448,16 +1480,22 @@ class Api:
             except Exception:
                 nombres, pred = [], None
         guardado = cfg.get("web_imprimir", {}) or {}
-        if guardado.get("impresora") in nombres:
-            pred = guardado["impresora"]
-        elif cfg.get("impresora_pred") in nombres:
+        # 10.3: manda «Impresora de siempre» (Configuración › Impresión); si no hay, la última usada para
+        # documentos; y nunca abre sola en una de etiquetas si hay otra
+        normales = [n for n in nombres if not imp.es_etiquetas(n)]
+        if cfg.get("impresora_pred") in nombres:
             pred = cfg["impresora_pred"]
+        elif guardado.get("impresora") in normales:
+            pred = guardado["impresora"]
+        elif pred in nombres and imp.es_etiquetas(pred) and normales:
+            pred = normales[0]
         color = guardado.get("color") or {"Todo en blanco y negro": "bn",
                                           "Automático (detectar páginas a color)": "auto"}.get(cfg.get("color_pred"), "color")
         papel = guardado.get("papel") if guardado.get("papel") in imp.PAPELES else (
             cfg.get("papel_pred") if cfg.get("papel_pred") in imp.PAPELES else "Carta (21.6 × 27.9 cm)")
         return {"directa": directa, "impresoras": nombres, "pred": pred,
                 "solo_bn": [n for n in nombres if imp.solo_bn(n)],
+                "etiquetas": [n for n in nombres if imp.es_etiquetas(n)],
                 "error": "" if nombres else (imp.ERROR_IMPRESORAS or imp.ERROR_DIRECTA or "No se encontraron impresoras."),
                 "papeles": list(imp.PAPELES), "papel": papel, "color": color,
                 "lados": guardado.get("lados", "no")}
@@ -1466,6 +1504,7 @@ class Api:
         import config
         import pdf_impresion as imp
         cfg = config.cargar()
+        self._ajustes_modulos(cfg)
         op = imp.Opciones()
         op.impresora = o.get("impresora") or None
         op.copias = max(1, min(999, int(o.get("copias") or 1)))
@@ -1768,7 +1807,7 @@ class Api:
         "web_letra": ("normal", "grande", "muy_grande"), "web_contraste": bool, "web_compacto": bool, "web_novedades": str,
         "web_residente": bool, "no_buscar_blancas": bool, "web_buscar_actualizaciones": bool,
         "web_rendimiento": ("auto", "ligero", "completo"), "web_usar_clasico": bool, "web_aviso_lento": bool,
-        "web_gpu_alta": bool, "web_aviso_gpu": bool,
+        "web_gpu_alta": bool, "web_aviso_gpu": bool, "impresoras_solo_bn": list,
     }
 
     def config_leer(self):
@@ -1808,6 +1847,10 @@ class Api:
                 return {"error": "valor no válido"}
         elif tipo is bool:
             valor = bool(valor)
+        elif tipo is list:
+            if not isinstance(valor, list):
+                return {"error": "valor no válido"}
+            valor = [str(x) for x in valor][:30]
         elif tipo is int:
             try:
                 valor = max(0, min(30, int(valor)))
@@ -2301,6 +2344,7 @@ class Api:
         if not rutas:
             return {"error": "Agrega archivos."}
         cfg = config.cargar()
+        self._ajustes_modulos(cfg)
         sens = "cualquiera" if cfg.get("sensibilidad_color") == "cualquiera" else "detalles"
         falso = Documento(None, doc=pymupdf.open(), nombre="varios")
         falso.doc.new_page()

@@ -933,7 +933,9 @@ def _devmode(impresora, op, horizontal, base=None, gris=None):
         dm.Orientation = 2 if horizontal else 1
         dm.Fields |= DM_ORIENTATION
         codigo = PAPELES[op.papel][1]
-        if codigo:
+        aceptados = papeles_de(impresora)
+        # 10.3: no se le fuerza Carta a una impresora que no la tiene (p. ej. la de etiquetas): se deja su papel
+        if codigo and (aceptados is None or codigo in aceptados) and not (es_etiquetas(impresora) and aceptados is None):
             dm.PaperSize = codigo
             dm.Fields |= DM_PAPERSIZE
         dm.Copies = 1
@@ -961,6 +963,37 @@ SOLO_BN = set()          # impresoras marcadas «usar siempre en blanco y negro�
 
 def solo_bn(impresora):
     return bool(impresora) and impresora in SOLO_BN
+
+
+import re as _re
+_ETIQUETAS = _re.compile(r"\bQL-|\bTD-\d|\bPT-[PE]?\d|label|etiquet|zebra|\bZ[DTP]\d|\bGK\d|\bTSC\b|dymo|\bXP-\d+B", _re.I)
+
+
+def es_etiquetas(impresora):
+    """Impresoras de etiquetas o de rollo (Brother QL/TD/PT, Zebra, Dymo, TSC…): no llevan hojas Carta."""
+    return bool(impresora) and bool(_ETIQUETAS.search(impresora))
+
+
+_PAPELES_IMPRESORA = {}
+
+
+def papeles_de(impresora):
+    """Los tamaños de papel que acepta el controlador (códigos DMPAPER), o None si no se puede saber."""
+    if impresora in _PAPELES_IMPRESORA:
+        return _PAPELES_IMPRESORA[impresora]
+    res = None
+    try:
+        import win32print
+        h = win32print.OpenPrinter(impresora)
+        try:
+            puerto = win32print.GetPrinter(h, 2)["pPortName"]
+        finally:
+            win32print.ClosePrinter(h)
+        res = set(int(x) for x in win32print.DeviceCapabilities(impresora, puerto, 2))   # DC_PAPERS
+    except Exception:
+        res = None
+    _PAPELES_IMPRESORA[impresora] = res
+    return res
 
 
 def dos_impresoras(op):

@@ -882,3 +882,8 @@ html.ligero .pag-hoja,html.ligero .mini{contain:layout paint}
 html.ligero{--panel:#FFFCF7;--vidrio:#FFFCF7}
 html.ligero[data-tema="oscuro"]{--panel:#1F2539;--vidrio:#1F2539}
 html.ligero .escalon{transition-duration:.12s!important;transition-delay:0s!important}
+/* 10.3 */
+.pi-etiqueta{margin-top:8px;background:rgba(240,166,58,.16)!important;color:#8A5300!important}
+.cf-bn{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.cf-chk{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer}.cf-chk input{width:16px;height:16px;accent-color:var(--morado)}
+.ta-barra.error i{background:var(--rojo)!important}

@@ -274,7 +274,12 @@ const Actualizacion = {
         const e = await api().estado_actualizacion();
         $("#ta-va").style.width = `${Math.round((e.avance || 0) * 100)}%`; $("#ta-txt").textContent = e.error || e.texto || "";
         if (e.estado === "bajando") { setTimeout(ver, 500); return; }
-        if (e.estado === "error") { b.disabled = false; b.textContent = "Reintentar"; return; }
+        if (e.estado === "error") { b.disabled = false; b.textContent = "Reintentar"; $(".ta-barra").classList.add("error");
+          if (!$("#ta-pagina")) { b.insertAdjacentHTML("afterend", '<button class="btn suave-barra" id="ta-pagina">Bajar desde la página</button>');
+            $("#ta-pagina").onclick = () => { api().pagina_actualizacion();
+              aviso("Baja «Lector-PDF-La-Goma.exe» y ábrelo con doble clic: se instala encima de esta versión", 7000); }; }
+          return; }
+        $(".ta-barra").classList.remove("error");
         b.disabled = false; b.textContent = "Reiniciar e instalar";
         b.onclick = async () => { const x = await api().instalar_actualizacion(); if (x.error) aviso(x.error, 4500); };
       };

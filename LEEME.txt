@@ -1,4 +1,16 @@
-LECTOR PDF LA GOMA — versión 10.2 (para la papelería)
+LECTOR PDF LA GOMA — versión 10.3 (para la papelería)
+NOVEDADES 10.3
+  • Impresoras «solo blanco y negro»: la ventana nueva no respetaba lo marcado en la 9.x y podía mandar
+    a color. Ya se respeta, y se marca en Configuración → Impresión.
+  • «Impresora de siempre» (Configuración → Impresión) ya manda: antes el panel abría con la última que
+    se usó. Si no eliges una, abre con la última usada para documentos.
+  • Impresoras de etiquetas (Brother QL, TD, PT, Zebra, Dymo…): el panel ya no abre solo en ellas aunque
+    sean la predeterminada de Windows, avisa si mandas un documento a una, y ya no se les fuerza el
+    papel Carta (se usa el rollo o la etiqueta que tengan).
+  • Las opciones de OCR y de dibujo en paralelo de la 9.x vuelven a aplicarse en la ventana nueva.
+  • Actualizar: si el antivirus tiene abierto el archivo recién bajado, se espera y se reintenta en lugar
+    de fallar; si aun así no se puede, dice la razón exacta y ofrece «Bajar desde la página».
+
 NOVEDADES 10.2
   • Tarjeta de video dedicada: el programa le pide a Windows y a Edge que dibujen la ventana con la
     tarjeta de alto rendimiento (NVIDIA, AMD…) en lugar del video de la tarjeta madre. Si aun así se

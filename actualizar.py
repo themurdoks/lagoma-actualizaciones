@@ -79,9 +79,32 @@ PAGINA = f"https://github.com/{REPO}/releases/latest"
 
 def _pedir(url, timeout=8):
     import urllib.request
-    req = urllib.request.Request(url, headers={"User-Agent": "LectorPDF-LaGoma",
-                                               "Accept": "application/vnd.github+json"})
+    cab = {"User-Agent": "LectorPDF-LaGoma"}
+    if "api.github.com" in url:                 # el .exe se pide como archivo, no como JSON de la API
+        cab["Accept"] = "application/vnd.github+json"
+    req = urllib.request.Request(url, headers=cab)
     return urllib.request.urlopen(req, timeout=timeout)
+
+
+def _mover(origen, destino):
+    """Deja el .exe bajado en su lugar. El antivirus suele revisar el archivo recién escrito y lo tiene
+    abierto unos segundos (Windows responde «acceso denegado» o «en uso»): se reintenta, y si el nombre
+    sigue ocupado (p. ej. por un intento anterior) se usa otro."""
+    import time
+    base, ext = os.path.splitext(destino)
+    nombres = [destino] + [f"{base} ({k}){ext}" for k in range(2, 6)]
+    ultimo = None
+    for intento in range(12):
+        for nombre in nombres:
+            try:
+                if os.path.exists(nombre):
+                    os.remove(nombre)
+                os.replace(origen, nombre)
+                return nombre
+            except OSError as ex:
+                ultimo = ex
+        time.sleep(0.7)
+    raise ultimo
 
 
 ASSET = "Lector-PDF-La-Goma.exe"
@@ -143,7 +166,7 @@ class Descarga:
             total = self.info.get("bytes") or 0
             h = hashlib.sha256()
             hecho = 0
-            with _pedir(self.info["url"], timeout=30) as r, open(parcial, "wb") as f:
+            with _pedir(self.info["url"], timeout=60) as r, open(parcial, "wb") as f:
                 while True:
                     bloque = r.read(256 * 1024)
                     if not bloque:
@@ -158,9 +181,16 @@ class Descarga:
                 raise RuntimeError("La descarga quedó incompleta. Revisa tu internet y vuelve a intentar.")
             if self.info.get("sha256") and h.hexdigest() != self.info["sha256"]:
                 raise RuntimeError("El archivo bajado no coincide con el publicado (se descartó por seguridad).")
-            os.replace(parcial, destino)
+            self.avance, self.texto = 1.0, "Revisando el archivo…"
+            destino = _mover(parcial, destino)
             self.exe, self.estado, self.texto, self.avance = destino, "listo", "Listo para instalar", 1.0
         except Exception as ex:
             self.estado = "error"
-            self.error = str(ex) if isinstance(ex, RuntimeError) else \
-                "No se pudo bajar la versión nueva. Revisa tu conexión a internet y vuelve a intentar."
+            if isinstance(ex, RuntimeError):
+                self.error = str(ex)
+            elif isinstance(ex, PermissionError) or getattr(ex, "winerror", None) in (5, 32):
+                self.error = ("Se bajó, pero Windows no dejó guardarlo (lo tiene abierto el antivirus). "
+                              f"Espera unos segundos y dale «Reintentar», o bájala desde la página. ({ex})")
+            else:
+                self.error = ("No se pudo bajar la versión nueva. Revisa tu conexión a internet y vuelve a "
+                              f"intentar, o bájala desde la página. ({type(ex).__name__}: {ex})")

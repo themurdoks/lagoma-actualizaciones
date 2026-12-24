@@ -35,6 +35,16 @@ let DATOS = null;
 const DOCS = [];          // {id, nombre, ruta, paginas, tamanos, impreso, zoom, modo, pag, scroll}
 let ACTIVO = null;        // documento activo, o null = Inicio
 
+/* 10.3: si la impresora elegida es de etiquetas (Brother QL, Zebra, Dymo…), se avisa junto a ella */
+function avisoEtiquetas(sel, imp, es, papel) {
+  const caja = sel.closest(".pi-impresora") || sel.parentElement;
+  let n = caja.nextElementSibling && caja.nextElementSibling.classList.contains("pi-etiqueta") ? caja.nextElementSibling : null;
+  if (!es) { if (n) n.remove(); return; }
+  if (!n) { n = document.createElement("div"); n.className = "pi-nitidez medio pi-etiqueta"; caja.after(n); }
+  n.textContent = `«${imp}» es de etiquetas: ${/Igual que el documento/.test(papel || "") ? "usa el tamaño del documento." : "una hoja Carta sale reducida al ancho de la etiqueta. Para documentos elige otra impresora."}`;
+}
+window.avisoEtiquetas = avisoEtiquetas;
+
 function aviso(t, ms = 2600) {
   const a = $("#aviso"); a.textContent = t; a.classList.add("ver");
   clearTimeout(aviso._t); aviso._t = setTimeout(() => a.classList.remove("ver"), ms);
@@ -745,6 +755,7 @@ const Impresion = {
   },
   marcarSoloBN() {      // impresora solo de blanco y negro: «Color» no aplica
     const imp = $("#pi-imp").value, solo = (this.ops.solo_bn || []).includes(imp);
+    avisoEtiquetas($("#pi-imp"), imp, (this.ops.etiquetas || []).includes(imp), $("#pi-papel").value);
     const bColor = document.querySelector('.seg[data-campo="color"] [data-v="color"]');
     bColor.disabled = solo; bColor.style.opacity = solo ? .4 : "";
     if (solo && this.o.color === "color") { this.o.color = "bn"; this.marcarSeg(document.querySelector('.seg[data-campo="color"]'), "bn"); }
@@ -848,7 +859,7 @@ $("#pi-mas").onclick = () => { $("#pi-copias").value = Math.min(999, (parseInt($
 $("#pi-copias").oninput = () => Impresion.preparar(450);
 $("#pi-rango").oninput = () => Impresion.preparar(450);
 $("#pi-imp").onchange = () => { Impresion.marcarSoloBN(); Impresion.preparar(0); };
-$("#pi-papel").onchange = () => Impresion.preparar(0);
+$("#pi-papel").onchange = () => { Impresion.marcarSoloBN(); Impresion.preparar(0); };
 $("#pi-boton").onclick = () => Impresion.imprimir();
 $("#pi-reversos").onclick = () => Impresion.reversos();
 $("#pi-pdf").onclick = () => Impresion.guardarPdf();

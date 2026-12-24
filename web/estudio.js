@@ -386,6 +386,8 @@ const CONF = {
       ${this.fila("Borrar los recientes", "Quita la lista de archivos recientes (también la de Windows)", '<button class="btn suave-barra" id="cf-borrar-rec">Borrar ahora</button>')}`;
     else if (this.sec === "imprimir") h = `<h3 class="tit">Impresión</h3>
       ${this.fila("Impresora de siempre", "Con la que abre el panel Imprimir", `<select class="pi-sel" data-k="impresora_pred"><option value="">La predeterminada de Windows</option>${this.r.impresoras.map(n => `<option ${n === c.impresora_pred ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`)}
+      ${this.r.impresoras.length ? this.fila("Solo blanco y negro", "Impresoras que no tienen color (o que no quieres que gasten tinta de color)",
+        `<div class="cf-bn">${this.r.impresoras.map(n => `<label class="cf-chk"><input type="checkbox" data-bn="${esc(n)}" ${(c.impresoras_solo_bn || []).includes(n) ? "checked" : ""}> ${esc(n)}</label>`).join("")}</div>`) : ""}
       ${this.fila("Papel", "", `<select class="pi-sel" data-k="papel_pred">${this.r.papeles.map(p => `<option ${p === c.papel_pred ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>`)}
       ${this.fila("Color", "", `<select class="pi-sel" data-k="color_pred">${["Todo a color", "Todo en blanco y negro", "Automático (detectar páginas a color)"].map(p => `<option ${p === c.color_pred ? "selected" : ""}>${p}</option>`).join("")}</select>`)}
       ${this.fila("Calidad", "", `<select class="pi-sel" data-k="calidad_pred">${["Borrador (150 ppp)", "Normal (300 ppp)", "Alta (600 ppp)"].map(p => `<option ${p === c.calidad_pred ? "selected" : ""}>${p}</option>`).join("")}</select>`)}
@@ -399,6 +401,8 @@ const CONF = {
     cont.classList.remove("entra"); cont.innerHTML = h; void cont.offsetWidth; cont.classList.add("entra");
     cont.querySelectorAll("input[data-k]").forEach(i => i.onchange = () => this.poner(i.dataset.k, i.checked));
     cont.querySelectorAll("select[data-k]").forEach(i => i.onchange = () => this.poner(i.dataset.k, i.value));
+    cont.querySelectorAll("input[data-bn]").forEach(i => i.onchange = () =>
+      this.poner("impresoras_solo_bn", [...cont.querySelectorAll("input[data-bn]:checked")].map(x => x.dataset.bn)));
     cont.querySelectorAll(".cf-tema").forEach(b => b.onclick = () => { cont.querySelectorAll(".cf-tema").forEach(x => x.classList.toggle("sel", x === b));
       this.poner("web_tema", b.dataset.tema); aplicarTema(b.dataset.tema, true); });
     if ($("#cf-borrar-rec")) $("#cf-borrar-rec").onclick = async () => { await api().borrar_recientes(); aviso("✓ Se borraron los recientes"); };
