@@ -98,8 +98,31 @@ const Medicion = {
       <div class="md-fila"><span>De la caché del navegador</span><b>${deCache} de ${res.length}</b></div>
       <div class="md-fila"><span>Modo clásico escondido</span><b>${r.clasico ? "abierto" : "no (ahorra memoria)"}</b></div>
       <div class="md-fila"><span>Modo de dibujo</span><b>${Rendimiento.ligero ? "ligero" : "completo"} · ${esc(Rendimiento.gpu)}</b></div>
+      ${await diagHtml()}
       <div class="md-et">Dibujar en Python (último)</div><div class="md-lista">${px}</div>
       <div class="md-et">Hasta verse en pantalla</div><div class="md-lista">${js}</div>`;
   },
 };
 window.Medicion = Medicion;
+
+/* 10.7.1: el desglose del arranque, para saber qué parte es la lenta en cada computadora */
+function diagInforme() {
+  const D = Diag;
+  return { marcas: D.marcas, lentas: D.lentas, largas: { n: D.largas.n, ms: Math.round(D.largas.ms), max: Math.round(D.largas.max) },
+    ligero: !!(window.Rendimiento && Rendimiento.ligero), gpu: window.Rendimiento ? String(Rendimiento.gpu || "") : "" };
+}
+async function diagHtml() {
+  const D = Diag;
+  let py = null; try { py = await api().arranque_detalle(); } catch (e) { py = null; }
+  if (!py || !py.proceso) return "";
+  const m = D.marcas, s = (a, b) => (a && b ? ((b - a) / 1000).toFixed(1) + " s" : "—");
+  const ms = k => (k ? k * 1000 : 0);
+  const filas = [["Windows abre el programa", s(ms(py.proceso), ms(py.python))], ["Python prepara la ventana", s(ms(py.python), ms(py.ventana))],
+    ["Edge (WebView2) carga la página", s(ms(py.ventana), m.empezar)], ["Datos del Inicio", s(m.empezar, m.datos)],
+    ["Dibujar el Inicio", s(m.datos, m.inicio)], ["Total hasta verse", s(ms(py.proceso), m.listo)]];
+  const lentas = D.lentas.slice().sort((a, b) => b[1] - a[1]).slice(0, 6)
+    .map(([n, d, t]) => `<span>${esc(n)} <b>${d} ms</b> <i>(a los ${t} s)</i></span>`).join("") || "<span>ninguna</span>";
+  return `<div class="md-et">Arranque</div>${filas.map(([a, b]) => `<div class="md-fila"><span>${a}</span><b>${b}</b></div>`).join("")}
+    <div class="md-fila"><span>Trabas de la ventana (3 min)</span><b class="${D.largas.ms > 3000 ? "mal" : ""}">${D.largas.n} · ${(D.largas.ms / 1000).toFixed(1)} s · máx ${Math.round(D.largas.max)} ms</b></div>
+    <div class="md-et">Llamadas lentas a Python</div><div class="md-lista">${lentas}</div>`;
+}

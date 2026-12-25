@@ -18,6 +18,17 @@ import threading
 import time
 
 T0 = time.time()
+FASES = {}            # 10.7.1: momentos del arranque (diagnóstico, Ctrl+Mayús+D)
+
+
+def _hilo_bajo():
+    """Baja la prioridad del hilo actual (tareas de fondo: que no le quiten procesador a la ventana)."""
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+            ctypes.windll.kernel32.SetThreadPriority(ctypes.windll.kernel32.GetCurrentThread(), -2)
+        except Exception:
+            pass
 BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 PERFIL = os.path.join(os.path.expanduser("~"), ".lector_pdf_plus")
 PERFIL_9 = os.path.join(os.path.expanduser("~"), ".lector_pdf_plus")
@@ -2502,6 +2513,7 @@ class Api:
             self._t_abrir = time.time() - T0
         # beta 9: el modo clásico ya NO se prepara escondido: arranca solo cuando se pide (ahorra ~100 MB)
         def rastros():                     # como la 9.x: borra lo viejo de los clientes (miniaturas, recientes…)
+            _hilo_bajo()
             try:
                 import config
                 import seguridad
@@ -2510,9 +2522,35 @@ class Api:
                     seguridad.limpiar_rastros(dias)
             except Exception:
                 pass
-        threading.Timer(8.0, rastros).start()
-        threading.Timer(25.0, limpiar_actualizaciones).start()
+        threading.Timer(45.0, rastros).start()             # 10.7.1: más tarde y con prioridad baja
+        threading.Timer(90.0, limpiar_actualizaciones).start()
         return round(self._t_abrir, 2)
+
+    def arranque_detalle(self):
+        """10.7.1: los momentos del arranque en segundos de época (el navegador pone los suyos)."""
+        try:
+            import arranque
+            proceso = arranque._creacion_proceso() or T0
+        except Exception:
+            proceso = T0
+        return {"proceso": proceso, "python": T0, "ventana": FASES.get("ventana"), "cargada": FASES.get("cargada")}
+
+    def guardar_diagnostico(self, js):
+        """10.7.1: guarda el diagnóstico de los últimos 5 arranques en el perfil."""
+        try:
+            ruta = os.path.join(PERFIL, "diagnostico_arranque.json")
+            lista = []
+            if os.path.exists(ruta):
+                with open(ruta, encoding="utf-8") as f:
+                    lista = json.load(f)
+            import instalador
+            lista = (lista + [{"version": instalador.VERSION, "fecha": time.strftime("%Y-%m-%d %H:%M"),
+                               "python": self.arranque_detalle(), "navegador": js}])[-5:]
+            with open(ruta, "w", encoding="utf-8") as f:
+                json.dump(lista, f, ensure_ascii=False, indent=1)
+        except Exception:
+            pass
+        return True
 
     def video(self):
         t = tarjetas_video()
@@ -2627,6 +2665,7 @@ def limpiar_actualizaciones():
     """10.6.2: borra lo que dejaron las actualizaciones (antes solo lo ofrecía el modo clásico): los .exe
     bajados, las carpetas de versiones anteriores y los restos de una instalación a medias. Solo corre
     desde la copia instalada, y nunca toca la versión en uso."""
+    _hilo_bajo()
     try:
         import re
         import shutil
@@ -2869,6 +2908,7 @@ def main():
         instancia.Servidor(recibir, instalador.VERSION, sock=puerto)
 
     def al_cargar():
+        FASES["cargada"] = time.time()
         try:
             ventana.dom  # noqa: B018  (inicializa)
             from webview.dom import DOMEventHandler
@@ -2913,6 +2953,7 @@ def main():
         ventana.events.closing += al_cerrar
     except Exception:
         pass
+    FASES["ventana"] = time.time()
     webview.start(gui="edgechromium" if sys.platform.startswith("win") else None, private_mode=False,
                   storage_path=os.path.join(PERFIL, "webview"))
 

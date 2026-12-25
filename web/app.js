@@ -2,7 +2,31 @@
    lo hace Python; aquí solo se acomoda y se anima. */
 "use strict";
 const $ = s => document.querySelector(s);
-const api = () => window.pywebview.api;
+/* 10.7.1: diagnóstico de arranque (Ctrl+Mayús+D). Mide los primeros 3 minutos: cuánto tardan las llamadas a
+   Python y cuántas veces se trabó la ventana (tareas largas del navegador). No cambia nada de lo que hace el programa. */
+const Diag = { marcas: {}, lentas: [], largas: { n: 0, ms: 0, max: 0 }, proxy: null, _a: null,
+  marca(k) { this.marcas[k] = Date.now(); } };
+try {
+  new PerformanceObserver(l => { if (performance.now() > 180000) return;
+    for (const e of l.getEntries()) { Diag.largas.n++; Diag.largas.ms += e.duration; Diag.largas.max = Math.max(Diag.largas.max, e.duration); } })
+    .observe({ type: "longtask", buffered: true });
+} catch (e) { /* sin PerformanceObserver: no se mide */ }
+const api = () => {
+  const a = window.pywebview.api;
+  if (Diag._a !== a) {
+    Diag._a = a;
+    Diag.proxy = new Proxy(a, { get(o, k) {
+      const f = o[k]; if (typeof f !== "function") return f;
+      return (...args) => {
+        const t = performance.now(), p = f.apply(o, args);
+        if (p && p.then && t < 180000) p.then(() => { const d = performance.now() - t;
+          if (d > 300 && Diag.lentas.length < 40) Diag.lentas.push([String(k), Math.round(d), Math.round(t / 100) / 10]); }, () => {});
+        return p;
+      };
+    } });
+  }
+  return Diag.proxy;
+};
 const esperar = ms => new Promise(r => setTimeout(r, ms));
 
 /* ------------------------------------------------------------------ íconos (trazos sencillos) */
@@ -76,6 +100,7 @@ window.aplicarTema = aplicarTema;
 /* ------------------------------------------------------------------ inicio */
 async function cargarInicio() {
   DATOS = await api().datos_inicio();
+  Diag.marca("datos");
   const d = DATOS;
   aplicarColores(d.acento, d.fondo_visor);
   aplicarTema(d.tema, false); document.body.classList.toggle("sin-anim", d.animaciones === false);
@@ -983,17 +1008,21 @@ const Temporada = {
 
 /* ------------------------------------------------------------------ arranque */
 async function empezar() {
+  Diag.marca("empezar");
   try { URLP = await api().url_paginas(); } catch (e) { URLP = null; }
   Anotar.armar();
   await cargarInicio();
+  Diag.marca("inicio");
   const t = await api().listo();
+  Diag.marca("listo");
+  setTimeout(() => { try { api().guardar_diagnostico(window.diagInforme ? diagInforme() : {}); } catch (e) {} }, 60000);
   $("#m-abrir").textContent = `${t.toFixed(1)} s`;
   const est = await api().estado_instalacion();
   if (est.exe && est.windows && !est.instalada) $("#btn-instalar").hidden = false;
   // 10.1: la memoria se mide solo con el Inicio a la vista y cada 20 s (contar los procesos cuesta en una PC vieja)
   const mem = async () => { if (document.hidden || ACTIVO) return; const m = await api().memoria();
     $("#m-prog").textContent = `${m.programa} MB`; $("#m-edge").textContent = m.edge ? `${m.edge} MB` : "—"; };
-  setTimeout(mem, 4000); setInterval(mem, 20000);
+  setTimeout(mem, 10000); setInterval(mem, 30000);
   if (window.alArrancar) alArrancar(t);
 }
 if (window.pywebview && window.pywebview.api) empezar();

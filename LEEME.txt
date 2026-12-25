@@ -1,4 +1,10 @@
-LECTOR PDF LA GOMA — versión 10.7 (para la papelería)
+LECTOR PDF LA GOMA — versión 10.7.1 (para la papelería)
+NOVEDADES 10.7.1
+  • Al abrir, el trabajo de fondo espera más y va con prioridad baja (borrar rastros, limpiar
+    actualizaciones, buscar versión nueva, revisar la tarjeta de video), para que la ventana responda antes.
+  • Diagnóstico del arranque en Configuración › Acerca de (o Ctrl+Mayús+D): dice qué parte tarda al abrir
+    en esta computadora y si la ventana se traba en los primeros minutos.
+
 NOVEDADES 10.7
   • Configuración › Apariencia › Color de acento: morado (el de siempre), azul, verde, naranja o rosa.
     Cambia botones, selecciones e íconos; el rojo del logo no cambia.

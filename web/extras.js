@@ -305,7 +305,7 @@ window.despertar = () => { cargarInicio(); };
   cargarInicio = async function () {
     await ci();
     try { const r = await api().config_leer(); DATOS.residente = !!r.cfg.web_residente; } catch (e) { /* */ }
-    if (una) { una = false; if (DATOS.buscar_act !== false) setTimeout(() => Actualizacion.buscar(false), 6000);
+    if (una) { una = false; if (DATOS.buscar_act !== false) setTimeout(() => Actualizacion.buscar(false), 20000);
       if (DATOS.actualizado) setTimeout(() => aviso(`✓ Ya tienes la versión ${DATOS.version || "nueva"} · tus impresoras y ajustes siguen igual`, 5000), 1500); }
   };
 })();
@@ -314,7 +314,7 @@ window.despertar = () => { cargarInicio(); };
 window.alArrancar = t => {
   // la configuración manda sobre lo guardado en el navegador
   if (DATOS && DATOS.rendimiento && DATOS.rendimiento !== Rendimiento.pref) Rendimiento.poner(DATOS.rendimiento);
-  setTimeout(() => Video.revisar(), 2500);
+  setTimeout(() => Video.revisar(), 15000);
   if (!(t > 5) || !DATOS || DATOS.residente || DATOS.aviso_lento === false || ACTIVO) return;
   if ($("#t-lento")) return;
   const c = document.createElement("div"); c.id = "t-lento"; c.className = "t-act t-lento vidrio";

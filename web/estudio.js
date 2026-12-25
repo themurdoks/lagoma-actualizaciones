@@ -411,6 +411,7 @@ const CONF = {
     else h = `<h3 class="tit">Lector PDF La Goma</h3>
       <div class="cf-acerca"><div><small>Versión</small><b>${esc(this.r.version)}</b></div><div><small>Tardó en abrir</small><b>${$("#m-abrir").textContent}</b></div>
         <div><small>Memoria</small><b>${$("#m-prog").textContent} + ${$("#m-edge").textContent}</b></div></div>
+      ${this.fila("Diagnóstico del arranque", "Qué parte tarda al abrir en esta computadora (también con Ctrl+Mayús+D)", `<button class="btn suave" id="cf-diag">Ver</button>`)}
       <p class="cf-txt">Hecho para el mostrador de Papelería La Goma. Todas las opciones están aquí; el modo clásico (la ventana de la 9.x) solo queda de respaldo y se quitará en la versión 11.</p>`;
     cont.classList.remove("entra"); cont.innerHTML = h; void cont.offsetWidth; cont.classList.add("entra");
     cont.querySelectorAll("input[data-k]").forEach(i => i.onchange = () => this.poner(i.dataset.k, i.checked));
@@ -424,6 +425,7 @@ const CONF = {
     cont.querySelectorAll(".cf-tema").forEach(b => b.onclick = () => { cont.querySelectorAll(".cf-tema").forEach(x => x.classList.toggle("sel", x === b));
       this.poner("web_tema", b.dataset.tema); aplicarTema(b.dataset.tema, true); });
     if ($("#cf-borrar-rec")) $("#cf-borrar-rec").onclick = async () => { await api().borrar_recientes(); aviso("✓ Se borraron los recientes"); };
+    if ($("#cf-diag")) $("#cf-diag").onclick = () => { Estudio.cerrar(); Medicion.abrir(); };
     if ($("#cf-clasica")) $("#cf-clasica").onclick = () => { api().abrir_clasico(null); aviso("Abriendo el modo clásico…"); };
   },
   async poner(k, v) {
