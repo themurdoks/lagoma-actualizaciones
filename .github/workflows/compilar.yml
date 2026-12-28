@@ -55,8 +55,8 @@ jobs:
         run: |
           cp "dist/Lector PDF La Goma.exe" "Lector-PDF-La-Goma.exe"
           mv "dist/carpeta_programa/lanzador_instalado.exe" "dist/carpeta_programa/Lector PDF La Goma.exe"
-          mv "dist/carpeta_programa" "dist/Lector PDF La Goma"
-          (cd dist && 7z a -tzip -mx=5 ../Lector-PDF-La-Goma.zip "Lector PDF La Goma" > /dev/null)
+          mv "dist/carpeta_programa" "dist/Lector PDF La Goma - programa"
+          (cd dist && 7z a -tzip -mx=5 ../Lector-PDF-La-Goma.zip "Lector PDF La Goma - programa" > /dev/null)
           ls -la Lector-PDF-La-Goma.exe Lector-PDF-La-Goma.zip
           python herramientas/notas_version.py "${{ steps.v.outputs.version }}" notas.md
           cat notas.md
