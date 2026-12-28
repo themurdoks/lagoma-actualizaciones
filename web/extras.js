@@ -320,13 +320,11 @@ window.alArrancar = t => {
   const c = document.createElement("div"); c.id = "t-lento"; c.className = "t-act t-lento vidrio";
   c.innerHTML = `${icono("estrella", 22)}<div><b>Tardó ${t.toFixed(1)} s en abrir</b>
     <small>En esta computadora conviene que se quede lista: al cerrar se esconde y la siguiente vez abre al instante (también al prender Windows).</small>
-    <div class="tb-bot"><button class="btn rojo" id="tl-si">Quedarse lista</button><button class="btn suave-barra" id="tl-clasico">Usar el modo clásico</button>
+    <div class="tb-bot"><button class="btn rojo" id="tl-si">Quedarse lista</button>
     <button class="link" id="tl-no">No volver a avisar</button></div></div>`;
   document.body.appendChild(c);
   $("#tl-si").onclick = async () => { await api().config_poner("web_residente", true); DATOS.residente = true; c.remove();
     aviso("Listo: al cerrar se queda lista y abre al instante · se cambia en Configuración › Acerca", 5000); };
-  $("#tl-clasico").onclick = async () => { await api().config_poner("web_usar_clasico", true); c.remove();
-    aviso("La próxima vez abrirá en modo clásico · se cambia en Configuración › Vista y accesibilidad", 5000); };
   $("#tl-no").onclick = () => { api().config_poner("web_aviso_lento", false); c.remove(); };
 };
 

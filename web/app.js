@@ -77,7 +77,7 @@ function aviso(t, ms = 2600) {
 }
 
 /* ------------------------------------------------------------------ tema claro / oscuro (beta 7) */
-const Tema = { elegido: "auto", actual: "claro" };
+const Tema = { elegido: "auto", actual: "claro", horas: [7, 19] };   // 11.0: horas de «Según la hora»
 /* 10.7: color de acento y fondo del visor (Configuración › Apariencia) */
 function aplicarColores(acento, fondo) {
   const r = document.documentElement;
@@ -87,7 +87,8 @@ function aplicarColores(acento, fondo) {
 function aplicarTema(t, animar) {
   Tema.elegido = t || "auto";
   const h = new Date().getHours();
-  const oscuro = t === "oscuro" || (t === "hora" && (h < 7 || h >= 19)) || ((!t || t === "auto") && matchMedia("(prefers-color-scheme: dark)").matches);
+  const [hd, hn] = Tema.horas, deDia = hd <= hn ? (h >= hd && h < hn) : (h >= hd || h < hn);
+  const oscuro = t === "oscuro" || (t === "hora" && !deDia) || ((!t || t === "auto") && matchMedia("(prefers-color-scheme: dark)").matches);
   const nuevo = oscuro ? "oscuro" : "claro";
   if (nuevo === Tema.actual && document.documentElement.dataset.tema === nuevo) return;
   if (animar) { document.body.classList.add("cambiando-tema"); setTimeout(() => document.body.classList.remove("cambiando-tema"), 650); }
@@ -105,6 +106,8 @@ async function cargarInicio() {
   Diag.marca("datos");
   const d = DATOS;
   aplicarColores(d.acento, d.fondo_visor);
+  if (d.hora_dia !== undefined) Tema.horas = [d.hora_dia, d.hora_noche];
+  document.body.classList.toggle("sin-minis", d.miniaturas === false);
   aplicarTema(d.tema, false); document.body.classList.toggle("sin-anim", d.animaciones === false);
   Cristal.decidir(d.cristal !== false);
   if (d.tono && Tema.actual !== "oscuro") document.documentElement.style.setProperty("--tono", d.tono);
@@ -165,10 +168,7 @@ async function hacerTarea(clave) {
   }
   if (Herr.tiene(clave)) { Herr.abrir(clave); return; }                                                   // beta 3
   if (["fotosdoc", "credencial", "config", "historial", "paginas", "guia"].includes(clave)) { Estudio.abrir(clave); return; }  // beta 6-7
-  const ruta = ACTIVO && clave === "imprimir" ? ACTIVO.ruta : null;
-  api().tarea(clave, ruta);
-  const t = (DATOS.tareas.find(x => x.clave === clave) || {}).nombre || clave;
-  aviso(`Abriendo «${t}» en el modo clásico…`, 3800);
+  aviso("Esa tarea no está disponible", 3000);              // 11.0: ya no hay modo clásico
 }
 
 /* ------------------------------------------------------------------ pestañas */
@@ -203,7 +203,7 @@ function mostrar(doc) {
 
 function nuevoDocumento(info) {
   let d = DOCS.find(x => x.id === info.id);
-  if (!d) { d = Object.assign({ modo: "ancho", zoom: 1, pag: 0, scroll: 0 }, info); DOCS.push(d); }
+  if (!d) { d = Object.assign({ modo: (DATOS && DATOS.zoom_inicial) || "ancho", zoom: 1, pag: 0, scroll: 0 }, info); DOCS.push(d); }
   mostrar(d); return d;
 }
 window.nuevoDocumento = nuevoDocumento;
@@ -230,9 +230,8 @@ async function abrirRutas(rutas) {
     if (info.word) { words.push(info.ruta); continue; }
     if (info.clave) { info = await abrirConClave(info); if (!info) continue; }
     if (info.error) { errorAbrir(info.nombre, info.error); continue; }
-    if (info.clasico) { aviso(`«${info.nombre}» se abre en el modo clásico`, 3500); continue; }
     let d = DOCS.find(x => x.id === info.id);
-    if (!d) { d = Object.assign({ modo: "ancho", zoom: 1, pag: 0, scroll: 0 }, info); DOCS.push(d); if (window.alAbrir) setTimeout(() => alAbrir(d), 0); }
+    if (!d) { d = Object.assign({ modo: (DATOS && DATOS.zoom_inicial) || "ancho", zoom: 1, pag: 0, scroll: 0 }, info); DOCS.push(d); if (window.alAbrir) setTimeout(() => alAbrir(d), 0); }
     ultimo = d;
   }
   if (ultimo) mostrar(ultimo);
@@ -247,11 +246,10 @@ async function abrirDialogo() {
     if (res[k].clave) { const r2 = await abrirConClave(res[k]); if (!r2) { res[k] = {}; continue; } res[k] = r2; }
   }
   for (const info of res) {
-    if (!info.id && !info.error && !info.clasico) continue;
+    if (!info.id && !info.error) continue;
     if (info.error) { errorAbrir(info.nombre, info.error); continue; }
-    if (info.clasico) continue;
     if (info.word) { Herr.abrir("convertir", { rutas: [info.ruta] }); continue; }
-    if (!DOCS.find(x => x.id === info.id)) { const d = Object.assign({ modo: "ancho", zoom: 1, pag: 0, scroll: 0 }, info); DOCS.push(d);
+    if (!DOCS.find(x => x.id === info.id)) { const d = Object.assign({ modo: (DATOS && DATOS.zoom_inicial) || "ancho", zoom: 1, pag: 0, scroll: 0 }, info); DOCS.push(d);
       if (window.alAbrir) setTimeout(() => alAbrir(d), 0); }
   }
   const ult = res.filter(r => r.id).pop();
@@ -528,7 +526,6 @@ const Paleta = {
     const extra = [
       { clave: "_abrir", nombre: "Abrir un archivo…", desc: "PDF o fotos (Ctrl+O)", icono: "archivo", color: "organizar" },
       { clave: "_inicio", nombre: "Ir al Inicio", desc: "Saludo, recientes y el ticket del día", icono: "casa", color: "ocr" },
-      { clave: "_clasico", nombre: "Abrir el modo clásico", desc: "La ventana de siempre, con todas las herramientas", icono: "ventana", color: "comentar" },
       { clave: "config", nombre: "Configuración", desc: "Tema, decoración, privacidad e impresión", icono: "ajustar", color: "ocr" },
       { clave: "historial", nombre: "Historial de impresiones", desc: "Qué se imprimió, cuántas hojas, exportar a Excel", icono: "imprimir", color: "organizar" },
       { clave: "ocr", nombre: "Leer texto (OCR)", desc: "Hacer buscable un escaneado o copiar el texto de una página", icono: "ocr", color: "ocr" },
@@ -564,7 +561,6 @@ const Paleta = {
     else if (t.clave === "_resaltar" || t.clave === "_nota") { if (ACTIVO) Anotar.poner(t.clave.slice(1)); else aviso("Primero abre un PDF"); }
     else if (t.clave === "_novedades") Novedades.abrir();
     else if (t.clave === "_tema") { const nt = Tema.actual === "oscuro" ? "claro" : "oscuro"; aplicarTema(nt, true); api().config_poner("web_tema", nt); }
-    else if (t.clave === "_clasico") { api().abrir_clasico(ACTIVO ? ACTIVO.ruta : null); aviso("Abriendo el modo clásico…"); }
     else hacerTarea(t.clave);
   },
 };
@@ -584,9 +580,7 @@ $("#btn-mas").onclick = e => {
   const m = $("#menu-mas");
   if (!m.hidden) { m.hidden = true; return; }
   m.innerHTML = `<button data-a="abrir">Abrir un archivo…  <kbd style="float:right">Ctrl O</kbd></button>
-    <button data-a="clasico">Abrir el modo clásico</button>
     ${ACTIVO ? '<button data-a="guardar">Guardar  <kbd style="float:right">Ctrl S</kbd></button><button data-a="como">Guardar como…  <kbd style="float:right">Ctrl Mayús S</kbd></button><button data-a="deshacer">Deshacer  <kbd style="float:right">Ctrl Z</kbd></button><hr>' : ""}
-    ${ACTIVO ? '<button data-a="clasico-doc">Abrir este archivo en el modo clásico</button>' : ""}
     <hr><button data-a="config">Configuración</button><button data-a="historial">Historial de impresiones</button>
     <button data-a="tema">${Tema.actual === "oscuro" ? "☀ Tema claro" : "☾ Tema oscuro"}</button>
     <hr><button data-a="beta">Acerca de Lector PDF La Goma</button>`;
@@ -595,8 +589,6 @@ $("#btn-mas").onclick = e => {
     m.hidden = true;
     const a = b.dataset.a;
     if (a === "abrir") abrirDialogo();
-    else if (a === "clasico") api().abrir_clasico(null);
-    else if (a === "clasico-doc") api().abrir_clasico(ACTIVO.ruta);
     else if (a === "guardar") guardar(ACTIVO);
     else if (a === "como") guardar(ACTIVO, true);
     else if (a === "deshacer") deshacer();
@@ -609,7 +601,6 @@ document.addEventListener("click", () => { $("#menu-mas").hidden = true; });
 $("#ir-inicio").onclick = () => mostrar(null);
 $("#btn-imprimir").onclick = () => hacerTarea("imprimir");
 $("#btn-guardar").onclick = () => guardar(ACTIVO);
-$("#btn-clasico").onclick = () => { api().abrir_clasico(null); aviso("Abriendo el modo clásico…"); };
 $("#btn-instalar").onclick = async () => {
   aviso("Instalando…", 8000);
   const r = await api().instalar();
@@ -676,7 +667,7 @@ const Impresion = {
   async abrir() {
     if (!ACTIVO) return;
     if (this.abierto) { this.cerrar(); return; }
-    this.doc = ACTIVO; this.abierto = true;
+    this.doc = ACTIVO; this.abierto = true; this._dosAuto = false;
     $("#pi-doc").textContent = ACTIVO.nombre;
     $("#pi-esta").textContent = `Esta (${(ACTIVO.pag || 0) + 1})`;
     $("#pi-voltear").hidden = true;
@@ -794,7 +785,9 @@ const Impresion = {
     const imp = $("#pi-imp").value, otras = (this.ops.impresoras || []).filter(n => n !== imp && !(this.ops.etiquetas || []).includes(n));
     const ver = this.o && this.o.color === "auto" && otras.length > 0 && this.o.lados !== "manual";
     $("#pi-dos").hidden = !ver;
-    const sel = $("#pi-imp-bn"), antes = sel.value || (this.ops.solo_bn || []).find(n => otras.includes(n)) || otras[0];
+    const fija = otras.includes(this.ops.bn_pred) ? this.ops.bn_pred : "";        // 11.0: impresora fija para B/N
+    if (fija && ver && !this._dosAuto) { this._dosAuto = true; $("#pi-dos-si").checked = true; }
+    const sel = $("#pi-imp-bn"), antes = sel.value || fija || (this.ops.solo_bn || []).find(n => otras.includes(n)) || otras[0];
     sel.innerHTML = otras.map(n => `<option ${n === antes ? "selected" : ""}>${esc(n)}</option>`).join("");
     sel.hidden = !$("#pi-dos-si").checked;
     $("#pi-props").textContent = this.ajustadas && this.ajustadas.has(imp) ? "Propiedades de la impresora ✓ (ajustadas)" : "Propiedades de la impresora…";
@@ -880,8 +873,10 @@ const Impresion = {
     const h = this.listo ? this.listo.hojas : 0;
     this.boton(`<svg viewBox="0 0 24 24" width="22" height="22"><path d="M5 12.5l4.5 4.5L19 7.5" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg> ¡Listo! ${h} hoja${h === 1 ? "" : "s"} a la impresora`, "listo", true);
     const d = this.doc; d.impreso = ["", dato];
+    if (this.ops && this.ops.sonido) sonidoListo();                       // 11.0: sonido al terminar
+    const cerrar = !this.ops || this.ops.cerrar !== false;                // 11.0: dejar el panel abierto si se pidió
     setTimeout(() => {
-      this.cerrar();
+      if (cerrar) this.cerrar(); else this.preparar(0);
       if (ACTIVO === d) { pintarPestanas(); const ok_ = document.querySelector(".pest.activa .ok"); if (ok_) ok_.classList.add("pop");
         $("#impreso").hidden = false; $("#impreso").textContent = `✓ Impreso hoy ${dato}`; }
       aviso(`✓ Enviado a la impresora: ${d.nombre}`);
@@ -923,6 +918,19 @@ $("#pi-props").onclick = async () => {
   if (r.ajustada) Impresion.ajustadas.add(imp);
   Impresion.marcarDos(); if (r.ok) aviso("Listo: se usará lo que elegiste en las propiedades de esta impresora", 3500);
 };
+
+/* 11.0: «tilín» corto al terminar de mandar a imprimir (Configuración › Impresión) */
+function sonidoListo() {
+  try {
+    const ac = new (window.AudioContext || window.webkitAudioContext)(), t = ac.currentTime;
+    [[880, 0], [1318.5, .12]].forEach(([f, d]) => {
+      const o = ac.createOscillator(), g = ac.createGain(); o.type = "sine"; o.frequency.value = f;
+      g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(.18, t + d + .02); g.gain.exponentialRampToValueAtTime(.001, t + d + .45);
+      o.connect(g).connect(ac.destination); o.start(t + d); o.stop(t + d + .5);
+    });
+    setTimeout(() => ac.close(), 1200);
+  } catch (e) { /* sin audio */ }
+}
 
 /* ------------------------------------------------------------------ decoración del mes */
 const Temporada = {
@@ -1019,6 +1027,7 @@ async function empezar() {
   Diag.marca("inicio");
   const t = await api().listo();
   Diag.marca("listo");
+  try { const tr = await api().tarea_inicial(); if (tr) setTimeout(() => hacerTarea(tr), 300); } catch (e) { /* nada */ }   // 11.0
   setTimeout(() => { try { api().guardar_diagnostico(window.diagInforme ? diagInforme() : {}); } catch (e) {} }, 60000);
   $("#m-abrir").textContent = `${t.toFixed(1)} s`;
   const est = await api().estado_instalacion();

@@ -377,8 +377,11 @@ const CONF = {
   pintar() {
     const c = this.c, cont = $("#cf-cont"); let h = "";
     if (this.sec === "apariencia") h = `<h3 class="tit">Apariencia</h3>
-      <div class="cf-temas">${[["auto", "Automático", "Como Windows"], ["claro", "Claro", "Siempre claro"], ["oscuro", "Oscuro", "Siempre oscuro"], ["hora", "Según la hora", "Oscuro de 7 pm a 7 am"]]
+      <div class="cf-temas">${[["auto", "Automático", "Como Windows"], ["claro", "Claro", "Siempre claro"], ["oscuro", "Oscuro", "Siempre oscuro"], ["hora", "Según la hora", `Oscuro de ${horaTxt(c.tema_hora_noche ?? 19)} a ${horaTxt(c.tema_hora_dia ?? 7)}`]]
         .map(([v, t, d]) => `<button class="cf-tema ${c.web_tema === v ? "sel" : ""}" data-tema="${v}"><span class="cf-muestra ${v}"><i></i><i></i><i></i></span><b>${t}</b><small>${d}</small></button>`).join("")}</div>
+      ${this.fila("Horario de «Según la hora»", "A qué hora empieza el tema claro (día) y a qué hora el oscuro (noche)",
+        `<div class="cf-horas"><label>Día desde <select class="pi-sel" data-k="tema_hora_dia">${horasOpc(c.tema_hora_dia ?? 7)}</select></label>
+         <label>Noche desde <select class="pi-sel" data-k="tema_hora_noche">${horasOpc(c.tema_hora_noche ?? 19)}</select></label></div>`)}
       ${this.fila("Color de acento", "Botones, selecciones e íconos. El rojo del logo no cambia",
         `<div class="cf-colores">${[["morado", "#6D4AE0", "Morado"], ["azul", "#2563EB", "Azul"], ["verde", "#13976A", "Verde"], ["naranja", "#E2672A", "Naranja"], ["rosa", "#D23C86", "Rosa"]]
           .map(([v, col, t]) => `<button class="cf-color ${(c.web_acento || "morado") === v ? "sel" : ""}" data-acento="${v}" title="${t}"><i style="background:${col}"></i>${t}</button>`).join("")}</div>`)}
@@ -396,6 +399,10 @@ const CONF = {
       ${this.fila("Impresora de siempre", "Con la que abre el panel Imprimir", `<select class="pi-sel" data-k="impresora_pred"><option value="">La predeterminada de Windows</option>${this.r.impresoras.map(n => `<option ${n === c.impresora_pred ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`)}
       ${this.r.impresoras.length ? this.fila("Solo blanco y negro", "Impresoras que no tienen color (o que no quieres que gasten tinta de color)",
         `<div class="cf-bn">${this.r.impresoras.map(n => `<label class="cf-chk"><input type="checkbox" data-bn="${esc(n)}" ${(c.impresoras_solo_bn || []).includes(n) ? "checked" : ""}> ${esc(n)}</label>`).join("")}</div>`) : ""}
+      ${this.fila("Impresora para blanco y negro", "Con color en «Auto», las hojas sin color se mandan aquí (Automática: la elige el programa)", `<select class="pi-sel" data-k="impresora_bn_pred"><option value="">Automática</option>${this.r.impresoras.map(n => `<option ${n === c.impresora_bn_pred ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`)}
+      ${this.fila("Hoja", "Cómo se acomoda cada página en la hoja (forma Normal y Varias por hoja)", `<select class="pi-sel" data-k="orientacion_pred">${[["auto", "Automática (como venga cada página)"], ["vertical", "Siempre vertical"], ["horizontal", "Siempre horizontal"]].map(([v, t]) => `<option value="${v}" ${(c.orientacion_pred || "auto") === v ? "selected" : ""}>${t}</option>`).join("")}</select>`)}
+      ${this.fila("Cerrar el panel al terminar", "Al mandar a imprimir, el panel Imprimir se cierra solo", this.sw("cerrar_al_imprimir"))}
+      ${this.fila("Sonido al terminar", "Un «tilín» cuando las hojas ya se mandaron a la impresora", this.sw("sonido_imprimir"))}
       ${this.fila("Papel", "", `<select class="pi-sel" data-k="papel_pred">${this.r.papeles.map(p => `<option ${p === c.papel_pred ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>`)}
       ${this.fila("Color", "", `<select class="pi-sel" data-k="color_pred">${["Todo a color", "Todo en blanco y negro", "Automático (detectar páginas a color)"].map(p => `<option ${p === c.color_pred ? "selected" : ""}>${p}</option>`).join("")}</select>`)}
       ${this.fila("Calidad", "", `<select class="pi-sel" data-k="calidad_pred">${["Borrador (150 ppp)", "Normal (300 ppp)", "Alta (600 ppp)"].map(p => `<option ${p === c.calidad_pred ? "selected" : ""}>${p}</option>`).join("")}</select>`)}
@@ -413,7 +420,7 @@ const CONF = {
       <div class="cf-acerca"><div><small>Versión</small><b>${esc(this.r.version)}</b></div><div><small>Tardó en abrir</small><b>${$("#m-abrir").textContent}</b></div>
         <div><small>Memoria</small><b>${$("#m-prog").textContent} + ${$("#m-edge").textContent}</b></div></div>
       ${this.fila("Diagnóstico del arranque", "Qué parte tarda al abrir en esta computadora (también con Ctrl+Mayús+D)", `<button class="btn suave" id="cf-diag">Ver</button>`)}
-      <p class="cf-txt">Hecho para el mostrador de Papelería La Goma. Todas las opciones están aquí; el modo clásico (la ventana de la 9.x) solo queda de respaldo y se quitará en la versión 11.</p>`;
+      <p class="cf-txt">Hecho para el mostrador de Papelería La Goma. Desde la versión 11 todo vive en esta ventana.</p>`;
     cont.classList.remove("entra"); cont.innerHTML = h; void cont.offsetWidth; cont.classList.add("entra");
     cont.querySelectorAll("input[data-k]").forEach(i => i.onchange = () => this.poner(i.dataset.k, i.checked));
     cont.querySelectorAll("select[data-k]").forEach(i => i.onchange = () => this.poner(i.dataset.k, i.value));
@@ -427,13 +434,17 @@ const CONF = {
       this.poner("web_tema", b.dataset.tema); aplicarTema(b.dataset.tema, true); });
     if ($("#cf-borrar-rec")) $("#cf-borrar-rec").onclick = async () => { await api().borrar_recientes(); aviso("✓ Se borraron los recientes"); };
     if ($("#cf-diag")) $("#cf-diag").onclick = () => { Estudio.cerrar(); Medicion.abrir(); };
-    if ($("#cf-clasica")) $("#cf-clasica").onclick = () => { api().abrir_clasico(null); aviso("Abriendo el modo clásico…"); };
   },
   async poner(k, v) {
     const r = await api().config_poner(k, v); if (r.error) { aviso(r.error); return; }
     this.c[k] = r.valor;
     if (k === "web_animaciones") document.body.classList.toggle("sin-anim", !v);
     if (k === "temporada" || k === "modo_discreto") cargarInicio();
+    if (["impresora_pred", "impresora_bn_pred", "cerrar_al_imprimir", "sonido_imprimir", "papel_pred", "color_pred", "impresoras_solo_bn"].includes(k)) Impresion.ops = null;
+    if (k === "tema_hora_dia" || k === "tema_hora_noche") {
+      Tema.horas = [this.c.tema_hora_dia ?? 7, this.c.tema_hora_noche ?? 19]; if (DATOS) { DATOS.hora_dia = Tema.horas[0]; DATOS.hora_noche = Tema.horas[1]; }
+      aplicarTema(Tema.elegido, true); const m = document.querySelector('.cf-tema[data-tema="hora"] small');
+      if (m) m.textContent = `Oscuro de ${horaTxt(Tema.horas[1])} a ${horaTxt(Tema.horas[0])}`; }
     aviso("✓ Guardado", 1200);
   },
 };
@@ -470,5 +481,9 @@ const HIST = {
       || estadoVacio("buscar", "Todavía no hay nada aquí", "Aquí aparece cada impresión: archivo, impresora y cuántas hojas.");
   },
 };
+
+/* 11.0: horas para «Según la hora» */
+function horaTxt(h) { h = +h; return h === 0 ? "12 am" : h < 12 ? `${h} am` : h === 12 ? "12 pm" : `${h - 12} pm`; }
+function horasOpc(sel) { return Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${+sel === h ? "selected" : ""}>${horaTxt(h)}</option>`).join(""); }
 
 const ESTUDIOS = { fotosdoc: FD, credencial: CRED, config: CONF, historial: HIST };

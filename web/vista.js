@@ -218,15 +218,19 @@ document.addEventListener("pointerdown", () => document.documentElement.classLis
         `<div class="seg" data-campo="web_letra">${[["normal", "Normal"], ["grande", "Grande"], ["muy_grande", "Muy grande"]].map(([v, t]) => `<button data-v="${v}">${t}</button>`).join("")}</div>`)}
       ${this.fila("Alto contraste", "Colores fuertes, orillas marcadas y sin transparencias", this.sw("web_contraste"))}
       ${this.fila("Modo compacto", "Barra, miniaturas y paneles más chicos para pantallas pequeñas", this.sw("web_compacto"))}
+      ${this.fila("Tamaño de la página al abrir", "Cómo se ve un documento recién abierto (después se cambia con el botón de ajustar)",
+        `<select class="pi-sel" data-k="zoom_inicial">${[["ancho", "Ajustar al ancho"], ["pagina", "Página completa"]].map(([v, t]) => `<option value="${v}" ${(c.zoom_inicial || "ancho") === v ? "selected" : ""}>${t}</option>`).join("")}</select>`)}
+      ${this.fila("Mostrar las miniaturas", "La columna de páginas a la izquierda del documento", this.sw("mostrar_miniaturas"))}
+      ${this.fila("Abrir la ventana maximizada", "Ocupa toda la pantalla al abrir el programa", this.sw("abrir_maximizado"))}
       <h3 class="tit" style="margin-top:26px">Rendimiento</h3>
       ${this.fila("Modo de dibujo", `Ligero quita vidrio, desenfoques y animaciones: mucho más rápido en una PC sin tarjeta de video moderna.<br><small>Este equipo: ${esc(Rendimiento.gpu)}${Rendimiento.auto ? ` · en Automático se usa Ligero (${esc(Rendimiento.razon)})` : " · en Automático se usa Completo"}</small>`,
         `<div class="seg" data-campo="web_rendimiento">${[["auto", "Automático"], ["ligero", "Ligero"], ["completo", "Completo"]].map(([v, t]) => `<button data-v="${v}">${t}</button>`).join("")}</div>`)}
       ${this.fila("Usar la tarjeta de video dedicada", `Le pide a Windows y a Edge que dibujen con la de alto rendimiento (se aplica al volver a abrir).<br><small id="cf-tarjetas">Tarjetas: buscando…</small>`, this.sw("web_gpu_alta"))}
-      ${this.fila("Abrir siempre en modo clásico", "La ventana de la 9.x: es la más rápida en computadoras muy lentas (se aplica al volver a abrir)", this.sw("web_usar_clasico"))}
       ${this.fila("Qué hay de nuevo en la 10", "Volver a ver las tarjetas de bienvenida", '<button class="btn suave-barra" id="cf-nov">Ver</button>')}
       <p class="cf-txt">Con el teclado: Tab recorre los botones (se marca con un anillo morado), Ctrl+K busca cualquier función y Esc cierra lo que esté abierto.</p>`;
     void cont.offsetWidth; cont.classList.add("entra");
     cont.querySelectorAll("input[data-k]").forEach(i => i.onchange = () => this.poner(i.dataset.k, i.checked));
+    cont.querySelectorAll("select[data-k]").forEach(i => i.onchange = () => this.poner(i.dataset.k, i.value));
     activarSegs(cont, { web_letra: c.web_letra || "normal", web_rendimiento: c.web_rendimiento || "auto" }, () => {});
     cont.querySelectorAll('.seg[data-campo="web_rendimiento"] button').forEach(b => b.addEventListener("click", () => this.poner("web_rendimiento", b.dataset.v)));
     cont.querySelectorAll('.seg[data-campo="web_letra"] button').forEach(b => b.addEventListener("click", () => this.poner("web_letra", b.dataset.v)));
@@ -239,6 +243,8 @@ document.addEventListener("pointerdown", () => document.documentElement.classLis
     if (k === "web_letra") Vista.aplicar({ letra: v });
     if (k === "web_contraste") { Vista.aplicar({ contraste: v }); if (!v) Cristal.decidir(this.c.web_cristal !== false); }
     if (k === "web_compacto") Vista.aplicar({ compacto: v });
+    if (k === "zoom_inicial" && DATOS) DATOS.zoom_inicial = v;
+    if (k === "mostrar_miniaturas") { document.body.classList.toggle("sin-minis", !v); if (DATOS) DATOS.miniaturas = !!v; if (ACTIVO) Visor.medir(); }
     if (k === "web_rendimiento") { Rendimiento.poner(v); Cristal.decidir(this.c.web_cristal !== false);
       if (!Rendimiento.ligero && DATOS && DATOS.temporada) Temporada.iniciar(DATOS.temporada); }
   };

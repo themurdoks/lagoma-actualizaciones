@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-# Receta de compilación de «Lector PDF La Goma.exe» (ventana nueva con pywebview + modo clásico Tk).
+# Receta de compilación de «Lector PDF La Goma.exe» (ventana con pywebview; desde la 11.0 sin modo clásico Tk).
 # Deja fuera todo lo que el programa no usa para que el .exe pese poco y abra rápido.
 import os
 import sys
@@ -7,9 +7,9 @@ from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 datas = [("icono.ico", "."), ("fuentes", "fuentes"), ("tessdata", "tessdata"), ("marca", "marca"), ("web", "web")]
 binaries = []
-hidden = ["win32com.client", "win32com.shell.shellcon", "win32print", "win32clipboard", "win32gui", "pywintypes", "papeleria", "convertir", "pdf_a_word", "ventana_config", "estadisticas", "asistente", "tareas", "render_paralelo", "prueba_velocidad", "buscador", "menu_goma", "seguridad", "formularios", "fotos_documentos", "credencial", "limpieza", "actualizar", "temporada", "windows11", "win32com.propsys", "win32com.shell", "pythoncom", "lector_pdf", "arranque", "instancia", "webview", "webview.dom", "clr"]
+hidden = ["win32com.client", "win32com.shell.shellcon", "win32print", "win32clipboard", "win32gui", "pywintypes", "papeleria", "convertir", "pdf_a_word", "estadisticas", "tareas", "render_paralelo", "seguridad", "formularios", "fotos_documentos", "credencial", "limpieza", "actualizar", "temporada", "windows11", "win32com.propsys", "win32com.shell", "pythoncom", "arranque", "instancia", "webview", "webview.dom", "clr"]
 
-for paquete in ("tkinterdnd2", "webview", "pythonnet", "clr_loader", "bottle", "proxy_tools"):
+for paquete in ("webview", "pythonnet", "clr_loader", "bottle", "proxy_tools"):
     try:
         d, b, h = collect_all(paquete)
         datas += d; binaries += b; hidden += h
@@ -29,6 +29,8 @@ EXCLUIR = [
     "pydoc", "doctest", "pdb", "ftplib", "turtle", "turtledemo", "tkinter.tix", "curses", "idlelib",
     "ensurepip", "venv", "sqlite3", "pyexpat.tests",      # (asyncio, http.server y wsgiref los usa pywebview)
     "PIL.ImageQt", "PyQt5", "PyQt6", "PySide2", "PySide6", "IPython", "matplotlib",
+    # 11.0: sin modo clásico ya no se usan las ventanas Tk (menos peso: se va Tcl/Tk)
+    "tkinter", "_tkinter", "tkinterdnd2", "PIL.ImageTk", "PIL._tkinter_finder",
 ]
 
 a = Analysis(

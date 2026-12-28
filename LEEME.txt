@@ -1,4 +1,16 @@
-LECTOR PDF LA GOMA — versión 10.7.3 (para la papelería)
+LECTOR PDF LA GOMA — versión 11.0 (para la papelería)
+NOVEDADES 11.0
+  • Adiós al modo clásico: ahora todo vive en una sola ventana. El programa pesa menos (ya no lleva las
+    ventanas Tk) y no deja una copia escondida en segundo plano, así que usa menos memoria.
+  • Lo que quedaba solo en el modo clásico ya está en Configuración: impresora fija para blanco y negro,
+    hoja vertical u horizontal, cerrar el panel al terminar y sonido al terminar (Impresión); tamaño de la
+    página al abrir, mostrar las miniaturas y abrir la ventana maximizada (Vista y accesibilidad); y las
+    horas de «Según la hora» (Apariencia).
+  • Los archivos XPS, EPUB, SVG, GIF y similares se abren directo en la ventana.
+  • El clic derecho sobre el ícono del programa (Imprimir, Credencial, Fotos, Juntar) abre su panel aquí.
+  • Desinstalar desde Configuración de Windows › Aplicaciones pide confirmación con un aviso sencillo.
+  • Si a una computadora le faltara «Microsoft Edge WebView2», el programa ofrece abrir la página para bajarlo.
+
 NOVEDADES 10.7.3
   • El recuadro «Suelta aquí el archivo del cliente» y las tarjetas ya no se ponen negras al pasar el mouse
     o al elegir un archivo (tomaban el color del fondo de pantalla de Windows).

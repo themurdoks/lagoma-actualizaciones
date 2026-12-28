@@ -1,12 +1,8 @@
 """
-Lector PDF La Goma 10 — ventana principal con tecnología web (pywebview + Edge WebView2).
+Lector PDF La Goma 11 — la ventana del programa (pywebview + Edge WebView2).
 
-El motor es el mismo de la 9.x (PyMuPDF, impresión, conversiones…). Esta ventana muestra el Inicio y el
-visor nuevos; lo que todavía no se ha rehecho (imprimir, convertir, fotos…) se abre en una ventana del estilo
-actual («modo clásico»), que es el mismo programa arrancado con --modo-clasico.
-
-Todo vive aparte de la 9.x: otra carpeta de instalación, otra configuración (~/.lector_pdf_plus, que al
-principio copia la tuya), otro puerto de «ventana única» y no se actualiza sola.
+Desde la 11.0 es el único modo: el modo clásico (ventanas Tk de la 9.x) se quitó. Todo el motor (PyMuPDF,
+impresión, conversiones, fotos, credencial, OCR…) se usa desde aquí.
 """
 import base64
 import json
@@ -43,29 +39,6 @@ def _migrar_perfil():
         shutil.copytree(PERFIL_9, PERFIL, ignore=shutil.ignore_patterns("cache", "*.log", "arranque*"))
     except Exception:
         os.makedirs(PERFIL, exist_ok=True)
-
-
-# ====================================================================== modo clásico (ventanas Tk)
-def _modo_clasico():
-    import instancia
-    instancia.PUERTO = 52820                 # su propia «ventana única», distinta de la web (la beta usa 52819)
-    if "--portatil" not in sys.argv:
-        sys.argv.append("--portatil")         # que no «pase» a la instalada (abriría la ventana web)
-    import arranque
-    arranque.preparar()
-    import lector_pdf
-    lector_pdf._arrancar()
-
-
-def lanzar_clasico(args):
-    """Abre una ventana del modo clásico (proceso aparte) con estos argumentos."""
-    if getattr(sys, "frozen", False):
-        cmd = [sys.executable, "--modo-clasico"] + list(args)
-    else:
-        cmd = [sys.executable, os.path.abspath(__file__), "--modo-clasico"] + list(args)
-    import instalador
-    subprocess.Popen(cmd, close_fds=True, env=instalador.entorno_independiente() if getattr(sys, "frozen", False)
-                     else None)
 
 
 # ====================================================================== páginas por HTTP (beta 9)
@@ -166,59 +139,8 @@ class ServidorPaginas:
             self.bytes -= len(self.cache.pop(k))
 
 
-# ====================================================================== ayudante clásico
-class Ayudante:
-    """Un modo clásico escondido, listo de antemano: imprimir y las demás herramientas abren al instante
-    (sin logo ni ventana principal). Se cierra solo cuando se cierra la ventana web."""
-    PUERTO = 52820
-
-    def __init__(self):
-        self._lock = threading.Lock()
-        self._lanzado = 0
-
-    def _enviar(self, rutas):
-        import instancia
-        import instalador
-        with self._lock:
-            propio = instancia.PUERTO
-            instancia.PUERTO = self.PUERTO
-            try:
-                return instancia.enviar_a_existente(rutas, instalador.VERSION)
-            finally:
-                instancia.PUERTO = propio
-
-    def preparar(self):
-        if self._enviar_vacio():
-            return
-        if time.time() - self._lanzado < 25:
-            return
-        self._lanzado = time.time()
-        lanzar_clasico(["--segundo-plano", "--ayudante", f"--padre={os.getpid()}"])
-
-    def _enviar_vacio(self):
-        import instancia
-        with self._lock:
-            propio = instancia.PUERTO
-            instancia.PUERTO = self.PUERTO
-            try:
-                return instancia.version_abierta() is not None
-            finally:
-                instancia.PUERTO = propio
-
-    def pedir(self, rutas):
-        """Manda la petición; si el ayudante todavía no está listo, lo arranca y espera (en otro hilo)."""
-        def hacer():
-            if self._enviar(rutas):
-                return
-            self.preparar()
-            for _ in range(60):                     # hasta ~30 s (la primera vez en equipos lentos)
-                time.sleep(0.5)
-                if self._enviar(rutas):
-                    return
-        threading.Thread(target=hacer, daemon=True).start()
-
-
-AYUDANTE = Ayudante()
+# 11.0: lo que antes abría el modo clásico; PyMuPDF los abre igual que un PDF
+OTROS_FORMATOS = (".xps", ".oxps", ".epub", ".cbz", ".fb2", ".mobi", ".svg", ".gif", ".jxr", ".pnm")
 
 
 # ====================================================================== documentos abiertos
@@ -251,8 +173,15 @@ class Documento:
             img = pymupdf.open("png", buf.getvalue())
             self.doc = pymupdf.open("pdf", img.convert_to_pdf())
             self.imagen = True
+        elif ext in OTROS_FORMATOS:                       # 11.0: XPS, EPUB, SVG, GIF… se pasan a PDF al abrir
+            src = pymupdf.open(ruta)
+            try:
+                self.doc = pymupdf.open("pdf", src.convert_to_pdf())
+            finally:
+                src.close()
+            self.imagen = True                           # como las fotos: al guardar se pide un PDF nuevo
         else:
-            raise ValueError("Ese tipo de archivo se abre en el modo clásico.")
+            raise ValueError("Este tipo de archivo no se puede abrir.")
         if self.doc.needs_pass:
             if not clave:
                 raise FaltaClave()
@@ -343,6 +272,9 @@ class Api:
             "acciones": acciones, "tareas": todas, "recientes": [] if cfg.get("modo_discreto") else self._recientes(), "tono": tono,
             "tema": cfg.get("web_tema", "auto"), "animaciones": cfg.get("web_animaciones", True),
             "acento": cfg.get("web_acento", "morado"), "fondo_visor": cfg.get("web_fondo_visor", "crema"),
+            "zoom_inicial": cfg.get("zoom_inicial") if cfg.get("zoom_inicial") in ("ancho", "pagina") else "ancho",
+            "miniaturas": cfg.get("mostrar_miniaturas", True) is not False,
+            "hora_dia": int(cfg.get("tema_hora_dia", 7)) % 24, "hora_noche": int(cfg.get("tema_hora_noche", 19)) % 24,
             "cristal": cfg.get("web_cristal", True),
             # beta 11: accesibilidad y vista
             "letra": cfg.get("web_letra", "normal"), "contraste": bool(cfg.get("web_contraste")),
@@ -471,9 +403,9 @@ class Api:
         ext = os.path.splitext(ruta)[1].lower()
         if ext in (".docx", ".doc", ".rtf", ".odt", ".docm", ".dotx", ".txt"):
             return self._abrir_word(ruta)                # b12: el Word se convierte y se abre directo
-        if ext not in (".pdf", ".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff", ".heic", ".heif"):
-            lanzar_clasico([ruta])                 # lo demás: modo clásico
-            return {"clasico": True, "nombre": os.path.basename(ruta)}
+        if ext not in (".pdf", ".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff", ".heic", ".heif") + OTROS_FORMATOS:
+            return {"error": "Este tipo de archivo no se puede abrir (PDF, Word, fotos, XPS, EPUB…)",
+                    "nombre": os.path.basename(ruta)}
         with self._lock:
             for i, d in self._docs.items():
                 if d.ruta and os.path.normcase(d.ruta) == os.path.normcase(ruta):
@@ -897,7 +829,7 @@ class Api:
         return {"memoria": m, "tiempos": list(srv.tiempos) if srv else [],
                 "cache_mb": round(srv.bytes / 1e6, 1) if srv else 0, "cache_n": len(srv.cache) if srv else 0,
                 "docs": len(self._docs), "abrir": round(getattr(self, "_t_abrir", 0) or 0, 2),
-                "clasico": AYUDANTE._enviar_vacio(), "anterior": velocidad_9x()}
+                "anterior": velocidad_9x()}
 
     def energia(self):
         """¿Con batería?, ¿ahorro de energía? y ¿Windows con «efectos de transparencia» apagados?"""
@@ -1550,7 +1482,9 @@ class Api:
                 "etiquetas": [n for n in nombres if imp.es_etiquetas(n)],
                 "error": "" if nombres else (imp.ERROR_IMPRESORAS or imp.ERROR_DIRECTA or "No se encontraron impresoras."),
                 "papeles": list(imp.PAPELES), "papel": papel, "color": color,
-                "lados": guardado.get("lados", "no")}
+                "lados": guardado.get("lados", "no"),
+                "bn_pred": cfg.get("impresora_bn_pred") if cfg.get("impresora_bn_pred") in nombres else "",
+                "cerrar": cfg.get("cerrar_al_imprimir", True) is not False, "sonido": bool(cfg.get("sonido_imprimir"))}
 
     def _opciones(self, d, o):
         import config
@@ -1577,6 +1511,8 @@ class Api:
         op.impresora_bn = bn2 if (bn2 and bn2 != op.impresora and op.modo_color == "auto" and op.duplex != "manual") else None
         # forma (beta 4): normal | nup | libro | folleto | poster
         op.modo = o.get("modo") if o.get("modo") in ("normal", "nup", "libro", "folleto", "poster") else "normal"
+        if op.modo in ("normal", "nup") and cfg.get("orientacion_pred") in ("vertical", "horizontal"):
+            op.orientacion = cfg["orientacion_pred"]           # 11.0: hoja de siempre (Configuración › Impresión)
         if op.modo in ("libro", "folleto") and op.duplex == "largo":
             op.duplex = "corto"                     # hoja horizontal: se voltea por el borde corto
         if op.modo == "poster":
@@ -1863,10 +1799,14 @@ class Api:
         "numerar_pred": bool, "conv_papel": ("Carta", "Oficio", "A4", "Tamaño de la imagen"),
         "web_letra": ("normal", "grande", "muy_grande"), "web_contraste": bool, "web_compacto": bool, "web_novedades": str,
         "web_residente": bool, "no_buscar_blancas": bool, "web_buscar_actualizaciones": bool,
-        "web_rendimiento": ("auto", "ligero", "completo"), "web_usar_clasico": bool, "web_aviso_lento": bool,
+        "web_rendimiento": ("auto", "ligero", "completo"), "web_aviso_lento": bool,
         "web_gpu_alta": bool, "web_aviso_gpu": bool, "impresoras_solo_bn": list,
         "intercalar_pred": bool, "imprimir_paralelo": bool, "calidad_justa": bool,
         "ocr_dpi": (200, 300, 400), "ocr_idioma": ("spa", "spa+eng", "eng"), "ocr_nucleos": int, "rastros_dias": int,
+        # 11.0: lo que quedaba solo en el modo clásico
+        "impresora_bn_pred": str, "orientacion_pred": ("auto", "vertical", "horizontal"), "cerrar_al_imprimir": bool,
+        "sonido_imprimir": bool, "zoom_inicial": ("ancho", "pagina"), "mostrar_miniaturas": bool, "abrir_maximizado": bool,
+        "tema_hora_dia": tuple(range(0, 24)), "tema_hora_noche": tuple(range(0, 24)),
     }
 
     def config_leer(self):
@@ -1876,6 +1816,13 @@ class Api:
         res = {k: cfg.get(k) for k in self.CONFIG_WEB}
         res.setdefault("web_tema", "auto")
         res.setdefault("web_acento", "morado")
+        for k, v in (("impresora_bn_pred", ""), ("orientacion_pred", "auto"), ("cerrar_al_imprimir", True),
+                     ("sonido_imprimir", False), ("zoom_inicial", "ancho"), ("mostrar_miniaturas", True),
+                     ("abrir_maximizado", False), ("tema_hora_dia", 7), ("tema_hora_noche", 19)):
+            if res.get(k) is None:
+                res[k] = v
+        if res.get("zoom_inicial") not in ("ancho", "pagina"):
+            res["zoom_inicial"] = "ancho"
         res.setdefault("web_fondo_visor", "crema")
         res["web_tema"] = cfg.get("web_tema", "auto")
         res["web_animaciones"] = cfg.get("web_animaciones", True)
@@ -2490,14 +2437,10 @@ class Api:
             imp.guardar_trabajo(imp.version_para_guardar(trabajo, op), ruta)
         return {"ok": True, "ruta": ruta, "nombre": os.path.basename(ruta)}
 
-    # ---------------- tareas (modo clásico por ahora)
-    def tarea(self, clave, ruta=None):
-        AYUDANTE.pedir(([ruta] if ruta else []) + [f"lagoma:tarea:{clave}", "lagoma:solo-dialogo"])
-        return True
-
-    def abrir_clasico(self, ruta=None):
-        AYUDANTE.pedir([ruta] if ruta else [])
-        return True
+    # ---------------- 11.0: tarea pedida desde el clic derecho del ícono (lista de saltos de Windows)
+    def tarea_inicial(self):
+        t, self._tarea_inicial = getattr(self, "_tarea_inicial", None), None
+        return t
 
     # ---------------- la beta
     def listo(self):
@@ -2511,7 +2454,17 @@ class Api:
             self._t_abrir = total
         except Exception:
             self._t_abrir = time.time() - T0
-        # beta 9: el modo clásico ya NO se prepara escondido: arranca solo cuando se pide (ahorra ~100 MB)
+        def saltos():                      # 11.0: el clic derecho del ícono abre los paneles de esta ventana
+            _hilo_bajo()
+            try:
+                import config
+                import instalador
+                import windows11
+                if instalador.es_windows() and instalador.corriendo_instalado():
+                    windows11.lista_saltos(instalador.DESTINO, con_recientes=not config.cargar().get("modo_discreto"))
+            except Exception:
+                pass
+        threading.Timer(60.0, saltos).start()
         def rastros():                     # como la 9.x: borra lo viejo de los clientes (miniaturas, recientes…)
             _hilo_bajo()
             try:
@@ -2661,6 +2614,15 @@ _CLASE_VIDEO = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1
 _MARCAS_DEDICADAS = ("nvidia", "geforce", "quadro", "radeon", "amd", "ati ", "firepro", "intel(r) arc", "intel arc")
 
 
+def _maximizada():
+    """11.0: «Abrir la ventana maximizada» (Configuración › Vista y accesibilidad)."""
+    try:
+        import config
+        return bool(config.cargar().get("abrir_maximizado"))
+    except Exception:
+        return False
+
+
 def limpiar_actualizaciones():
     """10.6.2: borra lo que dejaron las actualizaciones (antes solo lo ofrecía el modo clásico): los .exe
     bajados, las carpetas de versiones anteriores y los restos de una instalación a medias. Solo corre
@@ -2789,14 +2751,37 @@ def _webview2_instalado():
     return False
 
 
-def main():
-    if "--modo-clasico" in sys.argv or "--desinstalar" in sys.argv:
-        _migrar_perfil()
-        if "--desinstalar" in sys.argv:
-            sys.argv.append("--modo-clasico")
-        _modo_clasico()
+def _desinstalar_desde_windows():
+    """11.0: «Desinstalar» desde Configuración de Windows › Aplicaciones (antes usaba la ventana clásica)."""
+    import ctypes
+    import instalador
+    titulo = "Lector PDF La Goma"
+    r = ctypes.windll.user32.MessageBoxW(None, "¿Quitar Lector PDF La Goma de esta computadora?\n\n"
+                                         "Se borran el programa, sus accesos directos y su registro. "
+                                         "Tus PDF y documentos no se tocan.", titulo, 0x24)
+    if r != 6:
         return
+    try:
+        instalador.cerrar_otras_ventanas()
+    except Exception:
+        pass
+    try:
+        instalador.inicio_con_windows(False)
+    except Exception:
+        pass
+    try:
+        instalador.desinstalar()
+        ctypes.windll.user32.MessageBoxW(None, "Listo: Lector PDF La Goma se quitó de esta computadora.", titulo, 0x40)
+    except Exception as ex:
+        ctypes.windll.user32.MessageBoxW(None, f"No se pudo desinstalar:\n{ex}", titulo, 0x10)
+
+
+def main():
     _migrar_perfil()
+    if "--desinstalar" in sys.argv:
+        if sys.platform.startswith("win"):
+            _desinstalar_desde_windows()
+        return
     if sys.platform.startswith("win"):
         try:
             import ctypes
@@ -2806,25 +2791,16 @@ def main():
             pass
     import instancia
     import instalador
-    try:                                                  # 10.1: «abrir siempre en modo clásico»
-        import config
-        if config.cargar().get("web_usar_clasico") and "--segundo-plano" not in sys.argv:
-            sys.argv.append("--modo-clasico")
-            _modo_clasico()
-            return
-    except Exception:
-        pass
     rutas = [os.path.abspath(a) for a in sys.argv[1:] if os.path.isfile(a)]
-    tareas_pedidas = [a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--tarea=")]
-    if tareas_pedidas:                                   # desde el clic derecho del ícono: ventana clásica
-        lanzar_clasico(sys.argv[1:])
-        return
+    # 11.0: desde el clic derecho del ícono («Imprimir un archivo…», «Juntar PDF»…): se abre su panel
+    tareas_pedidas = [a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--tarea=")][:1]
     segundo_plano = "--segundo-plano" in sys.argv          # al prender Windows («quedarse lista»)
     actualizando = "--actualizar" in sys.argv
     puerto = instancia.reservar()
     if puerto is None:
         abierta = instancia.version_abierta()
-        if abierta == instalador.VERSION and instancia.enviar_a_existente(rutas, instalador.VERSION):
+        if abierta == instalador.VERSION and instancia.enviar_a_existente(
+                rutas + ["lagoma:tarea:" + t for t in tareas_pedidas], instalador.VERSION):
             return                                          # ya estaba abierta: los archivos se abren allá
         if abierta is not None and abierta != instalador.VERSION:
             # hay abierta otra versión (la 9.x vieja, quizá escondida en segundo plano): hay que cerrarla
@@ -2862,18 +2838,16 @@ def main():
             return
     if not _webview2_instalado():
         import ctypes
-        if not segundo_plano:
-            ctypes.windll.user32.MessageBoxW(
-                None, "La ventana nueva necesita el componente «Microsoft Edge WebView2», que ya viene en Windows 11.\n\n"
-                      "Bájalo gratis de Microsoft (busca «WebView2 Runtime») y vuelve a abrir el programa.\n"
-                      "Mientras tanto se abre el modo clásico.", "Lector PDF La Goma", 0x40)
-        else:                                    # al prender Windows sin WebView2: no se abre nada
-            if puerto is not None:
-                puerto.close()
-            return
         if puerto is not None:
             puerto.close()
-        lanzar_clasico(rutas)
+        if not segundo_plano:                    # 11.0: ya no hay modo clásico de respaldo
+            r = ctypes.windll.user32.MessageBoxW(
+                None, "Lector PDF La Goma necesita el componente gratuito «Microsoft Edge WebView2 Runtime», "
+                      "que normalmente ya viene en Windows 10 y 11.\n\n¿Abrir la página de Microsoft para bajarlo? "
+                      "Después de instalarlo, vuelve a abrir el programa.", "Lector PDF La Goma", 0x44)
+            if r == 6:
+                import webbrowser
+                webbrowser.open("https://developer.microsoft.com/microsoft-edge/webview2/")
         return
     try:
         import config
@@ -2888,8 +2862,9 @@ def main():
     ventana = webview.create_window(
         "Lector PDF La Goma", url=os.path.join(BASE, "web", "index.html"), js_api=api,
         width=1360, height=860, min_size=(980, 640), background_color="#FBF4EA", text_select=False,
-        hidden=segundo_plano)
+        hidden=segundo_plano, maximized=_maximizada())
     api._ventana = ventana
+    api._tarea_inicial = tareas_pedidas[0] if tareas_pedidas else None
     api._en_reposo = segundo_plano
     api._actualizado = "--actualizado" in sys.argv
 
@@ -2902,8 +2877,12 @@ def main():
             except Exception:
                 pass
             ventana.evaluate_js("window.despertar && window.despertar()")
+        tareas = [r[len("lagoma:tarea:"):] for r in rs if r.startswith("lagoma:tarea:")]
+        rs = [r for r in rs if not r.startswith("lagoma:")]
         if rs:
             ventana.evaluate_js(f"window.abrirRutas && window.abrirRutas({json.dumps(rs)})")
+        for t in tareas[:1]:                             # 11.0: clic derecho del ícono con la ventana ya abierta
+            ventana.evaluate_js(f"window.hacerTarea && window.hacerTarea({json.dumps(t)})")
     if puerto is not None:
         def salir_para_actualizar():                       # 10.7.2: la versión nueva pide cerrar esta
             def fin():

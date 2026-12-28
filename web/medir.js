@@ -96,7 +96,6 @@ const Medicion = {
       <div class="md-fila"><span>Memoria: programa + Edge</span><b>${r.memoria.programa} + ${r.memoria.edge || "?"} MB</b></div>
       <div class="md-fila"><span>Páginas en memoria (Python)</span><b>${r.cache_n} · ${r.cache_mb} MB</b></div>
       <div class="md-fila"><span>De la caché del navegador</span><b>${deCache} de ${res.length}</b></div>
-      <div class="md-fila"><span>Modo clásico escondido</span><b>${r.clasico ? "abierto" : "no (ahorra memoria)"}</b></div>
       <div class="md-fila"><span>Modo de dibujo</span><b>${Rendimiento.ligero ? "ligero" : "completo"} · ${esc(Rendimiento.gpu)}</b></div>
       ${await diagHtml()}
       <div class="md-et">Dibujar en Python (último)</div><div class="md-lista">${px}</div>

@@ -979,3 +979,10 @@ body.sin-anim .f-foto.cargando::after,body.sin-anim .cr-lado.cargando .cr-foto::
 .impreso{background:#1E7F4F}.pi-estado{color:#1E7F4F}:root[data-tema="oscuro"] .pi-estado{color:#4FD69B}
 .pest .x{opacity:.9}#hi-borrar{color:#C93A46!important}:root[data-tema="oscuro"] #hi-borrar{color:#FF8A93!important}
 .hi-t.total small{color:#fff}
+
+/* --- 11.0: sin la columna de miniaturas (Configuración › Vista y accesibilidad) --- */
+body.sin-minis .miniaturas{display:none!important}
+body.sin-minis .hojas{left:16px!important}
+body.sin-minis .pastilla{left:50%}body.sin-minis.con-panel .pastilla{left:calc(50% - 223px)}
+.cf-horas{display:flex;gap:14px;flex-wrap:wrap}.cf-horas label{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--tinta2)}
+.cf-horas .pi-sel{width:auto}
