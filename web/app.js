@@ -931,6 +931,8 @@ const Temporada = {
   iniciar(tema) {
     this.tema = tema; this.cv = $("#lluvia"); this.ctx = this.cv.getContext("2d");
     document.querySelectorAll(".guirnalda").forEach(g => g.remove());
+    if (!tema || !tema.acumula) {                    // 10.7.3: al apagar la decoración, la nieve acumulada también se va
+      this.nieve = 0; document.querySelectorAll(".nieve-tapa").forEach(e => e.style.setProperty("--nieve", "0px")); }
     if (!tema) { this.cosas = []; this.medir(); return; }
     if (tema.guirnalda) this.guirnalda(tema.guirnalda);
     if (tema.picado) this.guirnalda("picado", tema.picado);

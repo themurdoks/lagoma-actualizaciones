@@ -1,4 +1,10 @@
-LECTOR PDF LA GOMA — versión 10.7.2 (para la papelería)
+LECTOR PDF LA GOMA — versión 10.7.3 (para la papelería)
+NOVEDADES 10.7.3
+  • El recuadro «Suelta aquí el archivo del cliente» y las tarjetas ya no se ponen negras al pasar el mouse
+    o al elegir un archivo (tomaban el color del fondo de pantalla de Windows).
+  • Al apagar «Decoración del mes» también se quita la nieve acumulada sobre las tarjetas, y en el modo
+    ligero ya no se dibuja.
+
 NOVEDADES 10.7.2
   • Para que el antivirus de Windows no lo confunda con un virus: la actualización ahora baja un .zip con
     la carpeta del programa (sin un .exe escondido dentro de otro), el .exe dice quién lo hizo y qué es

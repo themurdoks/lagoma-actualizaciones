@@ -955,7 +955,12 @@ html.ligero .pi-estado{color:var(--verde-l)!important}
 html.ligero .pest .x{opacity:.9!important}
 /* sin movimiento al pasar el mouse: no se redibuja toda la ventana */
 html.ligero .accion,html.ligero .reciente,html.ligero .zona,html.ligero .pest,html.ligero .btn,html.ligero .cf-sec{transition:none!important}
-html.ligero .accion:hover,html.ligero .reciente:hover .hoja,html.ligero .zona:hover{background:var(--tono)!important}
+/* 10.7.3: --tono es el color promedio del fondo de pantalla de Windows (con un fondo oscuro salía negro): el
+   realce al pasar el mouse usa el color de acento, muy suave, sobre el panel */
+html.ligero .accion:hover,html.ligero .reciente:hover .hoja,html.ligero .zona:hover,html.ligero .zona.encima,html.ligero .zona:focus-visible{
+  background:var(--panel)!important;background:color-mix(in srgb,var(--morado) 7%,var(--panel))!important}
+/* 10.7.3: en el modo ligero no hay nieve acumulada sobre las tarjetas */
+html.ligero .nieve-tapa::before,html.ligero .nieve-tapa::after{display:none!important}
 html.ligero .hi-t.total{background:#5B3CC4!important}html.ligero[data-acento]:not([data-acento="morado"]) .hi-t.total{background:var(--morado)!important}html.ligero .hi-t.total small{color:#fff!important}
 html.ligero #hi-borrar{color:#C93A46!important}html.ligero[data-tema="oscuro"] #hi-borrar{color:#FF8A93!important}
 
