@@ -474,6 +474,7 @@ const HIST = {
     contar($("#hi-color"), ant.color, t.color, n); contar($("#hi-bn"), ant.bn, t.bn, n); contar($("#hi-trab"), ant.trabajos, t.trabajos, n);
     contar($("#hi-total"), ant.color + ant.bn, t.color + t.bn, n); this.ant = t;
     const max = Math.max(1, ...r.por_dia.map(d => d[1]));
+    $("#hi-barras").classList.toggle("vacio", !r.por_dia.length);      // 11.0.1: el aviso «sin impresiones» no se sale del recuadro
     $("#hi-barras").innerHTML = r.por_dia.length ? r.por_dia.map(([f, v], k) => `<div class="hi-b" title="${f}: ${v} hojas"><span style="height:${Math.max(3, 100 * v / max)}%;animation-delay:${k * 25}ms"></span><small>${f.slice(8)}</small></div>`).join("")
       : estadoVacio("vacio", "Sin impresiones en este periodo", "Cuando mandes algo a la impresora aparecerá aquí.");
     $("#hi-filas").innerHTML = r.filas.map((f, k) => `<div class="hi-fila" style="animation-delay:${Math.min(k, 30) * 18}ms"><span>${f.fecha.slice(8)}/${f.fecha.slice(5, 7)} ${esc(f.hora || "")}</span>

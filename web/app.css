@@ -986,3 +986,9 @@ body.sin-minis .hojas{left:16px!important}
 body.sin-minis .pastilla{left:50%}body.sin-minis.con-panel .pastilla{left:calc(50% - 223px)}
 .cf-horas{display:flex;gap:14px;flex-wrap:wrap}.cf-horas label{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--tinta2)}
 .cf-horas .pi-sel{width:auto}
+
+/* --- 11.0.1: «Por día» sin impresiones: el aviso cabe en su recuadro (antes la ilustración se salía y tapaba las tarjetas) --- */
+.hi-barras.vacio{height:auto;min-height:130px;align-items:center;justify-content:center}
+.hi-barras.vacio .estado-vacio{padding:6px 8px 10px;gap:4px}
+.hi-barras.vacio .ilus{width:76px!important;height:76px!important}
+.hi-barras.vacio .estado-vacio b{font-size:14.5px}.hi-barras.vacio .estado-vacio span{font-size:12.5px}

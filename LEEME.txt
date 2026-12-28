@@ -1,4 +1,8 @@
-LECTOR PDF LA GOMA — versión 11.0 (para la papelería)
+LECTOR PDF LA GOMA — versión 11.0.1 (para la papelería)
+NOVEDADES 11.0.1
+  • Historial de impresiones: cuando no hay impresiones, el aviso de «Por día» ya cabe en su recuadro (antes
+    la ilustración se salía y tapaba la tarjeta «Total de hojas»).
+
 NOVEDADES 11.0
   • Adiós al modo clásico: ahora todo vive en una sola ventana. El programa pesa menos (ya no lleva las
     ventanas Tk) y no deja una copia escondida en segundo plano, así que usa menos memoria.
