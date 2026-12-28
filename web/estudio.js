@@ -388,7 +388,7 @@ const CONF = {
       ${this.fila("Fondo del visor", "Lo que se ve detrás de las hojas del PDF. En gris u oscuro se distinguen mejor las orillas",
         `<div class="cf-colores">${[["crema", "#F4EBDD", "Crema"], ["claro", "#DADDE5", "Gris claro"], ["gris", "#8A8F9E", "Gris"], ["oscuro", "#23273A", "Oscuro"]]
           .map(([v, col, t]) => `<button class="cf-color cf-fv ${(c.web_fondo_visor || "crema") === v ? "sel" : ""}" data-fv="${v}" title="${t}"><i style="background:${col}"></i>${t}</button>`).join("")}</div>`)}
-      ${this.fila("Decoración del mes", "Nieve, foquitos, confeti… en el Inicio, según la temporada", this.sw("temporada"))}
+      ${this.fila("Decoración del mes", "Foquitos, papel picado… arriba del Inicio, según la temporada", this.sw("temporada"))}
       ${this.fila("Tono del fondo de pantalla", "El fondo del programa toma un poco del color de tu fondo de Windows", this.sw("mica"))}
       ${this.fila("Animaciones", "Movimientos suaves al abrir paneles y cambiar cosas (apágalas en equipos muy lentos)", this.sw("web_animaciones"))}`;
     else if (this.sec === "privacidad") h = `<h3 class="tit">Privacidad</h3>

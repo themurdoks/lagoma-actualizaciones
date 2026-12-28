@@ -1,4 +1,13 @@
-LECTOR PDF LA GOMA — versión 11.0.1 (para la papelería)
+LECTOR PDF LA GOMA — versión 11.0.2 (para la papelería)
+NOVEDADES 11.0.2
+  • Edge (el motor de la ventana) arranca sin los servicios de fondo del navegador que aquí no sirven
+    (traducir, sincronizar, actualizar componentes, reportes…): menos trabajo al abrir y menos memoria.
+  • Los primeros segundos al abrir, el programa tiene prioridad sobre otras tareas de Windows.
+  • Los paneles cerrados (Imprimir, herramientas, Configuración) ya no se dibujan escondidos detrás de la
+    ventana; en el modo completo eso ahorra trabajo a la tarjeta de video en cada movimiento.
+  • Decoración del mes: solo queda el adorno de hasta arriba (foquitos, papel picado…); ya no hay dibujos en
+    el fondo ni nieve sobre las tarjetas.
+
 NOVEDADES 11.0.1
   • Historial de impresiones: cuando no hay impresiones, el aviso de «Por día» ya cabe en su recuadro (antes
     la ilustración se salía y tapaba la tarjeta «Total de hojas»).

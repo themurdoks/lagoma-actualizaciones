@@ -992,3 +992,11 @@ body.sin-minis .pastilla{left:50%}body.sin-minis.con-panel .pastilla{left:calc(5
 .hi-barras.vacio .estado-vacio{padding:6px 8px 10px;gap:4px}
 .hi-barras.vacio .ilus{width:76px!important;height:76px!important}
 .hi-barras.vacio .estado-vacio b{font-size:14.5px}.hi-barras.vacio .estado-vacio span{font-size:12.5px}
+
+/* --- 11.0.2: los paneles cerrados (Imprimir, herramientas, Configuración…) no se dibujan: antes quedaban
+   invisibles pero con vidrio y sombra, y Edge los seguía componiendo en cada cuadro --- */
+.panel-imp:not(.abierto){visibility:hidden;transition-property:transform,opacity,visibility;transition-delay:0s,0s,.55s}
+.estudio:not(.abierto){visibility:hidden;transition-property:opacity,transform,visibility;transition-delay:0s,0s,.55s}
+.panel-imp.abierto,.estudio.abierto{visibility:visible;transition-delay:0s}
+/* 11.0.2: sin dibujos de temporada en el fondo ni nieve sobre las tarjetas (solo queda el adorno de arriba) */
+#lluvia{display:none!important}.nieve-tapa::before,.nieve-tapa::after{display:none!important}

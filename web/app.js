@@ -944,8 +944,10 @@ const Temporada = {
     if (!tema) { this.cosas = []; this.medir(); return; }
     if (tema.guirnalda) this.guirnalda(tema.guirnalda);
     if (tema.picado) this.guirnalda("picado", tema.picado);
-    if (tema.acumula) { this.nieve = 10; this.acumular(); }
-    this.medir();
+    // 11.0.2: de la decoración solo queda el adorno de hasta arriba (guirnalda o papel picado): sin dibujos
+    // en los lados del fondo ni nieve sobre las tarjetas
+    this.nieve = 0; document.querySelectorAll(".nieve-tapa").forEach(e => e.style.setProperty("--nieve", "0px"));
+    this.cosas = []; this.medir();
   },
   volver() { requestAnimationFrame(() => this.fijas()); },
   /* 10.4: los adornos de temporada son fijos: se dibujan una sola vez (y al cambiar el tamaño de la ventana)
@@ -954,7 +956,7 @@ const Temporada = {
     this.cv.width = innerWidth * r; this.cv.height = innerHeight * r; this.ctx.setTransform(r, 0, 0, r, 0, 0); this.fijas(); },
   fijas() {
     const ctx = this.ctx, t = this.tema; ctx.clearRect(0, 0, innerWidth, innerHeight);
-    if (!t || !t.lluvia || !t.lluvia.length) return;
+    if (!t || !t.lluvia || !t.lluvia.length || !t.dibujosFondo) return;     // 11.0.2: apagados
     let semilla = 7; const azar = () => (semilla = (semilla * 16807) % 2147483647) / 2147483647;
     const tipos = []; t.lluvia.forEach(([k, p]) => { for (let i = 0; i < Math.round(p * 20); i++) tipos.push(k); });
     // solo en los márgenes vacíos de los lados (nunca encima de botones o textos)

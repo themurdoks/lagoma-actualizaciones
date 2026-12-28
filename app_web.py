@@ -2729,6 +2729,36 @@ def preferir_tarjeta_dedicada():
         pass
 
 
+def edge_ligero():
+    """11.0.2: Edge (WebView2) sin los servicios de fondo que trae para el navegador y que aquí no sirven
+    (traducir, sincronizar, buscar actualizaciones de componentes, reportes, SmartScreen de páginas…).
+    La ventana solo abre archivos locales: menos procesos y trabajo al arrancar, y menos memoria."""
+    extra = ["--disable-background-networking", "--disable-component-update", "--disable-sync",
+             "--disable-domain-reliability", "--disable-client-side-phishing-detection", "--disable-breakpad",
+             "--no-first-run", "--disable-default-apps",
+             "--disable-features=Translate,msEdgeTranslate,OptimizationHints,MediaRouter,AutofillServerCommunication,"
+             "msSmartScreenProtection,msEdgeShoppingAssistant,SpareRendererForSitePerProcess"]
+    args = os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "")
+    if "--disable-features" in args:                        # solo puede haber uno: no se toca si ya hay
+        extra = [e for e in extra if not e.startswith("--disable-features")]
+    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = " ".join([args] + [e for e in extra if e not in args]).strip()
+
+
+def _prioridad_arranque():
+    """11.0.2: los primeros segundos el programa va con prioridad «superior a la normal» para abrir antes
+    aunque Windows o el antivirus estén ocupados; después vuelve a la normal."""
+    if not sys.platform.startswith("win"):
+        return
+    try:
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        yo = k32.GetCurrentProcess()
+        k32.SetPriorityClass(yo, 0x8000)                    # ABOVE_NORMAL_PRIORITY_CLASS
+        threading.Timer(20.0, lambda: k32.SetPriorityClass(k32.GetCurrentProcess(), 0x20)).start()   # NORMAL
+    except Exception:
+        pass
+
+
 # ====================================================================== arranque
 def _webview2_instalado():
     if not sys.platform.startswith("win"):
@@ -2849,12 +2879,15 @@ def main():
                 import webbrowser
                 webbrowser.open("https://developer.microsoft.com/microsoft-edge/webview2/")
         return
+    if not segundo_plano:
+        _prioridad_arranque()
     try:
         import config
         if config.cargar().get("web_gpu_alta", True):
             preferir_tarjeta_dedicada()
     except Exception:
         pass
+    edge_ligero()
     import webview
     api = Api()
     api._paginas = ServidorPaginas(api)
