@@ -72,8 +72,15 @@ function avisoEtiquetas(sel, imp, es, papel) {
 window.avisoEtiquetas = avisoEtiquetas;
 
 function aviso(t, ms = 2600) {
-  const a = $("#aviso"); a.textContent = t; a.classList.add("ver");
+  const a = $("#aviso"); a.textContent = t; a.classList.remove("con-accion"); a.classList.add("ver");
   clearTimeout(aviso._t); aviso._t = setTimeout(() => a.classList.remove("ver"), ms);
+}
+/* 11.0.3: aviso con un botón (p. ej. «Deshacer») */
+function avisoAccion(t, etiqueta, fn, ms = 8000) {
+  const a = $("#aviso"); a.innerHTML = `<span>${esc(t)}</span> · <button class="aviso-btn">${esc(etiqueta)}</button>`;
+  a.classList.add("ver", "con-accion");
+  a.querySelector(".aviso-btn").onclick = () => { clearTimeout(aviso._t); a.classList.remove("ver", "con-accion"); fn(); };
+  clearTimeout(aviso._t); aviso._t = setTimeout(() => a.classList.remove("ver", "con-accion"), ms);
 }
 
 /* ------------------------------------------------------------------ tema claro / oscuro (beta 7) */
@@ -132,6 +139,7 @@ async function cargarInicio() {
 
 function pintarRecientes(rec) {
   const c = $("#recientes");
+  $("#rec-borrar").hidden = !rec.length;
   if (!rec.length) { c.innerHTML = '<div class="vacio">Aún no has abierto archivos. Suelta uno arriba.</div>'; return; }
   c.innerHTML = rec.map((r, i) => `
     <button class="reciente ${r.existe ? "" : "no"}" data-i="${i}" title="${esc(r.ruta)}">
@@ -142,11 +150,42 @@ function pintarRecientes(rec) {
     if (!r.existe) { aviso("Ese archivo ya no está ahí (lo movieron o lo borraron)"); return; }
     abrirRutas([r.ruta]);
   });
+  c.querySelectorAll(".reciente").forEach(b => b.oncontextmenu = e => {      // 11.0.3: quitar uno solo
+    e.preventDefault(); const r = rec[+b.dataset.i];
+    menuReciente(e.clientX, e.clientY, async () => {
+      const res = await api().quitar_reciente(r.ruta); if (res.error) { aviso(res.error); return; }
+      pintarRecientes(res.recientes); aviso(`Se quitó «${r.nombre}» de la lista`);
+    });
+  });
+  recientesUnRenglon();
   (async () => { for (const img of c.querySelectorAll("img")) {      // una por una, sin trabar nada
     const url = await api().miniatura_archivo(img.dataset.ruta);
     if (url) img.src = url; else img.parentNode.innerHTML = `<div style="margin-top:70px">${svg("archivo")}</div>`;
   } })();
 }
+/* 11.0.3: solo los recientes que caben en un renglón (el Inicio se ve más limpio) */
+function recientesUnRenglon() {
+  const cs = [...$("#recientes").querySelectorAll(".reciente")]; if (!cs.length) return;
+  cs.forEach(x => x.hidden = false);
+  const top = cs[0].offsetTop; cs.forEach(x => { if (x.offsetTop > top + 4) x.hidden = true; });
+}
+window.addEventListener("resize", () => { clearTimeout(recientesUnRenglon._t); recientesUnRenglon._t = setTimeout(recientesUnRenglon, 150); });
+function menuReciente(x, y, alQuitar) {
+  let m = $("#menu-rec");
+  if (!m) { m = document.createElement("div"); m.id = "menu-rec"; m.className = "menu vidrio"; document.body.appendChild(m);
+    document.addEventListener("click", () => { m.hidden = true; }); document.addEventListener("keydown", e => { if (e.key === "Escape") m.hidden = true; }); }
+  m.innerHTML = '<button data-a="quitar">Quitar de la lista</button>';
+  m.style.left = Math.min(x, innerWidth - 220) + "px"; m.style.top = Math.min(y, innerHeight - 60) + "px"; m.style.right = "auto"; m.hidden = false;
+  m.querySelector("button").onclick = e => { e.stopPropagation(); m.hidden = true; alQuitar(); };
+}
+$("#rec-borrar").onclick = async () => {
+  await api().borrar_recientes(true); pintarRecientes([]);
+  avisoAccion("Se borraron los recientes", "Deshacer", async () => {
+    const r = await api().deshacer_recientes(); if (r.error) { aviso(r.error); return; }
+    pintarRecientes(r.recientes); aviso("Se recuperó la lista", 1800);
+  }, 8000);
+};
+
 function cuando(t) {
   if (!t) return "";
   const s = Date.now() / 1000 - t;

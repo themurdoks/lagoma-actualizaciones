@@ -432,7 +432,7 @@ const CONF = {
       c.web_fondo_visor = b.dataset.fv; this.poner("web_fondo_visor", b.dataset.fv); aplicarColores(undefined, b.dataset.fv); });
     cont.querySelectorAll(".cf-tema").forEach(b => b.onclick = () => { cont.querySelectorAll(".cf-tema").forEach(x => x.classList.toggle("sel", x === b));
       this.poner("web_tema", b.dataset.tema); aplicarTema(b.dataset.tema, true); });
-    if ($("#cf-borrar-rec")) $("#cf-borrar-rec").onclick = async () => { await api().borrar_recientes(); aviso("✓ Se borraron los recientes"); };
+    if ($("#cf-borrar-rec")) $("#cf-borrar-rec").onclick = async () => { await api().borrar_recientes(); if (window.pintarRecientes) pintarRecientes([]); aviso("✓ Se borraron los recientes"); };
     if ($("#cf-diag")) $("#cf-diag").onclick = () => { Estudio.cerrar(); Medicion.abrir(); };
   },
   async poner(k, v) {

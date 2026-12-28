@@ -1000,3 +1000,9 @@ body.sin-minis .pastilla{left:50%}body.sin-minis.con-panel .pastilla{left:calc(5
 .panel-imp.abierto,.estudio.abierto{visibility:visible;transition-delay:0s}
 /* 11.0.2: sin dibujos de temporada en el fondo ni nieve sobre las tarjetas (solo queda el adorno de arriba) */
 #lluvia{display:none!important}.nieve-tapa::before,.nieve-tapa::after{display:none!important}
+
+/* --- 11.0.3: «Borrar lista» de recientes, aviso con «Deshacer» y menú de un reciente --- */
+.aviso.con-accion{pointer-events:auto}
+.aviso-btn{background:none;border:0;color:#FFD66B;font:700 14px Archivo;cursor:pointer;padding:0 2px;text-decoration:underline}
+#menu-rec{position:fixed;z-index:80;min-width:200px}
+.reciente[hidden]{display:none}

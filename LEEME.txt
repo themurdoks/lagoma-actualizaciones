@@ -1,4 +1,11 @@
-LECTOR PDF LA GOMA — versión 11.0.2 (para la papelería)
+LECTOR PDF LA GOMA — versión 11.0.3 (para la papelería)
+NOVEDADES 11.0.3
+  • «Borrar lista» otra vez junto a «Recientes» en el Inicio, como antes. Se puede deshacer durante unos
+    segundos con el botón «Deshacer» del aviso; después también se borran sus miniaturas y los recientes del
+    ícono de la barra de tareas.
+  • Clic derecho sobre un reciente › «Quitar de la lista», para quitar solo ese archivo.
+  • Los recientes se muestran en un solo renglón (los que quepan en la pantalla).
+
 NOVEDADES 11.0.2
   • Edge (el motor de la ventana) arranca sin los servicios de fondo del navegador que aquí no sirven
     (traducir, sincronizar, actualizar componentes, reportes…): menos trabajo al abrir y menos memoria.

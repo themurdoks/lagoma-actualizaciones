@@ -313,18 +313,6 @@ class Api:
         except OSError:
             pass
 
-    def quitar_reciente(self, ruta):
-        archivo = os.path.join(PERFIL, "recientes.json")
-        try:
-            with open(archivo, encoding="utf-8") as f:
-                rec = json.load(f)
-            rec = [r for r in rec if r.get("ruta") != ruta]
-            with open(archivo, "w", encoding="utf-8") as f:
-                json.dump(rec, f, ensure_ascii=False, indent=1)
-        except Exception:
-            pass
-        return True
-
     def miniatura_archivo(self, ruta):
         """Primera hoja de un reciente, chiquita (para la tarjeta). 10.1: se guarda en disco (la misma carpeta
         «miniaturas» que borra «Borrar rastros»), así al abrir otra vez no se vuelven a dibujar los PDF."""
@@ -1884,18 +1872,89 @@ class Api:
         config.guardar(cfg)
         return {"ok": True, "valor": valor}
 
-    def borrar_recientes(self):
+    def _rutas_recientes(self):
         try:
-            os.remove(os.path.join(PERFIL, "recientes.json"))
-        except OSError:
-            pass
+            with open(os.path.join(PERFIL, "recientes.json"), encoding="utf-8") as f:
+                return [r.get("ruta", "") for r in json.load(f)]
+        except Exception:
+            return []
+
+    def _borrar_miniaturas(self, rutas):
+        """11.0.3: también se borran del disco las miniaturas de esos archivos (son de clientes)."""
+        import hashlib
+        for ruta in rutas:
+            self._mini.pop(ruta, None)
+            try:
+                st = os.stat(ruta)
+                clave = hashlib.sha1(f"{ruta}|{st.st_mtime_ns}|{st.st_size}".encode("utf-8")).hexdigest()[:20]
+                os.remove(os.path.join(PERFIL, "miniaturas", f"w{clave}.jpg"))
+            except OSError:
+                pass
+
+    def _borrar_recientes_ya(self, rutas):
+        self._borrar_miniaturas(rutas)
         self._mini.clear()
         try:
             import windows11
             windows11.borrar_recientes_windows()
         except Exception:
             pass
+
+    def borrar_recientes(self, deshacible=False):
+        """Borra la lista de recientes. 11.0.3: desde el Inicio («Borrar lista») se puede deshacer unos segundos:
+        las miniaturas y los recientes del ícono se borran cuando ya no se puede deshacer."""
+        archivo = os.path.join(PERFIL, "recientes.json")
+        rutas = self._rutas_recientes()
+        respaldo = None
+        try:
+            with open(archivo, "rb") as f:
+                respaldo = f.read()
+            os.remove(archivo)
+        except OSError:
+            pass
+        pendiente = getattr(self, "_rec_pendiente", None)
+        if pendiente:
+            pendiente["timer"].cancel()
+            self._borrar_recientes_ya(pendiente["rutas"])
+            self._rec_pendiente = None
+        if deshacible and respaldo:
+            t = threading.Timer(9.0, self._confirmar_borrado_recientes)
+            self._rec_pendiente = {"respaldo": respaldo, "rutas": rutas, "timer": t}
+            t.start()
+        else:
+            self._borrar_recientes_ya(rutas)
         return {"ok": True}
+
+    def _confirmar_borrado_recientes(self):
+        p, self._rec_pendiente = getattr(self, "_rec_pendiente", None), None
+        if p:
+            self._borrar_recientes_ya(p["rutas"])
+
+    def deshacer_recientes(self):
+        p, self._rec_pendiente = getattr(self, "_rec_pendiente", None), None
+        if not p:
+            return {"error": "Ya no se puede deshacer"}
+        p["timer"].cancel()
+        try:
+            with open(os.path.join(PERFIL, "recientes.json"), "wb") as f:
+                f.write(p["respaldo"])
+        except OSError as ex:
+            return {"error": str(ex)}
+        return {"ok": True, "recientes": self._recientes()}
+
+    def quitar_reciente(self, ruta):
+        """11.0.3: quita un solo archivo de la lista (clic derecho › «Quitar de la lista»)."""
+        archivo = os.path.join(PERFIL, "recientes.json")
+        try:
+            with open(archivo, encoding="utf-8") as f:
+                rec = json.load(f)
+            rec = [r for r in rec if os.path.normcase(r.get("ruta", "")) != os.path.normcase(ruta)]
+            with open(archivo, "w", encoding="utf-8") as f:
+                json.dump(rec, f, ensure_ascii=False)
+        except Exception as ex:
+            return {"error": str(ex)}
+        self._borrar_miniaturas([ruta])
+        return {"ok": True, "recientes": self._recientes()}
 
     # ---------------- historial de impresiones (beta 7)
     def historial(self, periodo="semana"):
