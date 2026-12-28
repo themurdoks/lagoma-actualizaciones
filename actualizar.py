@@ -108,6 +108,7 @@ def _mover(origen, destino):
 
 
 ASSET = "Lector-PDF-La-Goma.exe"
+ASSET_ZIP = "Lector-PDF-La-Goma.zip"   # 10.7.2: la carpeta del programa, sin .exe escondido dentro
 API_LISTA = f"https://api.github.com/repos/{REPO}/releases?per_page=30"
 
 
@@ -140,10 +141,43 @@ def buscar_github(version_actual, ignorar=()):
     if not mejor:
         return None
     v, datos, exe = mejor
+    zip_ = next((a for a in datos.get("assets", []) if a.get("name") == ASSET_ZIP), None)
+    if zip_:                                       # 10.7.2+: se prefiere el .zip (lo marcan menos los antivirus)
+        exe = zip_
     digest = str(exe.get("digest") or "")
     return {"version": v, "url": exe.get("browser_download_url"), "bytes": int(exe.get("size") or 0),
             "sha256": digest.split(":", 1)[1].lower() if digest.startswith("sha256:") else "",
-            "notas": datos.get("body") or "", "pagina": datos.get("html_url") or PAGINA}
+            "notas": datos.get("body") or "", "pagina": datos.get("html_url") or PAGINA,
+            "zip": exe.get("name") == ASSET_ZIP}
+
+
+def _extraer(zip_ruta, carpeta):
+    """10.7.2: saca el programa del .zip (revisando que ningún archivo se salga de la carpeta) y devuelve el .exe."""
+    import shutil
+    import zipfile
+    parcial = carpeta + ".parte"
+    shutil.rmtree(parcial, ignore_errors=True)
+    base = os.path.abspath(parcial)
+    with zipfile.ZipFile(zip_ruta) as z:
+        for n in z.namelist():
+            destino = os.path.abspath(os.path.join(base, n))
+            if not (destino == base or destino.startswith(base + os.sep)):
+                raise RuntimeError("El archivo bajado no tiene la forma esperada (se descartó por seguridad).")
+        z.extractall(base)
+    exe = None
+    for raiz, _d, archivos in os.walk(base):
+        if "Lector PDF La Goma.exe" in archivos and os.path.isdir(os.path.join(raiz, "_internal")):
+            exe = os.path.join(raiz, "Lector PDF La Goma.exe")
+            break
+    if not exe:
+        raise RuntimeError("El archivo bajado no trae el programa (se descartó).")
+    shutil.rmtree(carpeta, ignore_errors=True)
+    os.replace(base, carpeta)
+    try:
+        os.remove(zip_ruta)
+    except OSError:
+        pass
+    return os.path.join(carpeta, os.path.relpath(exe, base))
 
 
 class Descarga:
@@ -161,7 +195,8 @@ class Descarga:
         try:
             carpeta = carpeta_trabajo(self.version)
             os.makedirs(carpeta, exist_ok=True)
-            destino = os.path.join(carpeta, "Lector PDF La Goma.exe")
+            es_zip = bool(self.info.get("zip"))
+            destino = os.path.join(carpeta, ASSET_ZIP if es_zip else "Lector PDF La Goma.exe")
             parcial = destino + ".parte"
             total = self.info.get("bytes") or 0
             h = hashlib.sha256()
@@ -183,6 +218,9 @@ class Descarga:
                 raise RuntimeError("El archivo bajado no coincide con el publicado (se descartó por seguridad).")
             self.avance, self.texto = 1.0, "Revisando el archivo…"
             destino = _mover(parcial, destino)
+            if es_zip:
+                self.texto = "Preparando…"
+                destino = _extraer(destino, os.path.join(carpeta, "programa"))
             self.exe, self.estado, self.texto, self.avance = destino, "listo", "Listo para instalar", 1.0
         except Exception as ex:
             self.estado = "error"

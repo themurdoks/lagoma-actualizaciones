@@ -1,4 +1,15 @@
-LECTOR PDF LA GOMA — versión 10.7.1 (para la papelería)
+LECTOR PDF LA GOMA — versión 10.7.2 (para la papelería)
+NOVEDADES 10.7.2
+  • Para que el antivirus de Windows no lo confunda con un virus: la actualización ahora baja un .zip con
+    la carpeta del programa (sin un .exe escondido dentro de otro), el .exe dice quién lo hizo y qué es
+    (Propiedades › Detalles), los accesos directos se crean sin PowerShell y, al actualizar, la versión
+    anterior se cierra sola en lugar de cerrarla a la fuerza.
+  • Modo ligero con diseño propio: plano, sin sombras grandes ni degradados, y todos los textos con buen
+    contraste (antes había 90 textos difíciles de leer en 20 pantallas; ahora ninguno).
+  • Sin adornos animados: en el modo ligero (y con «Animaciones» apagado) nada se mueve; paneles y avisos
+    aparecen al instante. Solo siguen girando los indicadores de «trabajando…».
+  • Para instalar a mano: baja «Lector-PDF-La-Goma.zip», descomprímelo y abre «Lector PDF La Goma.exe».
+
 NOVEDADES 10.7.1
   • Al abrir, el trabajo de fondo espera más y va con prioridad baja (borrar rastros, limpiar
     actualizaciones, buscar versión nueva, revisar la tarjeta de video), para que la ventana responda antes.

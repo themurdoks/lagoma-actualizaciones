@@ -132,6 +132,7 @@ function enlacesResultado(r) {
 }
 /* número que sube o baja poco a poco (para tamaños de archivo) */
 function contar(el, desde, hasta, fmt, ms = 900) {
+  if (quieto()) { el.textContent = fmt(hasta); return; }
   const t0 = performance.now();
   const paso = t => { const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 3);
     el.textContent = fmt(desde + (hasta - desde) * e); if (k < 1) requestAnimationFrame(paso); };

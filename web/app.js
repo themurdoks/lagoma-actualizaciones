@@ -11,6 +11,8 @@ try {
     for (const e of l.getEntries()) { Diag.largas.n++; Diag.largas.ms += e.duration; Diag.largas.max = Math.max(Diag.largas.max, e.duration); } })
     .observe({ type: "longtask", buffered: true });
 } catch (e) { /* sin PerformanceObserver: no se mide */ }
+/* 10.7.2: sin movimiento (Animaciones apagado o modo ligero): los efectos hechos con JavaScript saltan al final */
+const quieto = () => document.body.classList.contains("sin-anim") || document.documentElement.classList.contains("ligero");
 const api = () => {
   const a = window.pywebview.api;
   if (Diag._a !== a) {

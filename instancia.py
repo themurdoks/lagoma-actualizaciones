@@ -56,9 +56,30 @@ def enviar_a_existente(rutas, version=None, t0=None):
         return False
 
 
+def pedir_salir(espera=6.0):
+    """10.7.2: le pide a la ventana abierta que se cierre sola (para actualizar sin cerrarla a la fuerza).
+    Devuelve True si al final ya no hay ninguna ventana escuchando."""
+    import time
+    try:
+        with socket.create_connection(("127.0.0.1", PUERTO), timeout=1.5) as s:
+            s.sendall(json.dumps({"app": "LectorPDFLaGoma", "pedido": "salir",
+                                  "clave": seguridad.clave_local()}).encode("utf-8") + b"\n")
+            s.settimeout(2)
+            s.recv(16)
+    except OSError:
+        return version_abierta() is None
+    fin = time.time() + espera
+    while time.time() < fin:
+        if version_abierta() is None:
+            time.sleep(1.0)                        # que termine de soltar sus archivos
+            return True
+        time.sleep(0.4)
+    return False
+
+
 class Servidor:
-    def __init__(self, al_recibir, version="", sock=None):
-        self.al_recibir, self.version = al_recibir, version
+    def __init__(self, al_recibir, version="", sock=None, al_salir=None):
+        self.al_recibir, self.version, self.al_salir = al_recibir, version, al_salir
         self.sock = sock
         # solo quien puede leer la carpeta de este usuario (el mismo programa) conoce la clave
         self.clave = seguridad.clave_local(crear=True)
@@ -92,6 +113,11 @@ class Servidor:
                         hmac.compare_digest(str(msg.get("clave", "")), self.clave):
                     if msg.get("pregunta") == "version":
                         con.sendall(f"ok {self.version}".encode("utf-8"))
+                        continue
+                    if msg.get("pedido") == "salir":
+                        con.sendall(b"ok" if self.al_salir else b"no")
+                        if self.al_salir:
+                            self.al_salir()
                         continue
                     con.sendall(b"ok")
                     self.ultimo_t0 = msg.get("t0")

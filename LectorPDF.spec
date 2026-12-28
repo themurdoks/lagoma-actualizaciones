@@ -7,7 +7,7 @@ from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 datas = [("icono.ico", "."), ("fuentes", "fuentes"), ("tessdata", "tessdata"), ("marca", "marca"), ("web", "web")]
 binaries = []
-hidden = ["win32print", "win32clipboard", "win32gui", "pywintypes", "papeleria", "convertir", "pdf_a_word", "ventana_config", "estadisticas", "asistente", "tareas", "render_paralelo", "prueba_velocidad", "buscador", "menu_goma", "seguridad", "formularios", "fotos_documentos", "credencial", "limpieza", "actualizar", "temporada", "windows11", "win32com.propsys", "win32com.shell", "pythoncom", "lector_pdf", "arranque", "instancia", "webview", "webview.dom", "clr"]
+hidden = ["win32com.client", "win32com.shell.shellcon", "win32print", "win32clipboard", "win32gui", "pywintypes", "papeleria", "convertir", "pdf_a_word", "ventana_config", "estadisticas", "asistente", "tareas", "render_paralelo", "prueba_velocidad", "buscador", "menu_goma", "seguridad", "formularios", "fotos_documentos", "credencial", "limpieza", "actualizar", "temporada", "windows11", "win32com.propsys", "win32com.shell", "pythoncom", "lector_pdf", "arranque", "instancia", "webview", "webview.dom", "clr"]
 
 for paquete in ("tkinterdnd2", "webview", "pythonnet", "clr_loader", "bottle", "proxy_tools"):
     try:
@@ -63,6 +63,26 @@ a.binaries = [x for x in a.binaries if not _sobra(x[0])]
 
 pyz = PYZ(a.pure)
 
+# 10.7.2: datos de autor y versión dentro del .exe (Propiedades › Detalles). Los antivirus desconfían
+# menos de un programa que dice quién lo hizo y qué es.
+import re as _re
+_v = _re.search(r'VERSION = "([^"]+)"', open("instalador.py", encoding="utf-8").read()).group(1)
+_n = tuple((list(map(int, _v.split("."))) + [0, 0, 0, 0])[:4])
+from PyInstaller.utils.win32.versioninfo import (VSVersionInfo, FixedFileInfo, StringFileInfo, StringTable,
+                                                  StringStruct, VarFileInfo, VarStruct)
+datos_version = VSVersionInfo(
+    ffi=FixedFileInfo(filevers=_n, prodvers=_n, mask=0x3F, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),
+    kids=[StringFileInfo([StringTable("080A04B0", [
+        StringStruct("CompanyName", "Papelería La Goma"),
+        StringStruct("FileDescription", "Lector PDF La Goma"),
+        StringStruct("FileVersion", _v),
+        StringStruct("InternalName", "LectorPDFLaGoma"),
+        StringStruct("LegalCopyright", "© Papelería La Goma"),
+        StringStruct("OriginalFilename", "Lector PDF La Goma.exe"),
+        StringStruct("ProductName", "Lector PDF La Goma"),
+        StringStruct("ProductVersion", _v)])]),
+        VarFileInfo([VarStruct("Translation", [0x080A, 1200])])])
+
 # 1) Versión «en carpeta» (la que se instala): abre mucho más rápido porque no tiene que
 #    descomprimirse cada vez que se abre. Solo se compila el lanzador; sus archivos son los mismos
 #    que lleva dentro el .exe portátil, y el instalador los copia de ahí.
@@ -73,6 +93,7 @@ lanzador = EXE(
     exclude_binaries=True,
     name="lanzador_instalado",
     icon="icono.ico",
+    version=datos_version,
     console=False,
     debug=False,
     strip=False,
@@ -89,9 +110,21 @@ exe = EXE(
     [],
     name="Lector PDF La Goma",
     icon="icono.ico",
+    version=datos_version,
     console=False,
     debug=False,
     strip=False,
     upx=False,
     runtime_tmpdir=None,
+)
+
+# 3) 10.7.2: la misma carpeta que se instala, para el .zip de la actualización (sin un .exe escondido dentro
+#    de otro: eso es lo que más hace que los antivirus lo confundan con un virus).
+carpeta = COLLECT(
+    lanzador,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=False,
+    name="carpeta_programa",
 )

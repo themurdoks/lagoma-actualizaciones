@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = "10.7.1"
+VERSION = "10.7.2"
 BETA = False
 NOMBRE = "Lector PDF La Goma"
 EXE = f"{NOMBRE}.exe"
@@ -46,11 +46,20 @@ def version_instalada():
         return "anterior"
 
 
-def cerrar_otras_ventanas():
-    """Cierra a la fuerza otras ventanas abiertas del programa (otra versión). Devuelve True si cerró algo."""
+def cerrar_otras_ventanas(forzar=True):
+    """Cierra otras ventanas abiertas del programa (otra versión). 10.7.2: primero les pide que se cierren
+    solas; solo si no responden (versiones anteriores a la 10.7.2) y forzar=True, las cierra a la fuerza."""
     if not es_windows():
         return False
     import time
+    try:
+        import instancia
+        if instancia.pedir_salir():
+            return True
+    except Exception:
+        pass
+    if not forzar:
+        return False
     yo, padre = os.getpid(), os.getppid()
     r = subprocess.run(["taskkill", "/F", "/T", "/FI", f"IMAGENAME eq {EXE}",
                         "/FI", f"PID ne {yo}", "/FI", f"PID ne {padre}"],
@@ -64,8 +73,30 @@ def corriendo_instalado():
 
 
 def _ps(script):
-    subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
-                   capture_output=True, creationflags=SIN_VENTANA)
+    subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True, creationflags=SIN_VENTANA)
+
+
+def _escritorio():
+    try:
+        from win32com.shell import shell, shellcon
+        return shell.SHGetFolderPath(0, shellcon.CSIDL_DESKTOPDIRECTORY, None, 0)
+    except Exception:
+        return os.path.join(os.path.expanduser("~"), "Desktop")
+
+
+def _acceso_directo(ruta, descripcion=""):
+    """10.7.2: el acceso directo se crea con la API de Windows (antes con PowerShell)."""
+    import pythoncom
+    import win32com.client
+    pythoncom.CoInitialize()
+    try:
+        s = win32com.client.Dispatch("WScript.Shell").CreateShortcut(ruta)
+        s.TargetPath, s.IconLocation, s.WorkingDirectory = DESTINO, DESTINO + ",0", CARPETA
+        if descripcion:
+            s.Description = descripcion
+        s.Save()
+    finally:
+        pythoncom.CoUninitialize()
 
 
 def _q(t):
@@ -74,6 +105,13 @@ def _q(t):
 
 def _accesos(escritorio=True):
     inicio = os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs", f"{NOMBRE}.lnk")
+    try:
+        _acceso_directo(inicio, "Lector y editor de PDF de Papelería La Goma")
+        if escritorio:
+            _acceso_directo(os.path.join(_escritorio(), NOMBRE + ".lnk"))
+        return
+    except Exception:
+        pass                                      # respaldo: como antes
     partes = [
         "$W = New-Object -ComObject WScript.Shell",
         f"$s = $W.CreateShortcut({_q(inicio)}); $s.TargetPath = {_q(DESTINO)}; $s.IconLocation = {_q(DESTINO + ',0')};"
@@ -144,7 +182,13 @@ def _registro_desinstalar(poner):
 def _lanzador_incluido():
     base = getattr(sys, "_MEIPASS", "")
     ruta = os.path.join(base, "lanzador_instalado.bin")
-    return ruta if base and os.path.exists(ruta) else None
+    if base and os.path.exists(ruta):
+        return ruta
+    # 10.7.2: versión en carpeta (la que viene en el .zip): el propio .exe es el lanzador y _internal está al lado
+    if base and es_exe() and os.path.normcase(os.path.dirname(os.path.abspath(base))) == \
+            os.path.normcase(os.path.dirname(os.path.abspath(sys.executable))):
+        return sys.executable
+    return None
 
 
 def _copiar_en_carpeta(lanzador):
@@ -180,7 +224,7 @@ def _copiar_en_carpeta(lanzador):
                 shutil.rmtree(nueva, ignore_errors=True)
                 raise
             if intento in (0, 3, 6):
-                cerrar_otras_ventanas()
+                cerrar_otras_ventanas(forzar=intento > 0)
             time.sleep(1.5)
 
 
@@ -230,10 +274,12 @@ def desinstalar():
                 R.DeleteValue(k, valor)
         except OSError:
             pass
-    _ps("$d = [Environment]::GetFolderPath('Desktop'); "
-        f"Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $d {_q(NOMBRE + '.lnk')}); "
-        f"Remove-Item -Force -ErrorAction SilentlyContinue "
-        f"{_q(os.path.join(os.environ.get('APPDATA', ''), r'Microsoft/Windows/Start Menu/Programs', NOMBRE + '.lnk'))}")
+    for acceso in (os.path.join(_escritorio(), NOMBRE + ".lnk"),
+                   os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs", NOMBRE + ".lnk")):
+        try:
+            os.remove(acceso)
+        except OSError:
+            pass
     # la carpeta se borra unos segundos después de cerrar el programa
     subprocess.Popen(f'cmd /c timeout /t 3 /nobreak >nul & rmdir /s /q "{CARPETA}"', cwd=os.environ.get("TEMP"),
                      creationflags=SIN_VENTANA | 0x00000008, close_fds=True)

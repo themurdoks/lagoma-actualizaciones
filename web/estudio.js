@@ -189,6 +189,7 @@ const FD = {
   },
   /* transición suave del marco cuando cambia el tamaño o se reencuadra */
   animarA(r) {
+    if (quieto()) { this._anim = null; this._dib = r; this.dibujar(); return; }
     const desde = Object.assign({}, this._dib || r), t0 = performance.now(), ms = 380;
     const paso_ = t => { const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 3);
       this._anim = { ancho: desde.ancho + (r.ancho - desde.ancho) * e, alto: desde.alto + (r.alto - desde.alto) * e,

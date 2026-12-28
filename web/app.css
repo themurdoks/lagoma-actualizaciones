@@ -541,7 +541,7 @@ html.moviendo [data-cristal]{backdrop-filter:blur(14px) saturate(1.5)!important}
 @keyframes sacude{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 .buscador button{width:32px;height:32px;border-radius:10px;font-size:18px;color:var(--tinta2)}.buscador button:hover{background:rgba(30,42,74,.07)}
 .bmarca{position:absolute;z-index:3;background:rgba(242,194,48,.42);border-radius:3px;mix-blend-mode:multiply;animation:marca .35s cubic-bezier(.3,1.5,.5,1) both;pointer-events:none;margin:-1px -2px;padding:1px 2px}
-.bmarca.actual{background:rgba(242,140,40,.6);box-shadow:0 0 0 3px rgba(242,140,40,.35);animation:marca .35s cubic-bezier(.3,1.5,.5,1) both,late 1.2s ease-in-out .35s infinite}
+.bmarca.actual{background:rgba(242,140,40,.6);box-shadow:0 0 0 3px rgba(242,140,40,.35);animation:marca .35s cubic-bezier(.3,1.5,.5,1) both}
 @keyframes marca{from{opacity:0;transform:scale(.4)}}
 @keyframes late{50%{box-shadow:0 0 0 7px rgba(242,140,40,.12)}}
 .mini{position:relative}
@@ -933,3 +933,44 @@ html.ligero[data-tema="oscuro"] .pastilla,html.ligero[data-tema="oscuro"] .aviso
 /* 10.6 */
 .pi-dos{display:flex;flex-direction:column;gap:8px;margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(30,42,74,.035)}
 .pi-dos .pi-sel{width:100%}
+
+/* --- 10.7.2: modo ligero con diseño propio: plano, sólido y legible (0 textos bajo el mínimo de contraste) --- */
+html.ligero{--tinta2:#3F4860;--tinta3:#5F6679;--panel:#FFFFFF;--vidrio:#FFFFFF;--borde-l:#E4DED3;--verde-l:#1E7F4F;--papel:#F6F1E8}
+html.ligero[data-tema="oscuro"]{--tinta2:#C9CEDD;--tinta3:#A9B0C4;--panel:#1F2539;--vidrio:#1F2539;--borde-l:#323A55;--verde-l:#4FD69B;--papel:#151A2A}
+/* superficies: sin sombras, con una orilla fina */
+html.ligero .vidrio,html.ligero .panel-imp,html.ligero .estudio,html.ligero .menu,html.ligero .dlg,html.ligero .paleta,
+html.ligero .accion,html.ligero .reciente .hoja,html.ligero .mini-caja,html.ligero .zona,html.ligero .beta-tarjeta,html.ligero .barra{
+  box-shadow:none!important;border:1px solid var(--borde-l)!important}
+html.ligero .zona{border:2px dashed rgba(var(--m-rgb),.45)!important}
+html.ligero .pag-hoja{box-shadow:0 0 0 1px rgba(0,0,0,.12)!important}
+html.ligero .panel-imp,html.ligero .estudio{box-shadow:-1px 0 0 var(--borde-l)!important}
+/* degradados → colores sólidos */
+html.ligero .btn.rojo,html.ligero .pi-boton{background:#C93A46!important;box-shadow:none!important}
+html.ligero[data-acento]:not([data-acento="morado"]) .btn.rojo,html.ligero[data-acento]:not([data-acento="morado"]) .pi-boton{background:var(--morado)!important}
+html.ligero .zona-ico,html.ligero .hi-t.total{background:var(--morado)!important}
+html.ligero .pi-cuerpo{-webkit-mask-image:none!important}
+/* textos que no se leían */
+html.ligero .impreso{background:#1E7F4F!important}
+html.ligero .pi-estado{color:var(--verde-l)!important}
+html.ligero .pest .x{opacity:.9!important}
+/* sin movimiento al pasar el mouse: no se redibuja toda la ventana */
+html.ligero .accion,html.ligero .reciente,html.ligero .zona,html.ligero .pest,html.ligero .btn,html.ligero .cf-sec{transition:none!important}
+html.ligero .accion:hover,html.ligero .reciente:hover .hoja,html.ligero .zona:hover{background:var(--tono)!important}
+html.ligero .hi-t.total{background:#5B3CC4!important}html.ligero[data-acento]:not([data-acento="morado"]) .hi-t.total{background:var(--morado)!important}html.ligero .hi-t.total small{color:#fff!important}
+html.ligero #hi-borrar{color:#C93A46!important}html.ligero[data-tema="oscuro"] #hi-borrar{color:#FF8A93!important}
+
+/* --- 10.7.2: sin adornos animados. Con «Animaciones» apagado, y siempre en el modo ligero, nada se mueve:
+   paneles y avisos aparecen al instante. Solo siguen girando los indicadores de «trabajando…». --- */
+body.sin-anim *,body.sin-anim *::before,body.sin-anim *::after,html.ligero body *,html.ligero body *::before,html.ligero body *::after{
+  animation-duration:0s!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:0s!important;transition-delay:0s!important}
+body.sin-anim .v-estado.mandando,html.ligero body .v-estado.mandando{animation-duration:.8s!important;animation-iteration-count:infinite!important}
+body.sin-anim .pi-boton.enviando .pi-relleno,html.ligero body .pi-boton.enviando .pi-relleno{animation-duration:.8s!important;animation-iteration-count:infinite!important}
+body.sin-anim .fila[data-estado="mandando"] .fila-anillo>.ic,html.ligero body .fila[data-estado="mandando"] .fila-anillo>.ic{animation-duration:1.1s!important;animation-iteration-count:infinite!important}
+body.sin-anim .f-foto.cargando::after,body.sin-anim .cr-lado.cargando .cr-foto::after,html.ligero body .f-foto.cargando::after,html.ligero body .cr-lado.cargando .cr-foto::after{animation-duration:1.2s!important;animation-iteration-count:infinite!important}
+
+/* --- 10.7.2: los mismos textos legibles también en el modo completo --- */
+:root{--tinta2:#3F4860;--tinta3:#5F6679}
+:root[data-tema="oscuro"]{--tinta2:#C9CEDD;--tinta3:#A9B0C4}
+.impreso{background:#1E7F4F}.pi-estado{color:#1E7F4F}:root[data-tema="oscuro"] .pi-estado{color:#4FD69B}
+.pest .x{opacity:.9}#hi-borrar{color:#C93A46!important}:root[data-tema="oscuro"] #hi-borrar{color:#FF8A93!important}
+.hi-t.total small{color:#fff}

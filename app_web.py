@@ -2905,7 +2905,20 @@ def main():
         if rs:
             ventana.evaluate_js(f"window.abrirRutas && window.abrirRutas({json.dumps(rs)})")
     if puerto is not None:
-        instancia.Servidor(recibir, instalador.VERSION, sock=puerto)
+        def salir_para_actualizar():                       # 10.7.2: la versión nueva pide cerrar esta
+            def fin():
+                try:
+                    servidor.cerrar()
+                except Exception:
+                    pass
+                try:
+                    ventana.destroy()
+                except Exception:
+                    pass
+                time.sleep(1.5)
+                os._exit(0)
+            threading.Thread(target=fin, daemon=True).start()
+        servidor = instancia.Servidor(recibir, instalador.VERSION, sock=puerto, al_salir=salir_para_actualizar)
 
     def al_cargar():
         FASES["cargada"] = time.time()
