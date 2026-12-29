@@ -97,6 +97,7 @@ const Medicion = {
       <div class="md-fila"><span>Páginas en memoria (Python)</span><b>${r.cache_n} · ${r.cache_mb} MB</b></div>
       <div class="md-fila"><span>De la caché del navegador</span><b>${deCache} de ${res.length}</b></div>
       <div class="md-fila"><span>Modo de dibujo</span><b>${Rendimiento.ligero ? "ligero" : "completo"} · ${esc(Rendimiento.gpu)}</b></div>
+      <div class="md-fila"><span>Tarjetas de video</span><b>${esc(await tarjetasTxt())}</b></div>
       ${await diagHtml()}
       <div class="md-et">Dibujar en Python (último)</div><div class="md-lista">${px}</div>
       <div class="md-et">Hasta verse en pantalla</div><div class="md-lista">${js}</div>`;
@@ -124,4 +125,9 @@ async function diagHtml() {
   return `<div class="md-et">Arranque</div>${filas.map(([a, b]) => `<div class="md-fila"><span>${a}</span><b>${b}</b></div>`).join("")}
     <div class="md-fila"><span>Trabas de la ventana (3 min)</span><b class="${D.largas.ms > 3000 ? "mal" : ""}">${D.largas.n} · ${(D.largas.ms / 1000).toFixed(1)} s · máx ${Math.round(D.largas.max)} ms</b></div>
     <div class="md-et">Llamadas lentas a Python</div><div class="md-lista">${lentas}</div>`;
+}
+
+/* 11.0.7: qué tarjetas de video tiene Windows (para saber por qué Edge dibuja sin aceleración) */
+async function tarjetasTxt() {
+  try { const v = await api().video(); return (v.tarjetas || []).join(" + ") || "ninguna con controlador"; } catch (e) { return "—"; }
 }

@@ -1,4 +1,10 @@
-LECTOR PDF LA GOMA — versión 11.0.6 (para la papelería)
+LECTOR PDF LA GOMA — versión 11.0.7 (para la papelería)
+NOVEDADES 11.0.7
+  • Con «Quedarse lista al cerrar», el programa ya no se congela: al cerrarlo se quedaba trabado escondido y
+    al abrirlo otra vez tardaba y aparecía sin responder (había que cerrarlo desde el Administrador de tareas).
+  • Configuración › Vista y accesibilidad avisa si Edge está dibujando sin la tarjeta de video (el modo
+    Completo es lento así), y el diagnóstico (Ctrl+Mayús+D) muestra qué tarjetas de video ve Windows.
+
 NOVEDADES 11.0.6
   • «Imprimir varios»: junto a cada archivo hay un botón «Todas»; al tocarlo escribes qué hojas imprimir de
     ese archivo (por ejemplo 1-3, 5, 8-). Funciona también al repartir entre dos impresoras, y el contador y

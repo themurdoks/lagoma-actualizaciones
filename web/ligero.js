@@ -29,7 +29,7 @@ window.Rendimiento = (() => {
   const ligero = pref === "ligero" || (pref === "auto" && auto);
   if (ligero) document.documentElement.classList.add("ligero");
   return {
-    gpu: gpu || (soft ? "sin aceleración (dibujo por software)" : "desconocida"), auto, pref, ligero,
+    gpu: gpu || (soft ? "sin aceleración (dibujo por software)" : "desconocida"), soft, auto, pref, ligero,
     razon: soft ? "sin aceleración de video" : viejo ? "tarjeta de video antigua" : pocos ? "poca memoria o procesador" : "",
     poner(p) {
       try { localStorage.setItem("lagoma-rendimiento", p); } catch (e) { /* */ }

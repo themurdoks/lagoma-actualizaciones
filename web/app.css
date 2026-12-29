@@ -1017,3 +1017,4 @@ body.sin-minis .pastilla{left:50%}body.sin-minis.con-panel .pastilla{left:calc(5
 .v-hojas.con{background:rgba(var(--m-rgb),.14);color:var(--morado)}
 :root[data-tema="oscuro"] .v-hojas{background:rgba(255,255,255,.08)}
 .v-hojas-in{position:relative;z-index:1;flex:none;width:110px;height:24px;border-radius:7px;border:1.5px solid var(--morado);padding:0 8px;font:600 12px Archivo;background:var(--carta);color:var(--tinta);outline:none}
+.cf-alerta{color:#B3541E;font-weight:600}:root[data-tema="oscuro"] .cf-alerta{color:#FFB37A}

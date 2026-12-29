@@ -3013,7 +3013,10 @@ def main():
                 ventana.restore()
             except Exception:
                 pass
-            ventana.evaluate_js("window.despertar && window.despertar()")
+            try:
+                ventana.evaluate_js("window.despertar && window.despertar()")
+            except Exception:
+                pass
         tareas = [r[len("lagoma:tarea:"):] for r in rs if r.startswith("lagoma:tarea:")]
         rs = [r for r in rs if not r.startswith("lagoma:")]
         if rs:
@@ -3070,12 +3073,23 @@ def main():
         except Exception:
             residente = False
         if residente and not getattr(api, "_salir_todo", False):
-            api._a_reposo()
+            # 11.0.7: este aviso de «cerrando» corre en el hilo de la ventana. Antes aquí se llamaba a evaluate_js,
+            # que espera una respuesta que ese mismo hilo tiene que entregar: la ventana se quedaba congelada
+            # (escondida) y al abrir el programa otra vez aparecía trabada. Ahora solo se esconde aquí; lo demás
+            # se hace en otro hilo, cuando la ventana ya quedó libre.
             try:
                 ventana.hide()
             except Exception:
                 return True
-            ventana.evaluate_js("window.aReposo && window.aReposo()")
+
+            def dormir():
+                time.sleep(0.3)
+                api._a_reposo()
+                try:
+                    ventana.evaluate_js("window.aReposo && window.aReposo()")
+                except Exception:
+                    pass
+            threading.Thread(target=dormir, daemon=True).start()
             return False
         return True
     try:
