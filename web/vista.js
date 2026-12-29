@@ -229,7 +229,7 @@ document.addEventListener("pointerdown", () => document.documentElement.classLis
       ${this.fila("Forzar la tarjeta de video (experimental)", "Para tarjetas viejas que Edge no quiere usar. Puede hacer todo más fluido, o verse mal con controladores antiguos: se prueba 20 segundos y, si no confirmas, regresa solo a como estaba.",
         `<label class="sw"><input type="checkbox" id="cf-gpu" ${c.web_forzar_gpu === true || c.web_forzar_gpu === "prueba" ? "checked" : ""}><span class="sw-p"></span></label>`)}
       ${this.fila("Usar la tarjeta de video dedicada", `Le pide a Windows y a Edge que dibujen con la de alto rendimiento (se aplica al volver a abrir).<br><small id="cf-tarjetas">Tarjetas: buscando…</small>`, this.sw("web_gpu_alta"))}
-      ${this.fila("Qué hay de nuevo en la 10", "Volver a ver las tarjetas de bienvenida", '<button class="btn suave-barra" id="cf-nov">Ver</button>')}
+      ${this.fila("Novedades", "Lo más nuevo del programa, en cuatro tarjetas", '<button class="btn suave-barra" id="cf-nov">Ver</button>')}
       <p class="cf-txt">Con el teclado: Tab recorre los botones (se marca con un anillo morado), Ctrl+K busca cualquier función y Esc cierra lo que esté abierto.</p>`;
     void cont.offsetWidth; cont.classList.add("entra");
     cont.querySelectorAll("input[data-k]").forEach(i => i.onchange = () => this.poner(i.dataset.k, i.checked));
@@ -325,13 +325,13 @@ const Transicion = {
 
 /* ------------------------------------------------------------------ «Qué hay de nuevo en la 10» */
 const NOVEDADES = [
-  { ic: "chispa", color: "#6D4AE0", tit: "Todo se ve nuevo", txt: "Paneles de vidrio que se deslizan, tema oscuro, letra grande y modo compacto. Ctrl+K encuentra cualquier función.",
+  { ic: "chispa", color: "#6D4AE0", tit: "Inicio a tu gusto", txt: "En Configuración › Inicio y atajos eliges qué tareas salen, en qué orden y con qué tecla. Ctrl+K encuentra cualquier función.",
     demo: '<div class="nv-demo nv-panel"><i></i><i></i><i></i><b></b></div>' },
-  { ic: "impresora", color: "#E8505B", tit: "Imprimir sin esperar", txt: "Ves cómo saldrán las hojas antes de mandarlas, y la fila de arriba te dice cómo va. «Reimprimir lo último» en un clic.",
+  { ic: "impresora", color: "#E8505B", tit: "Imprimir con vista previa", txt: "Ves la hoja grande tal cual va a salir y cada impresora con su color. La fila de arriba te dice cómo va y «Reimprimir lo último» es un clic.",
     demo: '<div class="nv-demo nv-fila"><span></span><b>Imprimiendo 3/10</b></div>' },
-  { ic: "lapiz", color: "#2FA86B", tit: "Marca, llena y lee", txt: "Resalta, pon notas y texto; llena formularios sobre la hoja; el OCR vuelve buscables los escaneados.",
+  { ic: "lapiz", color: "#2FA86B", tit: "Marca, llena y lee", txt: "Con «Anotar», en la barrita de abajo, resaltas y pones notas o texto; llena formularios sobre la hoja; el OCR vuelve buscables los escaneados.",
     demo: '<div class="nv-demo nv-res"><p>Total a pagar <mark>350 pesos</mark></p><p class="c">Nombre: <u>Bryan</u></p></div>' },
-  { ic: "estrella", color: "#F0A63A", tit: "Más rápido", txt: "Las páginas aparecen al instante y solo se dibuja lo que ves. Ctrl+F busca y marca en las hojas y en las miniaturas.",
+  { ic: "estrella", color: "#F0A63A", tit: "Credenciales y pasaporte", txt: "INE, licencia, escolar o pasaporte por los dos lados y a tamaño real; varios documentos caben en la misma hoja.",
     demo: '<div class="nv-demo nv-rapido"><i></i><i></i><i></i><i></i></div>' },
 ];
 const Novedades = {
@@ -340,7 +340,7 @@ const Novedades = {
     this.k = 0;
     const v = document.createElement("div"); v.className = "velo nov-velo"; v.id = "novedades";
     v.innerHTML = `<div class="nov vidrio" role="dialog" aria-modal="true" aria-labelledby="nov-tit">
-      <div class="nov-cab">${ilustracion("listo", 88)}<div><div class="et">LECTOR PDF LA GOMA</div><h2 class="tit" id="nov-tit">Qué hay de nuevo en la 10</h2></div></div>
+      <div class="nov-cab">${ilustracion("listo", 88)}<div><div class="et">LECTOR PDF LA GOMA</div><h2 class="tit" id="nov-tit">Lo más nuevo</h2></div></div>
       <div class="nov-pista" id="nov-pista">${NOVEDADES.map((n, i) => `<article class="nov-t" data-i="${i}" style="--c:${n.color}">
         <span class="nov-ic">${icono(n.ic, 24)}</span><h3 class="tit">${n.tit}</h3><p>${n.txt}</p>${n.demo}</article>`).join("")}</div>
       <div class="nov-pie"><div class="nov-puntos">${NOVEDADES.map((_, i) => `<button data-i="${i}" aria-label="Tarjeta ${i + 1}"></button>`).join("")}</div>
@@ -381,12 +381,6 @@ window.Novedades = Novedades;
     if (d.contraste) Cristal.decidir(d.cristal !== false);
     Fila.armar(); Vista.nombrar();
     if (primera) { primera = false; if (d.novedades_visto !== "10.0") setTimeout(() => Novedades.abrir(), 900); }
-  };
-  // Recientes vacío con ilustración
-  const pr = pintarRecientes;
-  pintarRecientes = function (rec) {
-    pr(rec);
-    if (!rec.length) $("#recientes").innerHTML = estadoVacio("vacio", "Todavía no hay recientes", "Suelta un PDF o una foto en el recuadro de arriba y aquí aparecerá.");
   };
 })();
 /* error al abrir: tarjeta con La Goma (en vez de solo un aviso que se va) */

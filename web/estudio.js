@@ -71,7 +71,7 @@ const FD = {
     this.personas = []; this.sel = 0; this.imgs = {}; this.vista = "encuadre"; this.pag = 0;
     this.o = this.o || { papel: "Carta", margen: 5, sep: 2, por_fila: 0, empezar_fila: 1, por_persona: true, nombres: true, guias: true };
     lado.innerHTML = `<div class="pi-et">PERSONAS</div><div class="fd-lista" id="fd-lista"></div>
-      <button class="h-agregar" id="fd-agregar">+ Agregar persona(s)…</button>
+      <button class="h-agregar" id="fd-agregar">+ Agregar personas…</button>
       <div id="fd-foto"></div>
       <div class="pi-et">HOJA</div>
       <div class="seg ancho" data-campo="papel">${this.cfg.papeles.map(p => `<button data-v="${p}">${p.replace("Foto 10 × 15 cm", "10×15")}</button>`).join("")}</div>
@@ -273,9 +273,9 @@ const FD = {
       const r = await api().fd_hoja(this.o, this.pag); if (r.vacio) return;
       this._pags = r.paginas; this.pag = Math.min(this.pag, r.paginas - 1);
       const tot = r.total, p = this.p(), caben = r.caben[this.sel];
-      $("#fd-caben").innerHTML = caben ? `Caben <b>${caben}</b> de ${esc(p.nombre)} por hoja · usas <b>${tot}</b> en ${r.paginas} hoja(s)` : "Con ese margen la foto no cabe en la hoja";
+      $("#fd-caben").innerHTML = caben ? `Caben <b>${caben}</b> de ${esc(p.nombre)} por hoja · usas <b>${tot}</b> en ${pl(r.paginas, "hoja")}` : "Con ese margen la foto no cabe en la hoja";
       $("#fd-caben").classList.toggle("mal", !caben);
-      $("#es-res").textContent = `${tot} foto(s) · ${this.personas.length} persona(s) → ${r.paginas} hoja(s) ${this.o.papel.toLowerCase()}` + (r.avisos.length ? " · " + r.avisos.join(" ") : "");
+      $("#es-res").textContent = `${pl(tot, "foto")} · ${pl(this.personas.length, "persona")} → ${pl(r.paginas, "hoja")} ${this.o.papel.toLowerCase()}` + (r.avisos.length ? " · " + r.avisos.join(" ") : "");
       $("#fd-pager").hidden = this.vista !== "hoja" || r.paginas < 2; $("#fd-pag").textContent = `Hoja ${this.pag + 1} de ${r.paginas}`;
       const img = $("#fd-hoja-img"); if (img.src !== r.url) { img.classList.remove("entra"); img.src = r.url; void img.offsetWidth; img.classList.add("entra"); }
     }, espera);
@@ -301,7 +301,7 @@ const CRED = {
       <div class="cr-lados">${["frente", "vuelta"].map(k => `<div class="cr-lado" id="cr-${k}" data-k="${k}">
         <div class="pi-et">${k === "frente" ? "FRENTE" : 'VUELTA <span class="cr-opc" hidden>(opcional)</span>'}</div><div class="cr-foto" data-elegir="${k}"></div><div class="cr-estado"></div>
         <div class="cr-acc"><button class="link" data-a="girar">${icono("girar_der", 15)} Girar</button><button class="link" data-a="auto"></button><button class="link" data-a="cambiar">Cambiar</button></div></div>`).join("")}</div>
-      <button class="h-agregar cr-agregar" id="cr-agregar">+ Agregar otro documento a esta hoja <span>INE y licencia del mismo cliente, por ejemplo</span></button>
+      <button class="h-agregar cr-agregar" id="cr-agregar">+ Agregar otro documento a esta hoja<span>Por ejemplo, INE y licencia del mismo cliente</span></button>
       <div class="pi-et">TAMAÑO</div>${seg("tam", [["credencial", "Credencial 8.6×5.4"], ["pasaporte", "Pasaporte 12.5×8.8"], ["otra", "Otra"]])}
       <div class="pi-medida" id="cr-otra" hidden style="margin-top:8px"><input data-num="ancho" value="85.6" data-min="20" data-max="200"><span>×</span><input data-num="alto" value="54" data-min="20" data-max="200"><span>mm</span></div>
       <div id="cr-medidas"></div>
@@ -414,7 +414,7 @@ const CRED = {
       $("#cr-pager").hidden = r.paginas < 2; $("#cr-pag").textContent = `Cara ${this.pag + 1} de ${r.paginas}`;
       $("#cr-cara").textContent = this.o.duplex ? (this.pag ? "Cara 2: vueltas (al voltear la hoja caen atrás de su frente)" : "Cara 1: frentes") : "Tamaño real al imprimir";
       const hojas = this.o.duplex ? Math.ceil(r.paginas / 2) : r.paginas;
-      $("#es-res").textContent = (r.documentos > 1 ? `${r.documentos} documentos` : `${r.copias} ${(this.NOMBRES[this.o.tipo] || "credencial").toLowerCase()}`) +
+      $("#es-res").textContent = (r.documentos > 1 ? `${r.documentos} documentos` : `${r.copias} ${(this.o.tipo === "ine" ? "INE" : (this.NOMBRES[this.o.tipo] || "credencial").toLowerCase())}`) +
         (r.documentos > 1 && r.copias > 1 ? ` × ${r.copias}` : "") + ` · ${hojas} hoja${hojas === 1 ? "" : "s"} ${this.o.papel.toLowerCase()}` + (this.o.duplex ? " · por los dos lados" : "");
       const img = $("#cr-hoja-img"); if (img.src !== r.url) { img.classList.remove("entra"); img.src = r.url; void img.offsetWidth; img.classList.add("entra"); }
     }, espera);
@@ -466,7 +466,7 @@ const CONF = {
       ${this.r.impresoras.length ? this.fila("Solo blanco y negro", "Impresoras que no tienen color (o que no quieres que gasten tinta de color)",
         `<div class="cf-bn">${this.r.impresoras.map(n => `<label class="cf-chk"><input type="checkbox" data-bn="${esc(n)}" ${(c.impresoras_solo_bn || []).includes(n) ? "checked" : ""}> ${esc(n)}</label>`).join("")}</div>`) : ""}
       ${this.fila("Impresora para blanco y negro", "Con color en «Auto», las hojas sin color se mandan aquí (Automática: la elige el programa)", `<select class="pi-sel" data-k="impresora_bn_pred"><option value="">Automática</option>${this.r.impresoras.map(n => `<option ${n === c.impresora_bn_pred ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`)}
-      ${this.fila("Hoja", "Cómo se acomoda cada página en la hoja (forma Normal y Varias por hoja)", `<select class="pi-sel" data-k="orientacion_pred">${[["auto", "Automática (como venga cada página)"], ["vertical", "Siempre vertical"], ["horizontal", "Siempre horizontal"]].map(([v, t]) => `<option value="${v}" ${(c.orientacion_pred || "auto") === v ? "selected" : ""}>${t}</option>`).join("")}</select>`)}
+      ${this.fila("Hoja", "Cómo se acomoda cada página en la hoja (forma Normal y Varias por hoja)", `<select class="pi-sel" data-k="orientacion_pred">${[["auto", "Automática (según la página)"], ["vertical", "Siempre vertical"], ["horizontal", "Siempre horizontal"]].map(([v, t]) => `<option value="${v}" ${(c.orientacion_pred || "auto") === v ? "selected" : ""}>${t}</option>`).join("")}</select>`)}
       ${this.fila("Cerrar el panel al terminar", "Al mandar a imprimir, el panel Imprimir se cierra solo", this.sw("cerrar_al_imprimir"))}
       ${this.fila("Sonido al terminar", "Un «tilín» cuando las hojas ya se mandaron a la impresora", this.sw("sonido_imprimir"))}
       ${this.fila("Papel", "", `<select class="pi-sel" data-k="papel_pred">${this.r.papeles.map(p => `<option ${p === c.papel_pred ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>`)}

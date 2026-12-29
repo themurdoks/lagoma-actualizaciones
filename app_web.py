@@ -206,6 +206,10 @@ class Documento:
         self._bn_auto = None
 
 
+def _pl(n, uno):
+    return f"{n} {uno}" + ("" if n == 1 else "s")
+
+
 def _jpeg(pix, calidad=82):
     try:
         datos = pix.tobytes("jpeg", jpg_quality=calidad)
@@ -636,14 +640,14 @@ class Api:
             with self._lock:
                 for p in paginas:
                     core.extraer_paginas(d.doc, [p], os.path.join(carpeta, f"{base}_pag{p + 1}.pdf"))
-            return {"ok": True, "texto": f"{len(paginas)} archivo(s) en {os.path.basename(carpeta)}",
+            return {"ok": True, "texto": _pl(len(paginas), "archivo") + f" en {os.path.basename(carpeta)}",
                     "carpeta": carpeta}
         ruta = self._dialogo_guardar(f"{base}_extracto.pdf", self._carpeta_de(d))
         if not ruta:
             return {"cancelado": True}
         with self._lock:
             core.extraer_paginas(d.doc, paginas, ruta)
-        return {"ok": True, "ruta": ruta, "texto": f"{len(paginas)} página(s) en {os.path.basename(ruta)}"}
+        return {"ok": True, "ruta": ruta, "texto": _pl(len(paginas), "página") + f" en {os.path.basename(ruta)}"}
 
     def rangos(self, texto, total):
         import pdf_core as core
@@ -689,7 +693,7 @@ class Api:
             doc.doc.close()
             doc.doc = nuevo
         info = self._editar(i, hacer)
-        info["texto"] = f"{n} página(s) ahora en {papel.split(' (')[0]}"
+        info["texto"] = _pl(n, "página") + f" ahora en {papel.split(' (')[0]}"
         return info
 
     def peso(self, i):
@@ -1232,7 +1236,7 @@ class Api:
                     cuantas = core.extraer_tablas(d.doc, ruta)
                     if not cuantas:
                         return {"error": "No encontré tablas en este PDF (si es escaneado, primero usa «Leer texto»)."}
-                    texto = f"{cuantas} tabla(s) a Excel"
+                    texto = _pl(cuantas, "tabla") + " a Excel"
                 elif tipo == "texto":
                     core.extraer_texto(d.doc, ruta)
                     texto = "Texto guardado"
@@ -1623,7 +1627,7 @@ class Api:
                     base = imp.base_poster(d.doc, pags[0], op)
                     pl = imp.plan_poster(base[0].rect, op)
                     _ppp, nivel, txt_n = imp.nitidez_poster(base[0], pl)
-                    z = 240 / max(1, base[0].rect.width)
+                    z = 720 / max(1, base[0].rect.width)          # 11.5: se ve grande en la vista previa
                     poster = {"cols": pl["cols"], "filas": pl["filas"], "ancho_cm": round(pl["ancho_cm"]),
                               "alto_cm": round(pl["alto_cm"]), "orientacion": pl["orientacion"],
                               "demasiado": pl.get("demasiado", False), "nivel": nivel, "nitidez": txt_n,
@@ -1635,10 +1639,10 @@ class Api:
                     poster = None
         bn = sum(grises)
         if op.modo_color == "auto":
-            texto += f" · {n - bn} a color, {bn} en B/N"
+            texto += f" · {n - bn} a color, {bn} en B/N" + (" (contando cada lado)" if op.duplex != "no" else "")
         if op.copias > 1:
             texto += f" · ×{op.copias} copias"
-        hojas = (-(-n // 2) if op.duplex in ("largo", "manual") else n) * op.copias
+        hojas = (-(-n // 2) if op.duplex != "no" else n) * op.copias
         return {"resumen": texto, "caras": n, "hojas": hojas, "miniaturas": minis, "mas": max(0, n - 8),
                 "poster": poster, "duplex": op.duplex}
 
@@ -2675,7 +2679,7 @@ class Api:
                     doc.close()
                     with candado:
                         cuenta["hechos"] += 1
-                    self._js(f"{js}.estado({k}, 'ok', {json.dumps(f'{n} hoja(s)')})")
+                    self._js(f"{js}.estado({k}, 'ok', {json.dumps(_pl(n, 'hoja'))})")
                 except Exception as ex:
                     with candado:
                         cuenta["errores"].append(os.path.basename(ruta))

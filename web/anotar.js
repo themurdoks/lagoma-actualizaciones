@@ -36,6 +36,7 @@ const Anotar = {
   poner(m) {
     if (Firma.activa) Firma.cancelar();
     this.modo = this.modo === m && m !== "mover" ? "mover" : m; this.marcar(); this.cerrarEditor();
+    if (this.modo !== "mover") { document.body.classList.add("anotar-ver"); $("#p-anotar").classList.add("on"); }     // 11.5: con H, N, T… también sale la barra
     const ayuda = { resaltar: "Arrastra sobre el texto que quieres resaltar", subrayar: "Arrastra sobre el texto que quieres subrayar",
       nota: "Haz clic donde va la nota", texto: "Haz clic donde va el texto", borrar: "Haz clic sobre la anotación que quieres quitar" }[this.modo];
     if (ayuda) aviso(ayuda, 2200);
@@ -179,7 +180,7 @@ HERRAMIENTAS.ocr = {
   titulo: "Leer texto (OCR)", boton: "Hacer buscable", trabajando: "Leyendo las páginas…",
   async armar(c, doc, extra) {
     const e = await api().ocr_estado(doc.id); this.e = e;
-    c.innerHTML = `<div class="h-ahora"><span>Este PDF</span><b>${e.sin_texto ? `${e.sin_texto} de ${e.total} página(s) son imagen (escaneadas)` : "Todas las páginas tienen texto"}</b></div>
+    c.innerHTML = `<div class="h-ahora"><span>Este PDF</span><b>${e.sin_texto ? `${e.sin_texto} de ${pl(e.total, "página")} son imagen (escaneadas)` : "Todas las páginas tienen texto"}</b></div>
       <div class="pi-resumen">${e.sin_texto ? "Se lee cada hoja escaneada y se le agrega el texto por debajo (no cambia cómo se ve). Después puedes buscar con Ctrl+F, seleccionar y copiar. Ctrl+Z lo quita; Ctrl+S lo guarda." : "Ya se puede buscar con Ctrl+F y copiar."}</div>
       ${interruptor("ocr-todas", "Volver a leer también las que ya tienen texto", false)}
       <div class="pi-et" style="margin-top:22px">COPIAR EL TEXTO DE LA PÁGINA ${(doc.pag || 0) + 1}</div>
@@ -201,9 +202,9 @@ HERRAMIENTAS.ocr = {
     if (extra.copiar) setTimeout(() => $("#ocr-leer").click(), 450);
     this.revisar();
   },
-  revisar() { const e = this.e; Herr.boton(e.sin_texto ? `Hacer buscable ${e.sin_texto} página(s)` : "Volver a leer todo", "", !e.listo); },
+  revisar() { const e = this.e; Herr.boton(e.sin_texto ? `Hacer buscable ${pl(e.sin_texto, "página")}` : "Volver a leer todo", "", !e.listo); },
   hacer: doc => api().ocr(doc.id, $("#ocr-todas").checked || !HERRAMIENTAS.ocr.e.sin_texto),
-  despues(r) { r.listo = `${r.leidas} página(s) leídas`; Visor.recargar(r, true); aviso("✓ Ya se puede buscar (Ctrl+F) y copiar. Guárdalo con Ctrl+S", 4500);
+  despues(r) { r.listo = `${pl(r.leidas, "página", "leídas")}`; Visor.recargar(r, true); aviso("✓ Ya se puede buscar (Ctrl+F) y copiar. Guárdalo con Ctrl+S", 4500);
     HERRAMIENTAS.ocr.e = { sin_texto: 0, total: r.paginas, listo: true }; },
 };
 
@@ -280,7 +281,7 @@ const CUAD = {
     if (a === "ninguna") { this.sel = new Set(); this.marcar(); return; }
     if (!ps.length) return;
     if (a === "separar") { Estudio.cerrar(); await esperar(300); await Herr.abrir("separar"); HERRAMIENTAS.separar.sel = new Set(ps); HERRAMIENTAS.separar.pintar(true); return; }
-    if (a === "borrar") { const ok = await Dialogo.abrir({ titulo: `¿Borrar ${ps.length} página(s)?`, texto: "Ctrl+Z las regresa.", botones: [["Cancelar", "suave", false], ["Borrar", "rojo", true]] });
+    if (a === "borrar") { const ok = await Dialogo.abrir({ titulo: `¿Borrar ${pl(ps.length, "página")}?`, texto: "Ctrl+Z las regresa.", botones: [["Cancelar", "suave", false], ["Borrar", "rojo", true]] });
       if (!ok) return; document.querySelectorAll(".cu-p.sel").forEach(e => e.classList.add("saliendo")); await esperar(240); }
     const r = await api().paginas_accion(this.doc.id, a === "izq" || a === "der" ? "girar" : a, ps, a === "izq" ? -90 : 90);
     if (r.error) { aviso(r.error, 3000); return; }

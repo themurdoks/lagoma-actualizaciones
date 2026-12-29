@@ -189,7 +189,7 @@ const HERRAMIENTAS = {
     },
     revisar() {
       const n = this.sel.size;
-      $("#h-res").textContent = n ? `${n} de ${Herr.doc.paginas} página(s)` : "Elige al menos una página";
+      $("#h-res").textContent = n ? `${n} de ${pl(Herr.doc.paginas, "página")}` : "Elige al menos una página";
       Herr.boton(n ? (this.est.modo === "cada" ? `Guardar ${n} PDF por separado` : `Guardar ${n} página${n === 1 ? "" : "s"} en un PDF`)
         : "Elige páginas", n ? "" : "gris", !n);
     },
@@ -335,7 +335,7 @@ const HERRAMIENTAS = {
       l.innerHTML = this.lista.map((a, k) => `<div class="h-item" draggable="true" data-k="${k}" style="animation-delay:${k * 40}ms">
           <span class="h-asa">⋮⋮</span><span class="h-num">${k + 1}</span>
           <span class="h-mini">${a.mini ? `<img src="${a.mini}">` : ""}</span>
-          <span class="h-nom"><b>${esc(a.nombre)}</b><small>${a.paginas || "?"} página(s)</small></span>
+          <span class="h-nom"><b>${esc(a.nombre)}</b><small>${pl(a.paginas || "?", "página")}</small></span>
           <button class="h-quitar" data-q="${k}" title="Quitar">×</button></div>`).join("")
         || '<div class="vacio" style="padding:8px 0">Agrega dos o más PDF.</div>';
       l.querySelectorAll(".h-quitar").forEach(b => b.onclick = () => {
@@ -356,7 +356,7 @@ const HERRAMIENTAS = {
           origen = null; this.pintar(); };
       });
       const n = this.lista.length, pags = this.lista.reduce((s, a) => s + (a.paginas || 0), 0);
-      $("#h-res").textContent = n ? `${n} archivo(s) · ${pags} página(s) en total` : "";
+      $("#h-res").textContent = n ? `${pl(n, "archivo")} · ${pl(pags, "página")} en total` : "";
       Herr.boton(n >= 2 ? `Juntar ${n} PDF` : "Agrega al menos 2 PDF", n >= 2 ? "" : "gris", n < 2);
     },
     hacer: () => api().juntar(HERRAMIENTAS.juntar.lista.map(a => a.ruta)),
@@ -413,7 +413,7 @@ HERRAMIENTAS.convertir = {
   hacer: () => { const v = HERRAMIENTAS.convertir;
     return api().convertir(v.lista.map(a => a.ruta), v.papel, parseInt($("#h-margen").value) || 0); },
   despues(r) {
-    r.listo = `PDF de ${r.paginas} página(s)`;
+    r.listo = `PDF de ${pl(r.paginas, "página")}`;
     if (r.avisos && r.avisos.length) aviso("Algunos no se pudieron convertir: " + r.avisos.join(" · "), 7000);
     setTimeout(() => { Herr.cerrar(true); nuevoDocumento(r); aviso("Listo. Guárdalo con Ctrl+S o imprímelo"); }, 900);
   },
@@ -501,7 +501,7 @@ HERRAMIENTAS.fotos = {
   hacer: () => { const v = HERRAMIENTAS.fotos;
     return api().fotos_crear(v.items.filter(it => !it.error).map(it => ({ ruta: it.ruta, giro: it.giro, filtro: v.est.filtro, recortar: v.rec(it) })), v.est.papel); },
   despues(r) {
-    r.listo = `PDF con ${r.paginas} foto(s)`;
+    r.listo = `PDF con ${pl(r.paginas, "foto")}`;
     setTimeout(() => { Herr.cerrar(true); nuevoDocumento(r); aviso("Listo. Guárdalo con Ctrl+S o imprímelo"); }, 900);
   },
 };
@@ -812,7 +812,7 @@ HERRAMIENTAS.varios = {
     avisoEtiquetas($("#v-imp"), imp1, (this.ops.etiquetas || []).includes(imp1), $("#v-papel") && $("#v-papel").value);
     const rt = $("#v-reparto-txt");
     if (rt) { if (dest) { const c = { [imp1]: 0, [$("#v-imp2").value]: 0 }; dest.forEach((d, k) => c[d] = (c[d] || 0) + (hojasDe(this.lista[k]) || 1));
-        rt.innerHTML = Object.entries(c).map(([n, h]) => `<span class="v-dest ${n === imp1 ? "uno" : "dos"}">${esc(corto(n))}</span> ${dest.filter(x => x === n).length} archivo(s) · ${h} hoja(s)`).join("<br>"); }
+        rt.innerHTML = Object.entries(c).map(([n, h]) => `<span class="v-dest ${n === imp1 ? "uno" : "dos"}">${esc(corto(n))}</span> ${pl(dest.filter(x => x === n).length, "archivo")} · ${pl(h, "hoja")}`).join("<br>"); }
       else rt.textContent = $("#v-repartir") && $("#v-repartir").checked ? "Elige otra impresora distinta." : ""; }
   },
   /* 11.0.6: escribir qué hojas imprimir de un archivo («Todas» o 1-3, 5…) */
@@ -871,7 +871,7 @@ HERRAMIENTAS.varios = {
   },
   despues(r) {
     const v = HERRAMIENTAS.varios;
-    r.listo = r.errores ? `${r.hechos} impresos · ${r.errores} con problema` : `${r.hechos} archivo(s) impresos`;
+    r.listo = r.errores ? `${r.hechos} impresos · ${r.errores} con problema` : `${pl(r.hechos, "archivo", "impresos")}`;
     v.pintar();
     if (r.errores) {
       Herr.resultado(`<div class="v-fallo">${icono("info", 18)} <span>${r.errores} no se pudo imprimir. Revisa que la impresora esté prendida y con papel.</span>

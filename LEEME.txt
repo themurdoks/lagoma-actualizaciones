@@ -1,4 +1,17 @@
-LECTOR PDF LA GOMA — versión 11.4 (para la papelería)
+LECTOR PDF LA GOMA — versión 11.5 (para la papelería)
+NOVEDADES 11.5
+  • Revisión general en claro, oscuro, ligero, completo, alto contraste, letra grande y todos los colores.
+  • Imprimir: el texto del botón rojo ya se lee bien, el título ya no sale gigante y caben más opciones.
+  • Imprimir: en folleto y por los dos lados el botón ya cuenta las hojas de papel, no los lados.
+  • Póster: la vista previa muestra dónde se corta cada hoja (A1, A2…).
+  • Tema oscuro: ya se ven los interruptores apagados y el texto del buscador.
+  • Buscar (Ctrl+F): «Resaltar todo» ya no se encima con las flechas y la ×.
+  • Credencial: la foto de la vuelta y sus botones ya no salen cortados.
+  • Temporadas: Reyes, mamás, papá, vacaciones, regreso a clases y otoño ya tienen su adorno arriba.
+  • Colores azul, verde, naranja y rosa con botones y enlaces más legibles.
+  • Paneles casi opacos en modo completo, sin manchas de lo que hay atrás.
+  • La Guía (F1) muestra las teclas que tú elegiste; las teclas H, U, N y T también sacan la barra de anotar.
+
 NOVEDADES 11.4
   • Imprimir con vista previa grande: a la izquierda la hoja tal cual va a salir (clic en las de abajo para
     ver otra) y a la derecha las opciones. Las impresoras salen como tarjetas, cada una con su color.

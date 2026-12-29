@@ -153,7 +153,7 @@ HERRAMIENTAS.exportar = {
     doc = doc || Herr.doc || ACTIVO; if (!doc || !$("#ex-nota")) return;
     const t = this.est.tipo, n = (doc.pag || 0) + 1;
     $("#ex-nota").textContent = t === "png" ? `Se guarda la página ${n} de ${doc.paginas} (200 ppp).`
-      : t === "excel" ? "Si el PDF es escaneado, primero usa «Leer texto (OCR)» para que se puedan leer las tablas." : `${doc.paginas} página(s).`;
+      : t === "excel" ? "Si el PDF es escaneado, primero usa «Leer texto (OCR)» para que se puedan leer las tablas." : `${pl(doc.paginas, "página")}.`;
     Herr.boton(t === "png" ? `Guardar la página ${n} como imagen…` : t === "excel" ? "Guardar las tablas en Excel…" : "Guardar el texto…");
   },
   hacer: doc => api().exportar(doc.id, HERRAMIENTAS.exportar.est.tipo, doc.pag || 0),
@@ -190,11 +190,12 @@ const Comentarios = {
 window.Comentarios = Comentarios;
 
 /* ------------------------------------------------------------------ guía rápida (F1) */
-const GUIA = [
+const TECLA_DE = c => { const a = DATOS && DATOS.acciones.find(x => x.clave === c); return (a && a.tecla) || "Ctrl K"; };      // 11.5: la que tenga hoy
+const GUIA = () => [
   ["Abrir y moverse", [["Ctrl O", "Abrir un PDF, Word o fotos (o suéltalos en la ventana)"], ["Ctrl K", "Buscar cualquier función"], ["Ctrl F", "Buscar en el documento"],
-    ["Ctrl +  /  Ctrl −", "Acercar o alejar"], ["Inicio / Fin", "Primera o última página"], ["Ctrl W", "Cerrar el documento"]]],
-  ["Imprimir", [["Ctrl P", "Imprimir (ves cómo saldrán las hojas)"], ["F4", "Imprimir varios archivos"], ["F5", "Folleto"], ["Fila de arriba", "Avance y «Reimprimir lo último»"]]],
-  ["Marcar y llenar", [["H / U", "Resaltar / subrayar (arrastra sobre el texto)"], ["N / T", "Nota / texto (clic donde va)"], ["E", "Quitar una anotación"],
+    ["Ctrl +  /  Ctrl −", "Acercar o alejar"], ["Inicio / Fin", "Primera o última página"], ["Ctrl W", "Cerrar el documento"], ["F11", "Pantalla completa"]]],
+  ["Imprimir", [["Ctrl P", "Imprimir (ves cómo saldrán las hojas)"], [TECLA_DE("varios"), "Imprimir varios archivos"], [TECLA_DE("folleto"), "Folleto"], ["Fila de arriba", "Avance y «Reimprimir lo último»"]]],
+  ["Marcar y llenar", [["Anotar", "En la barrita de abajo: muestra las herramientas"], ["H / U", "Resaltar / subrayar (arrastra sobre el texto)"], ["N / T", "Nota / texto (clic donde va)"], ["E", "Quitar una anotación"],
     ["V o Esc", "Volver a mover"], ["Formularios", "Escribe sobre los campos; Enter pasa al siguiente"]]],
   ["Páginas", [["G", "Cuadrícula para ordenar, girar, duplicar y borrar"], ["Hojas en blanco", "Se ofrecen al abrir; Ctrl K para buscarlas"],
     ["Recortar a lo útil", "Ctrl K › arrastra las orillas"], ["Ctrl Z", "Deshacer"], ["Ctrl S", "Guardar"]]],
@@ -204,7 +205,7 @@ const GUIA = [
 ESTUDIOS.guia = {
   titulo: "Guía rápida", sub: "Atajos de teclado y dónde está cada cosa", sinPie: true, unaColumna: true,
   armar(lado, vista) {
-    vista.innerHTML = `<div class="guia">${GUIA.map(([t, filas], i) => `<section class="guia-s" style="animation-delay:${i * 60}ms"><h3 class="tit">${t}</h3>
+    vista.innerHTML = `<div class="guia">${GUIA().map(([t, filas], i) => `<section class="guia-s" style="animation-delay:${i * 60}ms"><h3 class="tit">${t}</h3>
       ${filas.map(([k, d]) => `<div class="guia-f"><kbd>${esc(k)}</kbd><span>${esc(d)}</span></div>`).join("")}</section>`).join("")}</div>`;
     return true;
   },

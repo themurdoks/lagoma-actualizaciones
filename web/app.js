@@ -2,6 +2,9 @@
    lo hace Python; aquí solo se acomoda y se anima. */
 "use strict";
 const $ = s => document.querySelector(s);
+/* 11.5: «1 hoja», «3 hojas» (en vez de «hoja(s)») */
+const pl = (n, uno, adj) => +n === 1 ? `${n} ${uno}${adj ? " " + adj.replace(/s$/, "") : ""}` : `${n} ${uno}s${adj ? " " + adj : ""}`;
+window.pl = pl;
 /* 10.7.1: diagnóstico de arranque (Ctrl+Mayús+D). Mide los primeros 3 minutos: cuánto tardan las llamadas a
    Python y cuántas veces se trabó la ventana (tareas largas del navegador). No cambia nada de lo que hace el programa. */
 const Diag = { marcas: {}, lentas: [], largas: { n: 0, ms: 0, max: 0 }, proxy: null, _a: null,
@@ -138,7 +141,7 @@ async function cargarInicio() {
   aplicarTema(d.tema, false); document.body.classList.toggle("sin-anim", d.animaciones === false);
   Cristal.decidir(d.cristal !== false);
   if (d.tono && Tema.actual !== "oscuro") document.documentElement.style.setProperty("--tono", d.tono);
-  $("#saludo").textContent = d.temporada ? `${d.saludo}. ${d.temporada.saludo}.` : `${d.saludo}.`;
+  $("#saludo").textContent = d.temporada ? `${d.saludo}. ${d.temporada.saludo}${/[!?.]$/.test(d.temporada.saludo) ? "" : "."}` : `${d.saludo}.`;
   $("#saludo").style.fontSize = $("#saludo").textContent.length > 40 ? "30px" : "";
   $("#fecha").textContent = d.fecha;
   const lt = $("#linea-temporada");
@@ -318,7 +321,7 @@ async function abrirRutas(rutas) {
   if (Estudio.abierto && Estudio.recibir(rutas)) return;          // fotos soltadas en el estudio
   if (Herr.abierto === "varios" && !Herr.ocupado) {                  // b11.3: soltados en «Imprimir varios»
     const nuevos = []; for (const r of rutas) nuevos.push(await api().info_para_imprimir(r));
-    HERRAMIENTAS.varios.agregar(nuevos); aviso(`Se agregaron ${nuevos.length} archivo(s) a la lista`, 1800); return;
+    HERRAMIENTAS.varios.agregar(nuevos); aviso(`Se agregaron ${pl(nuevos.length, "archivo")} a la lista`, 1800); return;
   }
   let ultimo = null; const words = [];
   for (const r of rutas) {
@@ -628,7 +631,7 @@ const Paleta = {
       { clave: "paginas", nombre: "Ordenar páginas", desc: "Cuadrícula grande: arrastrar, girar, duplicar, borrar (G)", icono: "organizar", color: "organizar" },
       { clave: "_resaltar", nombre: "Resaltar", desc: "Arrastra sobre el texto (H)", icono: "comentar", color: "comentar" },
       { clave: "_nota", nombre: "Poner una nota", desc: "Clic donde va la nota (N)", icono: "comentar", color: "comentar" },
-      { clave: "_novedades", nombre: "Qué hay de nuevo en la 10", desc: "Las tarjetas de bienvenida", icono: "ajustar", color: "ocr" },
+      { clave: "_novedades", nombre: "Novedades", desc: "Lo más nuevo del programa, en cuatro tarjetas", icono: "ajustar", color: "ocr" },
       { clave: "_tema", nombre: "Cambiar tema claro / oscuro", desc: "Ctrl+Mayús+L", icono: "ajustar", color: "comentar" },
     ];
     this.todas = extra.concat(window.PALETA_EXTRA || [], DATOS ? DATOS.tareas : []);
@@ -800,10 +803,10 @@ document.addEventListener("keydown", e => {
 /* 11.4: color y letra por impresora (misma marca, otro tono) — también en el historial */
 function colorImpresora(n, vistos) {
   const t = (n || "").toLowerCase();
-  const marcas = [["epson", ["#2B6CB0", "#2C8C7C", "#5A67D8"]], ["brother", ["#1F4E8C", "#3B5B7A"]], ["canon", ["#C53030", "#B7472A"]],
+  const marcas = [["epson", ["#2B6CB0", "#23776A", "#5A67D8"]], ["brother", ["#1F4E8C", "#3B5B7A"]], ["canon", ["#C53030", "#B7472A"]],
     ["hp", ["#0096D6", "#2B7A9B"]], ["samsung", ["#1428A0", "#3949AB"]], ["xerox", ["#D62828", "#9E2A2B"]], ["ricoh", ["#B5121B", "#8E1B2E"]],
     ["kyocera", ["#5F6B7A", "#4A5568"]], ["lexmark", ["#2F855A", "#276749"]], ["zebra", ["#2D3748", "#4A5568"]],
-    ["pdf", ["#7A7F95", "#7A7F95"]], ["onenote", ["#7719AA", "#7719AA"]], ["fax", ["#7A7F95", "#7A7F95"]]];
+    ["pdf", ["#666B82", "#666B82"]], ["onenote", ["#7719AA", "#7719AA"]], ["fax", ["#666B82", "#666B82"]]];
   const m = marcas.find(([k]) => k === "hp" ? /\bhp\b/.test(t) : t.includes(k));
   if (m) { const k = vistos ? (vistos[m[0]] = (vistos[m[0]] ?? -1) + 1) : 0; return { color: m[1][k % m[1].length], letra: m[0] === "pdf" ? "P" : (n.trim()[0] || "?").toUpperCase() }; }
   const pal = ["#6D4AE0", "#D53F8C", "#DD6B20", "#38A169", "#3182CE", "#805AD5"]; let h = 0; for (const ch of t) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
@@ -822,7 +825,7 @@ const Impresion = {
     $("#pi-voltear").hidden = true;
     this.boton("Preparando…", "gris", true);
     $("#pi-hojas").innerHTML = ""; $("#pi-resumen").textContent = "Preparando…";
-    this.hojaSel = 0; $("#pp-img").removeAttribute("src"); $("#pp-tira").innerHTML = ""; $("#pp-nota").textContent = "Preparando la vista previa…";
+    this.hojaSel = 0; $("#pp-img").removeAttribute("src"); $("#pp-rej").innerHTML = ""; $("#pp-tira").innerHTML = ""; $("#pp-nota").textContent = "Preparando la vista previa…";
     const panel = $("#panel-imp");
     panel.querySelectorAll(".escalon").forEach((e, i) => e.style.transitionDelay = `${120 + i * 28}ms`);
     panel.setAttribute("aria-hidden", "false");
@@ -1006,7 +1009,13 @@ const Impresion = {
   pintarPrevia(r) {
     const tira = $("#pp-tira"), img = $("#pp-img"), nota = $("#pp-nota");
     $("#panel-imp").classList.toggle("es-poster", !!r.poster);
-    if (r.poster) { img.src = r.poster.mini; tira.innerHTML = ""; nota.textContent = `Tu póster: ${r.poster.cols} × ${r.poster.filas} hojas`; return; }
+    const rej = $("#pp-rej"); rej.innerHTML = ""; img.parentNode.style.width = "";
+    if (r.poster) {                                                     // 11.5: el póster grande, con los cortes de cada hoja
+      const p = r.poster, celdas = []; img.src = p.mini; tira.innerHTML = "";
+      for (let f = 0; f < p.filas; f++) for (let c = 0; c < p.cols; c++) celdas.push(`<span><b>${"ABCDEFGHIJKLMNOPQRSTUVWXYZ"[f] || f + 1}${c + 1}</b></span>`);
+      $("#pp-img").parentNode.style.width = `min(100cqw, calc(94cqh * ${(p.proporcion[0] / p.proporcion[1]).toFixed(4)}))`;
+      rej.style.gridTemplateColumns = `repeat(${p.cols},1fr)`; rej.style.gridTemplateRows = `repeat(${p.filas},1fr)`; rej.innerHTML = celdas.join("");
+      nota.textContent = `Tu póster: ${p.ancho_cm} × ${p.alto_cm} cm · ${p.cols * p.filas} hojas (${p.cols} × ${p.filas})`; return; }
     this.hojaSel = Math.min(this.hojaSel || 0, Math.max(0, r.miniaturas.length - 1));
     tira.innerHTML = r.miniaturas.map((u, i) => `<button class="pp-h ${i === this.hojaSel ? "sel" : ""}" data-i="${i}" title="Hoja ${i + 1}"><img src="${u}" alt=""><span>${i + 1}</span></button>`).join("")
       + (r.mas ? `<span class="pp-mas">+${r.mas}</span>` : "");
@@ -1014,7 +1023,7 @@ const Impresion = {
     img.src = r.miniaturas[this.hojaSel] || "";                         // primero la chiquita (al instante) y luego la grande
     const g = this.gen, k = this.hojaSel, alto = $("#pp-hoja").clientHeight || 600;
     api().hoja_impresion_grande(this.doc.id, k, Math.round(alto * 0.9)).then(u => { if (u && g === this.gen && k === this.hojaSel) img.src = u; });
-    nota.textContent = `Así va a salir · hoja ${k + 1} de ${r.caras}${r.caras > 1 && r.duplex && r.duplex !== "no" ? " (por los dos lados)" : ""}`;
+    nota.textContent = r.duplex && r.duplex !== "no" ? `Así va a salir · lado ${k + 1} de ${r.caras} (por los dos lados: ${pl(Math.ceil(r.caras / 2), "hoja")})` : `Así va a salir · hoja ${k + 1} de ${r.caras}`;
   },
   boton(txt, clase, desact) {
     const b = $("#pi-boton");
@@ -1123,8 +1132,7 @@ const Temporada = {
     if (!tema || !tema.acumula) {                    // 10.7.3: al apagar la decoración, la nieve acumulada también se va
       this.nieve = 0; document.querySelectorAll(".nieve-tapa").forEach(e => e.style.setProperty("--nieve", "0px")); }
     if (!tema) { this.cosas = []; this.medir(); return; }
-    if (tema.guirnalda) this.guirnalda(tema.guirnalda);
-    if (tema.picado) this.guirnalda("picado", tema.picado);
+    if (tema.picado) this.guirnalda("picado", tema.picado); else if (tema.guirnalda) this.guirnalda(tema.guirnalda);     // 11.5: uno solo
     // 11.0.2: de la decoración solo queda el adorno de hasta arriba (guirnalda o papel picado): sin dibujos
     // en los lados del fondo ni nieve sobre las tarjetas
     this.nieve = 0; document.querySelectorAll(".nieve-tapa").forEach(e => e.style.setProperty("--nieve", "0px"));
@@ -1193,6 +1201,8 @@ const Temporada = {
       if (tipo === "foquitos") h += `<rect x="${x - 2}" y="${y - 2}" width="4" height="4" fill="#556"/><ellipse class="foco" cx="${x}" cy="${y + 7}" rx="4.5" ry="7" fill="${c}" style="animation-delay:${(i % 3) * .6}s"/>`;
       else if (tipo === "corazones") h += `<path d="M${x} ${y + 12} C${x - 10} ${y + 4} ${x - 6} ${y - 4} ${x} ${y + 2} C${x + 6} ${y - 4} ${x + 10} ${y + 4} ${x} ${y + 12}Z" fill="${c}"/>`;
       else if (tipo === "flores") h += `${[0, 72, 144, 216, 288].map(a => `<circle cx="${x + Math.cos(a / 57.3) * 5}" cy="${y + 4 + Math.sin(a / 57.3) * 5}" r="4" fill="${c}"/>`).join("")}<circle cx="${x}" cy="${y + 4}" r="3" fill="#F2C230"/>`;
+      else if (tipo === "estrellas") h += `<path d="M${Array.from({ length: 10 }, (_, k) => { const r = k % 2 ? 4 : 9, t = -Math.PI / 2 + k * Math.PI / 5; return `${(x + Math.cos(t) * r).toFixed(1)} ${(y + 7 + Math.sin(t) * r).toFixed(1)}`; }).join(" L")}Z" fill="${c}" stroke="#C99A1E" stroke-width=".8"/>`;      // 11.5
+      else if (tipo === "hojas") h += `<path d="M${x} ${y - 2} C${x + 11} ${y + 3} ${x + 9} ${y + 14} ${x} ${y + 19} C${x - 9} ${y + 14} ${x - 11} ${y + 3} ${x} ${y - 2}Z M${x} ${y} L${x} ${y + 17}" fill="${c}" stroke="rgba(80,45,15,.45)" stroke-width=".9" transform="rotate(${i % 2 ? 16 : -16} ${x} ${y})"/>`;
       else if (tipo === "banderines") h += `<path d="M${x - 11} ${y - 2} L${x + 11} ${y - 2} L${x} ${y + 18}Z" fill="${c}"/>`;
       else if (tipo === "picado") h += `<rect x="${x - 18}" y="${y - 6}" width="36" height="26" fill="${c}" opacity=".92"/><circle cx="${x}" cy="${y + 6}" r="4" fill="var(--papel)"/><path d="M${x - 18} ${y + 20} l6 -5 6 5 6 -5 6 5 6 -5 6 5" fill="var(--papel)"/>`;
     }

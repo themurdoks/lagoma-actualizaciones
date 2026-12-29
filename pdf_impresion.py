@@ -704,7 +704,18 @@ def _imposicion_folleto(pags):
     return hojas
 
 
+def plurales(t):
+    """«1 hoja(s)» → «1 hoja», «3 hoja(s)» → «3 hojas» (y «1 páginas» → «1 página»)."""
+    import re
+    t = re.sub(r"(\d+) (\w+)\(s\)", lambda m: f"{m[1]} {m[2]}" + ("" if m[1] == "1" else "s"), t)
+    return re.sub(r"(?<![\d.,])1 páginas\b", "1 página", t)
+
+
 def resumen(doc, op):
+    return plurales(_resumen(doc, op))
+
+
+def _resumen(doc, op):
     pags = paginas_seleccionadas(doc, op)
     if op.modo == "poster":
         base = base_poster(doc, pags[0], op)
@@ -728,7 +739,7 @@ def resumen(doc, op):
     if op.modo == "folleto":
         lados = sum(len(g) + (-len(g)) % 4 for g in _cuadernillos(pags, op.hojas_por_cuadernillo)) // 2
         hojas = lados // 2
-        return f"{len(pags)} páginas → {hojas} hoja(s) doble cara, dobladas a la mitad"
+        return f"{len(pags)} páginas → {hojas} hoja(s) por los dos lados, para doblar a la mitad"
     if op.modo == "nup":
         lados = -(-len(pags) // op.por_hoja)
     else:
@@ -1119,7 +1130,7 @@ def guia_intercalar(trabajo, op, paginas=None):
     n_bn = sum(1 for p in paginas if gris.get(p))
     resumen = (f"{len(paginas) - n_bn} hoja(s) a color · {n_bn} en blanco y negro"
                + (f" · {mixtas} hoja(s) a doble cara con caras mezcladas van a color" if mixtas else ""))
-    return resumen, lineas
+    return plurales(resumen), lineas
 
 
 def imprimir_windows(trabajo, op, titulo="Documento", paginas=None, progreso=None, devmode_base=None,
