@@ -2156,11 +2156,101 @@ class Api:
     def cred_iniciar(self):
         import credencial as CR
         import config
-        cfg = (config.cargar().get("credencial") or {})
+        todo = config.cargar()
+        cfg = (todo.get("credencial") or {})
         self._cred = {"frente": None, "vuelta": None}
+        self._cred_lista = []                              # 11.1: documentos ya agregados a la hoja
         return {"papeles": list(CR.PAPELES), "papel": cfg.get("papel", "Carta") if cfg.get("papel") in CR.PAPELES else "Carta",
                 "duplex": bool(cfg.get("duplex")), "guias": cfg.get("guias", True) is not False,
-                "contraste": bool(cfg.get("contraste"))}
+                "contraste": bool(cfg.get("contraste")), "tipo": "ine",          # cada vez empieza en INE (lo más común)
+                "medidas": self._cred_medidas(todo)}
+
+    # 11.1: medidas guardadas («Mis medidas»)
+    @staticmethod
+    def _cred_medidas(cfg):
+        res = []
+        for m in (cfg.get("cred_medidas") or [])[:8]:
+            try:
+                res.append({"nombre": str(m["nombre"])[:40], "ancho": float(m["ancho"]), "alto": float(m["alto"])})
+            except (KeyError, TypeError, ValueError):
+                pass
+        return res
+
+    def cred_guardar_medida(self, nombre, ancho, alto):
+        import config
+        nombre = str(nombre or "").strip()[:40]
+        if not nombre:
+            return {"error": "Escribe un nombre para la medida."}
+        try:
+            ancho, alto = max(20.0, min(200.0, float(ancho))), max(20.0, min(200.0, float(alto)))
+        except (TypeError, ValueError):
+            return {"error": "Revisa la medida."}
+        cfg = config.cargar()
+        lista = [m for m in self._cred_medidas(cfg) if m["nombre"].lower() != nombre.lower()]
+        lista.insert(0, {"nombre": nombre, "ancho": ancho, "alto": alto})
+        cfg["cred_medidas"] = lista[:8]
+        config.guardar(cfg)
+        return {"medidas": cfg["cred_medidas"]}
+
+    def cred_borrar_medida(self, nombre):
+        import config
+        cfg = config.cargar()
+        cfg["cred_medidas"] = [m for m in self._cred_medidas(cfg) if m["nombre"] != nombre]
+        config.guardar(cfg)
+        return {"medidas": cfg["cred_medidas"]}
+
+    # 11.1: varios documentos en una hoja
+    def _cred_actual(self, o):
+        import credencial as CR
+        op, _ = self._cred_op(dict(o, copias=1))
+        tipo = o.get("tipo") if o.get("tipo") in CR.TIPOS else "otra"
+        return {"tipo": tipo, "frente": self._cred.get("frente"), "vuelta": self._cred.get("vuelta"),
+                "ancho": op.ancho, "alto": op.alto}
+
+    def _cred_docs(self, o):
+        docs = list(getattr(self, "_cred_lista", []))
+        act = self._cred_actual(o)
+        if act["frente"] is not None or act["vuelta"] is not None or not docs:
+            docs.append(act)
+        for d in docs:
+            for cara in ("frente", "vuelta"):
+                if d.get(cara) is not None:
+                    d[cara].poner_aspecto(d["ancho"] / d["alto"])
+        return docs
+
+    def _cred_lista_info(self):
+        import credencial as CR
+        return [{"nombre": CR.TIPOS.get(d["tipo"], "Credencial"), "medida": f"{d['ancho'] / 10:g} × {d['alto'] / 10:g} cm",
+                 "caras": "frente y vuelta" if d.get("vuelta") is not None else "solo frente",
+                 "url": self._jpg_pil(d["frente"].imagen(), 160, 80) if d.get("frente") is not None else ""}
+                for d in getattr(self, "_cred_lista", [])]
+
+    def cred_agregar(self, o):
+        """Pasa el documento que se está armando a la lista de la hoja y deja libre para el siguiente."""
+        act = self._cred_actual(o)
+        if act["frente"] is None and act["vuelta"] is None:
+            return {"error": "Primero elige la foto del frente."}
+        self._cred_lista.append(act)
+        self._cred = {"frente": None, "vuelta": None}
+        return {"lista": self._cred_lista_info()}
+
+    def cred_quitar_doc(self, i):
+        try:
+            del self._cred_lista[int(i)]
+        except (IndexError, ValueError, TypeError):
+            pass
+        return {"lista": self._cred_lista_info()}
+
+    def _cred_usar_varios(self, o):
+        return len(getattr(self, "_cred_lista", [])) > 0 or o.get("tam") == "pasaporte" or \
+            (self._cred.get("vuelta") is None and o.get("tipo") == "pasaporte")
+
+    def _cred_nombre(self, o):
+        import credencial as CR
+        if getattr(self, "_cred_lista", []):
+            return "credenciales.pdf"
+        return {"ine": "ine.pdf", "licencia": "licencia.pdf", "escolar": "credencial escolar.pdf",
+                "pasaporte": "pasaporte.pdf"}.get(o.get("tipo"), "credencial.pdf") if o.get("tipo") in CR.TIPOS else "credencial.pdf"
 
     def _cred_lado(self, clave):
         lado = self._cred.get(clave)
@@ -2209,7 +2299,9 @@ class Api:
         import credencial as CR
         op = CR.Opciones()
         op.papel = o.get("papel") if o.get("papel") in CR.PAPELES else "Carta"
-        if o.get("otra"):
+        if o.get("tam") == "pasaporte":                  # 11.1
+            op.ancho, op.alto = CR.MEDIDAS["pasaporte"]
+        elif o.get("otra"):
             try:
                 op.ancho = max(20.0, min(200.0, float(o.get("ancho", 85.6))))
                 op.alto = max(20.0, min(200.0, float(o.get("alto", 54.0))))
@@ -2228,28 +2320,51 @@ class Api:
         import pymupdf
         import credencial as CR
         op, cap = self._cred_op(o)
-        doc = CR.crear_pdf(self._cred.get("frente"), self._cred.get("vuelta"), op, dpi=150)
+        varios = self._cred_usar_varios(o)
+        if varios:
+            docs = self._cred_docs(o)
+            cap = CR.capacidad_varios(docs, op)
+            try:
+                op.copias = max(1, min(int(o.get("copias", 1)), 40))
+            except (TypeError, ValueError):
+                op.copias = 1
+            doc = CR.crear_pdf_varios(docs, op, dpi=150)
+        else:
+            for k in ("frente", "vuelta"):
+                if self._cred.get(k) is not None:
+                    self._cred[k].poner_aspecto(op.ancho / op.alto)
+            doc = CR.crear_pdf(self._cred.get("frente"), self._cred.get("vuelta"), op, dpi=150)
         n = len(doc)
         pg = doc[max(0, min(n - 1, int(pagina)))]
         z = 760 / max(1, pg.rect.height)
         url = _jpeg(pg.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False), 84)
         doc.close()
-        return {"url": url, "paginas": n, "caben": cap, "copias": op.copias}
+        return {"url": url, "paginas": n, "caben": cap, "copias": op.copias, "varios": varios,
+                "documentos": len(self._cred_docs(o)) if varios else 1, "nombre": self._cred_nombre(o)}
 
     def cred_crear(self, o):
         import credencial as CR
         import config
-        if not self._cred.get("frente") and not self._cred.get("vuelta"):
+        if not self._cred.get("frente") and not self._cred.get("vuelta") and not getattr(self, "_cred_lista", []):
             return {"error": "Primero elige la foto del frente."}
         op, _cap = self._cred_op(o)
         cfg = config.cargar()
-        cfg["credencial"] = {"papel": op.papel, "duplex": op.duplex, "guias": op.guias, "contraste": op.contraste}
+        cfg["credencial"] = {"papel": op.papel, "duplex": op.duplex, "guias": op.guias, "contraste": op.contraste,
+                             "tipo": o.get("tipo") if o.get("tipo") in CR.TIPOS else "ine"}
         try:
             config.guardar(cfg)
         except Exception:
             pass
-        doc = CR.crear_pdf(self._cred.get("frente"), self._cred.get("vuelta"), op, dpi=600)
-        info = self._nuevo_doc(self._de_bytes(doc.tobytes(garbage=3, deflate=True)), "credencial.pdf")
+        if self._cred_usar_varios(o):
+            try:
+                op.copias = max(1, min(int(o.get("copias", 1)), 40))
+            except (TypeError, ValueError):
+                op.copias = 1
+            doc = CR.crear_pdf_varios(self._cred_docs(o), op, dpi=600)
+        else:
+            doc = CR.crear_pdf(self._cred.get("frente"), self._cred.get("vuelta"), op, dpi=600)
+        info = self._nuevo_doc(self._de_bytes(doc.tobytes(garbage=3, deflate=True)), self._cred_nombre(o))
+        info["sugerido"] = self._cred_nombre(o)
         doc.close()
         info["papel"] = CR.PAPELES[op.papel][2]
         info["duplex"] = op.duplex

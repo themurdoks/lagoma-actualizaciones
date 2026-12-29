@@ -286,16 +286,25 @@ const FD = {
 
 /* ================================================================== Credencial por los dos lados */
 const CRED = {
-  titulo: "Credencial por los dos lados", sub: "INE, licencia o credencial · se enderezan y recortan solas · a tamaño real",
+  titulo: "Credencial por los dos lados", sub: "INE, licencia, pasaporte… · se enderezan y recortan solas · a tamaño real",
+  /* 11.1: tipos de documento, pasaporte, «Mis medidas» y varios documentos en una hoja */
+  NOMBRES: { ine: "INE", licencia: "Licencia", escolar: "Credencial escolar", pasaporte: "Pasaporte", otra: "Credencial" },
   async armar(lado, vista) {
     const c = await api().cred_iniciar();
-    this.o = { papel: c.papel, duplex: c.duplex, guias: c.guias, contraste: c.contraste, bn: false, copias: 1, otra: false, ancho: 85.6, alto: 54, tam: "credencial" };
+    const tipo = c.tipo || "ine";
+    this.o = { papel: c.papel, duplex: c.duplex, guias: c.guias, contraste: c.contraste, bn: false, copias: 1, otra: false, ancho: 85.6, alto: 54,
+      tam: tipo === "pasaporte" ? "pasaporte" : "credencial", tipo };
+    this.medidas = c.medidas || []; this.lista = [];
     this.pag = 0;
-    lado.innerHTML = `<div class="cr-lados">${["frente", "vuelta"].map(k => `<div class="cr-lado" id="cr-${k}" data-k="${k}">
-        <div class="pi-et">${k === "frente" ? "FRENTE" : "VUELTA"}</div><div class="cr-foto" data-elegir="${k}"></div><div class="cr-estado"></div>
+    lado.innerHTML = `<div id="cr-lista-caja" hidden><div class="pi-et">EN ESTA HOJA</div><div class="cr-lista" id="cr-lista"></div></div>
+      <div class="pi-et">DOCUMENTO</div>${seg("tipo", [["ine", "INE"], ["licencia", "Licencia"], ["escolar", "Escolar"], ["pasaporte", "Pasaporte"], ["otra", "Otra"]]).replace('class="seg', 'class="seg cr-tipos')}
+      <div class="cr-lados">${["frente", "vuelta"].map(k => `<div class="cr-lado" id="cr-${k}" data-k="${k}">
+        <div class="pi-et">${k === "frente" ? "FRENTE" : 'VUELTA <span class="cr-opc" hidden>(opcional)</span>'}</div><div class="cr-foto" data-elegir="${k}"></div><div class="cr-estado"></div>
         <div class="cr-acc"><button class="link" data-a="girar">${icono("girar_der", 15)} Girar</button><button class="link" data-a="auto"></button><button class="link" data-a="cambiar">Cambiar</button></div></div>`).join("")}</div>
-      <div class="pi-et">TAMAÑO</div>${seg("tam", [["credencial", "Credencial · 8.6 × 5.4 cm"], ["otra", "Otra medida"]])}
+      <button class="h-agregar cr-agregar" id="cr-agregar">+ Agregar otro documento a esta hoja <span>INE y licencia del mismo cliente, por ejemplo</span></button>
+      <div class="pi-et">TAMAÑO</div>${seg("tam", [["credencial", "Credencial 8.6×5.4"], ["pasaporte", "Pasaporte 12.5×8.8"], ["otra", "Otra"]])}
       <div class="pi-medida" id="cr-otra" hidden style="margin-top:8px"><input data-num="ancho" value="85.6" data-min="20" data-max="200"><span>×</span><input data-num="alto" value="54" data-min="20" data-max="200"><span>mm</span></div>
+      <div id="cr-medidas"></div>
       <div class="pi-et">PAPEL</div>${seg("papel", c.papeles.map(p => [p, p]))}
       <div class="pi-fila"><div><div class="pi-et">COPIAS</div>${paso("copias", 1, 1, 40)}</div><div class="cr-caben" id="cr-caben"></div></div>
       ${interruptor("cr-duplex", "Por los dos lados de la hoja (frentes y vueltas atrás)", c.duplex)}
@@ -305,7 +314,15 @@ const CRED = {
     vista.innerHTML = `<div class="es-tabs"><span class="cr-tit-hoja" id="cr-cara">Tamaño real al imprimir</span>
         <div class="es-pager" id="cr-pager" hidden><button data-p="-1">‹</button><span id="cr-pag"></span><button data-p="1">›</button></div></div>
       <div class="es-area"><div class="es-hoja"><img id="cr-hoja-img"></div></div>`;
-    activarSegs(lado, this.o, campo => { if (campo === "tam") { this.o.otra = this.o.tam === "otra"; $("#cr-otra").hidden = !this.o.otra; } this.pedir(); });
+    activarSegs(lado, this.o, campo => {
+      if (campo === "tipo") {                               // el tipo propone su medida
+        if (this.o.tipo === "pasaporte" && this.o.tam === "credencial") this.o.tam = "pasaporte";
+        else if (["ine", "licencia", "escolar"].includes(this.o.tipo) && this.o.tam === "pasaporte") this.o.tam = "credencial";
+        Impresion.marcarSeg(lado.querySelector('.seg[data-campo="tam"]'), this.o.tam, true);
+      }
+      this.o.otra = this.o.tam === "otra"; $("#cr-otra").hidden = !this.o.otra; this.marcarTipo(); this.pintarMedidas(); this.pedir(); });
+    $("#cr-agregar").onclick = () => this.agregar();
+    this.marcarTipo(); this.pintarMedidas();
     activarPasos(lado, this.o, () => this.pedir(300));
     ["duplex", "guias", "contraste", "bn"].forEach(k => $(`#cr-${k}`).onchange = e => { this.o[k] = e.target.checked; this.pag = 0; this.pedir(); });
     vista.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { this.pag = Math.max(0, Math.min(1, this.pag + +b.dataset.p)); this.pedir(0); });
@@ -323,6 +340,49 @@ const CRED = {
     this.pedir(0);
     setTimeout(() => this.cargar("frente"), 500);
     return true;
+  },
+  marcarTipo() {
+    const n = this.NOMBRES[this.o.tipo] || "Credencial", t = document.querySelector("#estudio .es-tit");
+    if (t) t.textContent = this.lista.length ? "Varios documentos en una hoja" : this.o.tipo === "pasaporte" ? "Pasaporte (hoja de datos)" : `${n} por los dos lados`;
+    document.querySelectorAll(".cr-opc").forEach(e => e.hidden = this.o.tipo !== "pasaporte" && this.o.tam !== "pasaporte");
+    const act = document.querySelector(".cr-doc.actual strong"); if (act) act.textContent = n;
+  },
+  pintarMedidas() {
+    const caja = $("#cr-medidas"); if (!caja) return;
+    const otra = this.o.tam === "otra";
+    if (!this.medidas.length && !otra) { caja.innerHTML = ""; return; }
+    caja.innerHTML = `<div class="pi-et" style="margin-top:10px">MIS MEDIDAS</div><div class="cr-chips">${this.medidas.map((m, i) =>
+      `<span class="cr-chip ${otra && Math.abs(m.ancho - this.o.ancho) < .05 && Math.abs(m.alto - this.o.alto) < .05 ? "on" : ""}" data-i="${i}" title="${m.ancho} × ${m.alto} mm"><button data-usar="${i}">${esc(m.nombre)} · ${+(m.ancho / 10).toFixed(2)} × ${+(m.alto / 10).toFixed(2)} cm</button><button class="cr-chip-x" data-borrar="${i}" aria-label="Borrar ${esc(m.nombre)}">×</button></span>`).join("")}
+      ${otra ? '<button class="cr-chip mas" id="cr-guardar-medida">+ Guardar esta medida</button>' : ""}</div>`;
+    caja.querySelectorAll("[data-usar]").forEach(b => b.onclick = () => { const m = this.medidas[+b.dataset.usar];
+      Object.assign(this.o, { tam: "otra", otra: true, ancho: m.ancho, alto: m.alto });
+      Impresion.marcarSeg(document.querySelector('#estudio .seg[data-campo="tam"]'), "otra", true); $("#cr-otra").hidden = false;
+      document.querySelector('#estudio [data-num="ancho"]').value = m.ancho; document.querySelector('#estudio [data-num="alto"]').value = m.alto;
+      this.pintarMedidas(); this.marcarTipo(); this.pedir(0); });
+    caja.querySelectorAll("[data-borrar]").forEach(b => b.onclick = async () => { const m = this.medidas[+b.dataset.borrar];
+      this.medidas = (await api().cred_borrar_medida(m.nombre)).medidas || []; this.pintarMedidas(); });
+    const g = $("#cr-guardar-medida");
+    if (g) g.onclick = async () => {
+      const nombre = await Dialogo.abrir({ titulo: "Guardar esta medida", texto: `${+(this.o.ancho / 10).toFixed(2)} × ${+(this.o.alto / 10).toFixed(2)} cm · ¿cómo la llamamos?`,
+        campo: { ayuda: "Por ejemplo: Tarjeta de circulación" }, botones: [["Cancelar", "suave", false], ["Guardar", "rojo", true]] });
+      if (!nombre) return;
+      const r = await api().cred_guardar_medida(nombre, this.o.ancho, this.o.alto);
+      if (r.error) { aviso(r.error); return; } this.medidas = r.medidas; this.pintarMedidas(); aviso(`✓ Se guardó «${nombre}»`);
+    };
+  },
+  async agregar() {
+    const r = await api().cred_agregar(this.o); if (r.error) { aviso(r.error, 3500); return; }
+    this.lista = r.lista; this.pintarLista(); ["frente", "vuelta"].forEach(k => this.pintarLado({ clave: k, vacio: true }));
+    this.marcarTipo(); this.pedir(0); aviso("Listo: ahora pon las fotos del siguiente documento", 3200);
+    setTimeout(() => this.cargar("frente"), 450);
+  },
+  pintarLista() {
+    $("#cr-lista-caja").hidden = !this.lista.length;
+    $("#cr-lista").innerHTML = this.lista.map((d, i) => `<div class="cr-doc"><b>${i + 1}</b>${d.url ? `<img src="${d.url}" alt="">` : ""}
+      <span><strong>${esc(d.nombre)}</strong><small>${esc(d.caras)} · ${esc(d.medida)}</small></span><button class="v-x" data-q="${i}" aria-label="Quitar ${esc(d.nombre)}">×</button></div>`).join("")
+      + `<div class="cr-doc actual"><b>${this.lista.length + 1}</b><span><strong>${esc(this.NOMBRES[this.o.tipo] || "Credencial")}</strong><small>el que estás armando abajo</small></span></div>`;
+    $("#cr-lista").querySelectorAll("[data-q]").forEach(b => b.onclick = async () => {
+      this.lista = (await api().cred_quitar_doc(+b.dataset.q)).lista; this.pintarLista(); this.marcarTipo(); this.pedir(0); });
   },
   async cargar(k, ruta) {
     const l = $(`#cr-${k}`); l.classList.add("cargando");
@@ -347,16 +407,20 @@ const CRED = {
     this._t = setTimeout(async () => {
       const r = await api().cred_hoja(this.o, this.pag);
       this.pag = Math.min(this.pag, r.paginas - 1);
-      $("#cr-caben").innerHTML = `caben <b>${r.caben}</b> en una hoja`;
+      $("#cr-caben").innerHTML = r.varios && r.documentos > 1 ? (r.caben ? `el juego cabe <b>${r.caben}</b> ${r.caben === 1 ? "vez" : "veces"} por hoja` : "usa más de una hoja")
+        : `caben <b>${r.caben}</b> en una hoja`;
+      this.nombre = r.nombre;
       if (r.copias !== this.o.copias) { this.o.copias = r.copias; document.querySelector('[data-num="copias"]').value = r.copias; }
       $("#cr-pager").hidden = r.paginas < 2; $("#cr-pag").textContent = `Cara ${this.pag + 1} de ${r.paginas}`;
       $("#cr-cara").textContent = this.o.duplex ? (this.pag ? "Cara 2: vueltas (al voltear la hoja caen atrás de su frente)" : "Cara 1: frentes") : "Tamaño real al imprimir";
-      $("#es-res").textContent = `${r.copias} credencial(es) · ${this.o.papel.toLowerCase()}` + (this.o.duplex ? " · por los dos lados" : "");
+      const hojas = this.o.duplex ? Math.ceil(r.paginas / 2) : r.paginas;
+      $("#es-res").textContent = (r.documentos > 1 ? `${r.documentos} documentos` : `${r.copias} ${(this.NOMBRES[this.o.tipo] || "credencial").toLowerCase()}`) +
+        (r.documentos > 1 && r.copias > 1 ? ` × ${r.copias}` : "") + ` · ${hojas} hoja${hojas === 1 ? "" : "s"} ${this.o.papel.toLowerCase()}` + (this.o.duplex ? " · por los dos lados" : "");
       const img = $("#cr-hoja-img"); if (img.src !== r.url) { img.classList.remove("entra"); img.src = r.url; void img.offsetWidth; img.classList.add("entra"); }
     }, espera);
   },
   imprimir: async () => { const r = await api().cred_crear(CRED.o); Estudio.crearEImprimir(r, { escala: "real", papel: r.papel, lados: r.duplex ? "largo" : "no" }); },
-  guardar: async () => Estudio.crearYGuardar(await api().cred_crear(CRED.o), "credencial.pdf"),
+  guardar: async () => { const r = await api().cred_crear(CRED.o); Estudio.crearYGuardar(r, r.sugerido || "credencial.pdf"); },
 };
 
 /* ================================================================== Configuración (beta 7) */

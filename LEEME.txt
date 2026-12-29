@@ -1,4 +1,14 @@
-LECTOR PDF LA GOMA — versión 11.0.9 (para la papelería)
+LECTOR PDF LA GOMA — versión 11.1 (para la papelería)
+NOVEDADES 11.1
+  • Credencial por los dos lados: arriba eliges el documento (INE, Licencia, Escolar, Pasaporte u Otra).
+    El título, el nombre del archivo y el historial dicen cuál fue.
+  • Pasaporte: nueva medida de la hoja de datos (12.5 × 8.8 cm) a tamaño real; la vuelta es opcional.
+  • «Mis medidas»: con «Otra» puedes guardar medidas con nombre (por ejemplo, la tarjeta de circulación) y
+    usarlas con un clic; la × las borra.
+  • Varios documentos en una hoja: «+ Agregar otro documento a esta hoja» (por ejemplo INE y licencia del
+    mismo cliente). Se acomodan solos, cada uno a su tamaño real, con guías de corte y también por los dos
+    lados de la hoja.
+
 NOVEDADES 11.0.9
   • «Abrir la ventana maximizada» ya funciona también con «Quedarse lista al cerrar» (al volver a abrir,
     la ventana reaparecía en tamaño normal).
