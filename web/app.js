@@ -75,6 +75,20 @@ function aviso(t, ms = 2600) {
   const a = $("#aviso"); a.textContent = t; a.classList.remove("con-accion"); a.classList.add("ver");
   clearTimeout(aviso._t); aviso._t = setTimeout(() => a.classList.remove("ver"), ms);
 }
+/* 11.0.8: prueba de «forzar la tarjeta de video»: si en 20 s no confirman (ventana negra), se quita sola */
+function pruebaGpu() {
+  const velo = document.createElement("div"); velo.className = "velo dlg-velo";
+  const acel = window.Rendimiento && !Rendimiento.soft;
+  velo.innerHTML = `<div class="dlg vidrio"><div class="tit dlg-tit">¿Se ve bien la ventana?</div>
+    <div class="dlg-txt">${acel ? "Edge ya está usando la tarjeta de video." : "Edge sigue sin poder usar la tarjeta de video; puedes quitar la prueba."}<br>Si se ve bien, déjalo así. Si no eliges nada, en <b id="gpu-cuenta">20</b> segundos regresa solo a como estaba.</div>
+    <div class="dlg-botones"><button class="btn suave" data-a="no">Regresar como estaba</button><button class="btn rojo" data-a="si">Se ve bien, dejarlo</button></div></div>`;
+  document.body.appendChild(velo);
+  let n = 20; const t = setInterval(() => { n--; const c = $("#gpu-cuenta"); if (c) c.textContent = n;
+    if (n <= 0) { clearInterval(t); api().gpu_revertir(true); } }, 1000);
+  velo.querySelector('[data-a="si"]').onclick = async () => { clearInterval(t); await api().gpu_confirmar(); velo.remove(); aviso("✓ Se queda con la tarjeta de video forzada", 3500); };
+  velo.querySelector('[data-a="no"]').onclick = () => { clearInterval(t); velo.remove(); api().gpu_revertir(true); };
+}
+
 /* 11.0.3: aviso con un botón (p. ej. «Deshacer») */
 function avisoAccion(t, etiqueta, fn, ms = 8000) {
   const a = $("#aviso"); a.innerHTML = `<span>${esc(t)}</span> · <button class="aviso-btn">${esc(etiqueta)}</button>`;
@@ -1068,6 +1082,7 @@ async function empezar() {
   Diag.marca("inicio");
   const t = await api().listo();
   Diag.marca("listo");
+  if (DATOS && DATOS.gpu_forzada === "prueba") setTimeout(pruebaGpu, 600);      // 11.0.8
   try { const tr = await api().tarea_inicial(); if (tr) setTimeout(() => hacerTarea(tr), 300); } catch (e) { /* nada */ }   // 11.0
   setTimeout(() => { try { api().guardar_diagnostico(window.diagInforme ? diagInforme() : {}); } catch (e) {} }, 60000);
   $("#m-abrir").textContent = `${t.toFixed(1)} s`;

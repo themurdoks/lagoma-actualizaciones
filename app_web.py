@@ -272,6 +272,7 @@ class Api:
             "acciones": acciones, "tareas": todas, "recientes": [] if cfg.get("modo_discreto") else self._recientes(), "tono": tono,
             "tema": cfg.get("web_tema", "auto"), "animaciones": cfg.get("web_animaciones", True),
             "acento": cfg.get("web_acento", "morado"), "fondo_visor": cfg.get("web_fondo_visor", "crema"),
+            "gpu_forzada": cfg.get("web_forzar_gpu", False),
             "zoom_inicial": cfg.get("zoom_inicial") if cfg.get("zoom_inicial") in ("ancho", "pagina") else "ancho",
             "miniaturas": cfg.get("mostrar_miniaturas", True) is not False,
             "hora_dia": int(cfg.get("tema_hora_dia", 7)) % 24, "hora_noche": int(cfg.get("tema_hora_noche", 19)) % 24,
@@ -1787,6 +1788,7 @@ class Api:
         "numerar_pred": bool, "conv_papel": ("Carta", "Oficio", "A4", "Tamaño de la imagen"),
         "web_letra": ("normal", "grande", "muy_grande"), "web_contraste": bool, "web_compacto": bool, "web_novedades": str,
         "web_residente": bool, "no_buscar_blancas": bool, "web_buscar_actualizaciones": bool,
+        "web_forzar_gpu": (False, True, "prueba"),
         "web_rendimiento": ("auto", "ligero", "completo"), "web_aviso_lento": bool,
         "web_gpu_alta": bool, "web_aviso_gpu": bool, "impresoras_solo_bn": list,
         "intercalar_pred": bool, "imprimir_paralelo": bool, "calidad_justa": bool,
@@ -2544,6 +2546,64 @@ class Api:
         threading.Timer(90.0, limpiar_actualizaciones).start()
         return round(self._t_abrir, 2)
 
+    # ---------------- 11.0.8: forzar la tarjeta de video (experimental)
+    def gpu_probar(self):
+        """Se abre otra vez con la tarjeta forzada, a prueba: si no se confirma en 20 s, se quita sola."""
+        import config
+        cfg = config.cargar()
+        cfg["web_forzar_gpu"] = "prueba"
+        cfg.pop("_gpu_prueba_iniciada", None)
+        config.guardar(cfg)
+        return self.reabrir()
+
+    def gpu_confirmar(self):
+        """La prueba salió bien: se queda forzada."""
+        import config
+        cfg = config.cargar()
+        cfg["web_forzar_gpu"] = True
+        cfg.pop("_gpu_prueba_iniciada", None)
+        config.guardar(cfg)
+        return True
+
+    def gpu_revertir(self, reabrir=True):
+        """Se ve mal (o no contestaron a tiempo): se quita y se vuelve a abrir como antes."""
+        import config
+        cfg = config.cargar()
+        cfg["web_forzar_gpu"] = False
+        cfg.pop("_gpu_prueba_iniciada", None)
+        config.guardar(cfg)
+        if reabrir:
+            self.reabrir()
+        return True
+
+    def reabrir(self):
+        """Cierra esta ventana y abre otra (para que Edge tome las opciones nuevas)."""
+        import instalador
+
+        def fin():
+            time.sleep(0.4)
+            try:
+                if getattr(self, "_servidor", None):
+                    self._servidor.cerrar()
+            except Exception:
+                pass
+            args = ["--esperar-puerto"]
+            if instalador.es_exe():
+                instalador.lanzar([sys.executable] + args)
+            else:
+                instalador.lanzar([sys.executable, os.path.abspath(__file__)] + args)
+            self._salir_todo = True                  # que «quedarse lista» no la esconda
+            try:
+                self._ventana.destroy()
+            except Exception:
+                pass
+            time.sleep(1.0)
+            os._exit(0)
+        if self.hay_cambios():
+            return {"error": "Guarda o cierra los documentos con cambios antes de volver a abrir."}
+        threading.Thread(target=fin, daemon=True).start()
+        return {"ok": True}
+
     def arranque_detalle(self):
         """10.7.1: los momentos del arranque en segundos de época (el navegador pone los suyos)."""
         try:
@@ -2930,6 +2990,13 @@ def main():
     segundo_plano = "--segundo-plano" in sys.argv          # al prender Windows («quedarse lista»)
     actualizando = "--actualizar" in sys.argv
     puerto = instancia.reservar()
+    if puerto is None and "--esperar-puerto" in sys.argv:     # 11.0.8: «volver a abrir»: la anterior se está cerrando
+        for _ in range(30):
+            time.sleep(0.25)
+            puerto = instancia.reservar()
+            if puerto is not None:
+                break
+        time.sleep(1.5)            # que terminen de cerrarse los procesos de Edge de la anterior (comparten perfil)
     if puerto is None:
         abierta = instancia.version_abierta()
         if abierta == instalador.VERSION and instancia.enviar_a_existente(
@@ -2991,6 +3058,23 @@ def main():
     except Exception:
         pass
     edge_ligero()
+    try:                                                   # 11.0.8: forzar la tarjeta de video (experimental)
+        import config
+        cfg_g = config.cargar()
+        if cfg_g.get("web_forzar_gpu") == "prueba" and cfg_g.get("_gpu_prueba_iniciada"):
+            # la prueba anterior no llegó a confirmarse (se trabó o se cerró): se quita sola
+            cfg_g["web_forzar_gpu"] = False
+            cfg_g.pop("_gpu_prueba_iniciada", None)
+            config.guardar(cfg_g)
+        elif cfg_g.get("web_forzar_gpu") in (True, "prueba"):
+            if cfg_g.get("web_forzar_gpu") == "prueba":
+                cfg_g["_gpu_prueba_iniciada"] = True
+                config.guardar(cfg_g)
+            a = os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "")
+            if "--ignore-gpu-blocklist" not in a:
+                os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (a + " --ignore-gpu-blocklist").strip()
+    except Exception:
+        pass
     import webview
     pagina_sin_cache()
     api = Api()
@@ -3026,6 +3110,7 @@ def main():
     if puerto is not None:
         def salir_para_actualizar():                       # 10.7.2: la versión nueva pide cerrar esta
             def fin():
+                api._salir_todo = True                   # 11.0.8: que «quedarse lista» no la esconda
                 try:
                     servidor.cerrar()
                 except Exception:
@@ -3038,6 +3123,7 @@ def main():
                 os._exit(0)
             threading.Thread(target=fin, daemon=True).start()
         servidor = instancia.Servidor(recibir, instalador.VERSION, sock=puerto, al_salir=salir_para_actualizar)
+        api._servidor = servidor
 
     def al_cargar():
         FASES["cargada"] = time.time()

@@ -1,4 +1,10 @@
-LECTOR PDF LA GOMA — versión 11.0.7 (para la papelería)
+LECTOR PDF LA GOMA — versión 11.0.8 (para la papelería)
+NOVEDADES 11.0.8
+  • Configuración › Vista y accesibilidad › «Forzar la tarjeta de video (experimental)»: para tarjetas viejas
+    que Edge no quiere usar (como la Radeon HD 5450). El programa se vuelve a abrir usando la tarjeta y
+    pregunta si se ve bien; si no contestas en 20 segundos (por ejemplo, si la ventana sale negra), regresa
+    solo a como estaba. Si se traba al abrir, la siguiente vez también regresa solo.
+
 NOVEDADES 11.0.7
   • Con «Quedarse lista al cerrar», el programa ya no se congela: al cerrarlo se quedaba trabado escondido y
     al abrirlo otra vez tardaba y aparecía sin responder (había que cerrarlo desde el Administrador de tareas).

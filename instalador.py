@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = "11.0.7"
+VERSION = "11.0.8"
 BETA = False
 NOMBRE = "Lector PDF La Goma"
 EXE = f"{NOMBRE}.exe"
@@ -299,6 +299,7 @@ def entorno_independiente():
     env = {k: v for k, v in os.environ.items()
            if not k.upper().startswith(("_PYI", "_MEIPASS"))}
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    env.pop("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", None)    # 11.0.8: cada ventana arma sus propias opciones de Edge
     return env
 
 

@@ -98,6 +98,7 @@ const Medicion = {
       <div class="md-fila"><span>De la caché del navegador</span><b>${deCache} de ${res.length}</b></div>
       <div class="md-fila"><span>Modo de dibujo</span><b>${Rendimiento.ligero ? "ligero" : "completo"} · ${esc(Rendimiento.gpu)}</b></div>
       <div class="md-fila"><span>Tarjetas de video</span><b>${esc(await tarjetasTxt())}</b></div>
+      <div class="md-fila"><span>Tarjeta forzada</span><b>${DATOS && DATOS.gpu_forzada ? (DATOS.gpu_forzada === "prueba" ? "a prueba" : "sí") : "no"}</b></div>
       ${await diagHtml()}
       <div class="md-et">Dibujar en Python (último)</div><div class="md-lista">${px}</div>
       <div class="md-et">Hasta verse en pantalla</div><div class="md-lista">${js}</div>`;

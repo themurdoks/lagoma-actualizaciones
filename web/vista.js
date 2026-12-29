@@ -225,12 +225,26 @@ document.addEventListener("pointerdown", () => document.documentElement.classLis
       <h3 class="tit" style="margin-top:26px">Rendimiento</h3>
       ${this.fila("Modo de dibujo", `Ligero quita vidrio, desenfoques y animaciones: mucho más rápido en una PC sin tarjeta de video moderna.<br><small>Este equipo: ${esc(Rendimiento.gpu)}${Rendimiento.auto ? ` · en Automático se usa Ligero (${esc(Rendimiento.razon)})` : " · en Automático se usa Completo"}</small>${Rendimiento.soft ? `<br><small class="cf-alerta">⚠ Edge está dibujando sin la tarjeta de video: el modo Completo va a ir lento aquí. Revisa que el monitor esté conectado a la tarjeta de video (no a la tarjeta madre) y que su controlador esté instalado.</small>` : ""}`,
         `<div class="seg" data-campo="web_rendimiento">${[["auto", "Automático"], ["ligero", "Ligero"], ["completo", "Completo"]].map(([v, t]) => `<button data-v="${v}">${t}</button>`).join("")}</div>`)}
+      ${this.fila("Forzar la tarjeta de video (experimental)", "Para tarjetas viejas que Edge no quiere usar. Puede hacer todo más fluido, o verse mal con controladores antiguos: se prueba 20 segundos y, si no confirmas, regresa solo a como estaba.",
+        `<label class="sw"><input type="checkbox" id="cf-gpu" ${c.web_forzar_gpu === true || c.web_forzar_gpu === "prueba" ? "checked" : ""}><span class="sw-p"></span></label>`)}
       ${this.fila("Usar la tarjeta de video dedicada", `Le pide a Windows y a Edge que dibujen con la de alto rendimiento (se aplica al volver a abrir).<br><small id="cf-tarjetas">Tarjetas: buscando…</small>`, this.sw("web_gpu_alta"))}
       ${this.fila("Qué hay de nuevo en la 10", "Volver a ver las tarjetas de bienvenida", '<button class="btn suave-barra" id="cf-nov">Ver</button>')}
       <p class="cf-txt">Con el teclado: Tab recorre los botones (se marca con un anillo morado), Ctrl+K busca cualquier función y Esc cierra lo que esté abierto.</p>`;
     void cont.offsetWidth; cont.classList.add("entra");
     cont.querySelectorAll("input[data-k]").forEach(i => i.onchange = () => this.poner(i.dataset.k, i.checked));
     cont.querySelectorAll("select[data-k]").forEach(i => i.onchange = () => this.poner(i.dataset.k, i.value));
+    const g = cont.querySelector("#cf-gpu");                // 11.0.8
+    if (g) g.onchange = async () => {
+      const si = g.checked;
+      const ok = await Dialogo.abrir(si ? { titulo: "Probar con la tarjeta de video forzada",
+          texto: "El programa se va a cerrar y abrir otra vez usando la tarjeta de video aunque Edge no confíe en ella.<br><br>Al abrir te preguntará si se ve bien. <b>Si la ventana sale negra o rara, no hagas nada:</b> a los 20 segundos regresa sola a como estaba.",
+          botones: [["Cancelar", "suave", false], ["Probar ahora", "rojo", true]] }
+        : { titulo: "Dejar de forzar la tarjeta", texto: "El programa se va a cerrar y abrir otra vez como antes (dibujo con el procesador).",
+          botones: [["Cancelar", "suave", false], ["Volver a abrir", "rojo", true]] });
+      if (!ok) { g.checked = !si; return; }
+      const r = si ? await api().gpu_probar() : await api().gpu_revertir(true);
+      if (r && r.error) { aviso(r.error, 4500); g.checked = !si; }
+    };
     activarSegs(cont, { web_letra: c.web_letra || "normal", web_rendimiento: c.web_rendimiento || "auto" }, () => {});
     cont.querySelectorAll('.seg[data-campo="web_rendimiento"] button').forEach(b => b.addEventListener("click", () => this.poner("web_rendimiento", b.dataset.v)));
     cont.querySelectorAll('.seg[data-campo="web_letra"] button').forEach(b => b.addEventListener("click", () => this.poner("web_letra", b.dataset.v)));
