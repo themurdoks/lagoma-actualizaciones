@@ -148,7 +148,7 @@ async function cargarInicio() {
   $("#t-trab").textContent = d.hoy.trabajos; $("#t-conv").textContent = d.hoy.convertidos;
   const teclas = ["F2", "F4", "F5", "F6", "F7", "F8", "F9", "F12"];
   $("#acciones").innerHTML = d.acciones.map((a, i) => `
-    <button class="accion vidrio aparece" data-clave="${a.clave}" style="transition-delay:${80 + i * 45}ms">
+    <button class="accion vidrio aparece" data-clave="${a.clave}" title="${esc(a.desc)}" style="transition-delay:${80 + i * 45}ms">
       ${ico(a.icono, a.color)}<span class="k">${teclas[i] || ""}</span>
       <div class="n">${esc(a.nombre)}</div><div class="d">${esc(a.desc)}</div></button>`).join("");
   document.querySelectorAll(".accion").forEach(b => b.onclick = () => hacerTarea(b.dataset.clave));

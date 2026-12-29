@@ -747,10 +747,10 @@ html.cristal #inicio{padding-top:calc(50px + var(--bh) * var(--zl))}
 :root[data-compacto] .miniaturas{gap:2px;padding:10px 0}
 :root[data-compacto] .hojas{gap:12px;padding-left:16px;padding-right:16px}
 :root[data-compacto] #inicio{gap:24px;padding-left:28px;padding-right:28px}
-:root[data-compacto] .saludo{font-size:42px!important}
-:root[data-compacto] .zona{height:78px;margin-top:14px}
-:root[data-compacto] .accion{min-height:112px;padding:13px}
-:root[data-compacto] .acciones{grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:10px}
+:root[data-compacto] .saludo{font-size:28px!important}
+:root[data-compacto] .zona{height:48px!important;margin-top:12px!important}
+:root[data-compacto] .accion{padding:11px 14px!important}
+:root[data-compacto] .acciones{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))!important;gap:8px!important}
 :root[data-compacto] .reciente{width:118px}:root[data-compacto] .reciente .hoja{height:152px}
 :root[data-compacto] .lateral{width:230px}
 :root[data-compacto] .anotar>button{width:32px;height:32px}
@@ -1034,3 +1034,37 @@ body.sin-minis .pastilla{left:50%}body.sin-minis.con-panel .pastilla{left:calc(5
 .cr-doc img{width:44px;height:28px;object-fit:cover;border-radius:4px;box-shadow:0 0 0 1px rgba(0,0,0,.1)}
 .cr-doc span{display:flex;flex-direction:column;flex:1;min-width:0}.cr-doc strong{font-size:13.5px}.cr-doc small{font-size:11.5px;color:var(--tinta3)}
 .cr-doc .v-x{opacity:.7}.cr-doc.actual{background:none;border:1.5px dashed rgba(var(--m-rgb),.4)}.cr-doc.actual b{background:none;color:var(--morado);border:1.5px solid var(--morado)}
+
+/* ================= 11.2: Inicio más limpio =================
+   1 acento único (íconos de línea en gris) · 2 tarjetas calladas (ícono + nombre; la descripción al pasar el mouse)
+   3 Inicio compacto · 4 solo «Hoy» a la derecha (Este equipo vive en Configuración › Acerca) · 7 tipografía ordenada */
+/* 1 */
+.accion .ico{background:none!important;color:var(--tinta)!important;width:24px!important;height:24px!important;border-radius:0!important;flex:none}
+.accion .ico svg{width:22px!important;height:22px!important;stroke:currentColor!important}
+.accion .k{color:var(--tinta3)!important;background:color-mix(in srgb,var(--tinta) 6%,transparent)!important}
+/* 2 */
+.acciones{grid-template-columns:repeat(auto-fill,minmax(225px,1fr));gap:12px}
+.accion{min-height:0;padding:16px 18px;display:flex;align-items:center;gap:14px;border-radius:16px}
+.accion:hover{transform:translateY(-2px)}
+.accion .d{display:none}
+.accion .n{margin-top:0;padding-right:40px;line-height:1.25}
+.accion .k{top:50%;transform:translateY(-50%);opacity:.7}
+/* 3 */
+.saludo{font-size:34px;letter-spacing:-.8px;display:inline-block;margin-right:16px}
+.fecha{display:inline-block;margin-top:0}
+.zona{height:58px;border-radius:16px;margin-top:16px;padding:0 14px;gap:12px}
+.zona-ico{width:34px;height:34px;border-radius:10px;box-shadow:none}
+.zona-ico svg{width:18px;height:18px}
+.zona>div{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.zona-sub{margin-top:0}
+.cab{margin-top:20px}
+/* 4 (si falta instalar, la tarjeta sale para mostrar ese botón) */
+.beta-tarjeta:not(:has(#btn-instalar:not([hidden]))){display:none}
+/* 7: 3 tamaños (13 · 15 · títulos) y 2 grosores (400 · 600) */
+.accion .n{font-size:15px;font-weight:600}
+.zona-tit{font-size:15px;font-weight:600}.zona-sub{font-size:13px}
+.cab h2{font-family:Archivo,sans-serif;font-size:15px;font-weight:600}
+.renglon{font-size:13px}.renglon b{font-weight:600}
+.ticket .grande span:not(.tit){font-size:13px}
+.temporada-linea{font-size:13px;font-weight:600}
+.reciente .n{font-size:13px;font-weight:600}.reciente .m{font-size:12px}

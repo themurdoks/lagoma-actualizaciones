@@ -1,4 +1,11 @@
-LECTOR PDF LA GOMA — versión 11.1 (para la papelería)
+LECTOR PDF LA GOMA — versión 11.2 (para la papelería)
+NOVEDADES 11.2
+  • Inicio más limpio: íconos de línea en gris (sin cuadritos de colores) y las teclas F en gris.
+  • Tareas en tarjetas bajitas con ícono y nombre; la descripción sale al dejar el mouse encima.
+  • Saludo más chico con la fecha al lado, y la zona para soltar archivos en una sola línea delgada.
+  • A la derecha solo queda «Hoy». «Tardó en abrir» y la memoria están en Configuración › Acerca de.
+  • Letra más ordenada: menos tamaños y grosores en todo el Inicio.
+
 NOVEDADES 11.1
   • Credencial por los dos lados: arriba eliges el documento (INE, Licencia, Escolar, Pasaporte u Otra).
     El título, el nombre del archivo y el historial dicen cuál fue.
