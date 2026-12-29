@@ -1068,3 +1068,25 @@ body.sin-minis .pastilla{left:50%}body.sin-minis.con-panel .pastilla{left:calc(5
 .ticket .grande span:not(.tit){font-size:13px}
 .temporada-linea{font-size:13px;font-weight:600}
 .reciente .n{font-size:13px;font-weight:600}.reciente .m{font-size:12px}
+
+/* ================= 11.3: tareas y teclas del Inicio ================= */
+.accion .k{position:static!important;transform:none!important;order:3;margin-left:auto;flex:none;white-space:nowrap}
+.accion .n{padding-right:0!important;order:2;flex:1;min-width:0;overflow-wrap:break-word;hyphens:auto}
+.accion .k{padding:3px 7px!important;letter-spacing:.2px}.accion .ico{order:1}
+.ia-lista{display:flex;flex-direction:column;gap:6px;margin:14px 0}
+.ia-fila{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:14px;background:var(--carta);box-shadow:0 2px 8px rgba(40,30,90,.06)}
+.ia-fila>b{flex:1;font-size:14px;font-weight:600}
+.ia-num{width:18px;text-align:right;font-size:12px;color:var(--tinta3)}
+.ia-fila .ico{background:none!important;color:var(--tinta)!important;display:flex}.ia-fila .ico svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.ia-tecla{min-width:110px;height:32px;padding:0 12px;border-radius:9px;font:600 13px Archivo;color:var(--tinta);background:color-mix(in srgb,var(--tinta) 7%,transparent);border:1px solid color-mix(in srgb,var(--tinta) 12%,transparent)}
+.ia-tecla:hover{border-color:var(--morado)}
+.ia-tecla.vacia{color:var(--tinta3);font-weight:400}
+.ia-tecla.esperando{border:2px solid var(--morado);color:var(--morado);background:color-mix(in srgb,var(--morado) 9%,transparent)}
+.ia-btns{display:flex;gap:4px}
+.ia-b{width:32px;height:32px;border-radius:9px;font-size:16px;color:var(--tinta2)}
+.ia-b:hover:not(:disabled){background:color-mix(in srgb,var(--tinta) 8%,transparent);color:var(--tinta)}
+.ia-b:disabled{opacity:.25}
+.ia-pie{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.ia-pie .pi-sel{width:300px}
+.ia-pie .btn{width:auto;margin:0;height:40px;padding:0 16px}
+.ia-ayuda{font-size:13px;color:var(--tinta2);line-height:1.6;margin-top:14px}
+.ia-ayuda kbd{font:600 12px Archivo;padding:2px 7px;border-radius:6px;background:color-mix(in srgb,var(--tinta) 8%,transparent)}

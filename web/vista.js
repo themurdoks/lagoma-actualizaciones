@@ -26,6 +26,7 @@ const LINEAS = {
   letra: '<path d="M4 19l5-14 5 14"/><path d="M5.8 14h6.4"/><path d="M15 19l3-8 3 8"/><path d="M16 16.5h4"/>',
   contraste: '<circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor"/>',
   compacto: '<path d="M4 6h16M4 10h16M4 14h16M4 18h16"/>',
+  teclado: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M9 10h.01M12 10h.01M15 10h.01M18 10h.01M7.5 14h9"/>',
 };
 function icono(n, tam = 18) {
   return `<svg class="ic" viewBox="0 0 24 24" width="${tam}" height="${tam}" aria-hidden="true">${LINEAS[n] || ""}</svg>`;

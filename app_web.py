@@ -242,11 +242,13 @@ class Api:
         tema = temporada.TEMAS.get(clave) if clave else None
         hoy = estadisticas.leer()
         acciones = []
-        for c in tareas.acciones_rapidas(cfg):
+        _claves = tareas.acciones_rapidas(cfg)
+        _teclas = tareas.teclas_de(cfg, _claves)
+        for c in _claves:
             t = tareas.POR_CLAVE.get(c)
             if t:
                 acciones.append({"clave": c, "nombre": t.nombre, "desc": t.desc, "icono": t.icono,
-                                 "color": t.color})
+                                 "color": t.color, "tecla": _teclas.get(c, "")})
         todas = [{"clave": t.clave, "nombre": t.nombre, "desc": t.desc, "icono": t.icono, "color": t.color,
                   "grupo": t.grupo} for t in tareas.TAREAS]
         tono = None
@@ -1838,6 +1840,51 @@ class Api:
         return {"cfg": res, "impresoras": nombres, "papeles": [p for p in imp.PAPELES if imp.PAPELES[p][0]],
                 "version": instalador.VERSION, "carpeta": PERFIL,
                 "instalado": bool(instalador.es_exe() and instalador.corriendo_instalado()), "windows": instalador.es_windows()}
+
+    # ---------------------------------------------------------------- 11.3: tareas del Inicio y sus teclas
+    def inicio_tareas(self):
+        import config
+        import tareas
+        cfg = config.cargar()
+        claves = tareas.acciones_rapidas(cfg)
+        tk = tareas.teclas_de(cfg, claves)
+        lista = [{"clave": c, "nombre": tareas.POR_CLAVE[c].nombre, "icono": tareas.POR_CLAVE[c].icono,
+                  "color": tareas.POR_CLAVE[c].color, "tecla": tk.get(c, "")} for c in claves if c in tareas.POR_CLAVE]
+        cat = [{"clave": t.clave, "nombre": t.nombre, "icono": t.icono, "color": t.color, "grupo": t.grupo}
+               for t in tareas.TAREAS]
+        return {"auto": not cfg.get("acciones_rapidas"), "personal_teclas": isinstance(cfg.get("atajos_tareas"), dict),
+                "lista": lista, "catalogo": cat, "max": tareas.MAX_ELEGIDAS, "predeterminadas": tareas.TECLAS}
+
+    def inicio_tareas_poner(self, claves, atajos):
+        import config
+        import tareas
+        if not isinstance(claves, list) or not isinstance(atajos, dict):
+            return {"error": "Datos no válidos"}
+        vistas, limpias = set(), []
+        for c in claves:
+            if c in tareas.POR_CLAVE and c not in vistas:
+                vistas.add(c); limpias.append(c)
+        limpias = limpias[:tareas.MAX_ELEGIDAS]
+        if not limpias:
+            return {"error": "Deja al menos una tarea en el Inicio"}
+        usadas, at = set(), {}
+        for c in limpias:
+            t = str(atajos.get(c) or "")
+            if tareas.tecla_valida(t) and t not in usadas:
+                usadas.add(t); at[c] = t
+        cfg = config.cargar()
+        cfg["acciones_rapidas"] = limpias
+        cfg["atajos_tareas"] = at
+        config.guardar(cfg)
+        return self.inicio_tareas()
+
+    def inicio_tareas_auto(self):
+        import config
+        cfg = config.cargar()
+        cfg["acciones_rapidas"] = []
+        cfg.pop("atajos_tareas", None)
+        config.guardar(cfg)
+        return self.inicio_tareas()
 
     def config_poner(self, clave, valor):
         import config

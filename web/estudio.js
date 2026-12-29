@@ -430,7 +430,8 @@ const CONF = {
     const r = await api().config_leer(); this.r = r; this.c = r.cfg; this.sec = this.sec || "apariencia";
     const secs = [["apariencia", icono("apariencia", 20), "Apariencia", "Tema, decoración y animaciones"], ["privacidad", icono("candado", 20), "Privacidad", "Modo discreto y recientes"],
       ["imprimir", icono("impresora", 20), "Impresión", "Impresora, papel y color de siempre"],
-      ["ocr", icono("letra", 20), "Leer texto (OCR)", "Calidad, idioma y velocidad"], ["acerca", icono("info", 20), "Acerca de", `Versión ${r.version}`]];
+      ["ocr", icono("letra", 20), "Leer texto (OCR)", "Calidad, idioma y velocidad"], ["inicio", icono("teclado", 20), "Inicio y atajos", "Qué tareas salen y con qué tecla"],
+      ["acerca", icono("info", 20), "Acerca de", `Versión ${r.version}`]];
     lado.innerHTML = secs.map(([k, ic, t, d]) => `<button class="cf-sec ${k === this.sec ? "sel" : ""}" data-s="${k}"><span class="cf-ic">${ic}</span><span><b>${t}</b><small>${esc(d)}</small></span></button>`).join("");
     lado.querySelectorAll(".cf-sec").forEach(b => b.onclick = () => { lado.querySelectorAll(".cf-sec").forEach(x => x.classList.toggle("sel", x === b)); this.sec = b.dataset.s; this.pintar(); });
     vista.innerHTML = `<div class="cf-cont" id="cf-cont"></div>`;
@@ -440,6 +441,7 @@ const CONF = {
   sw(k) { return `<label class="sw" style="margin:0"><input type="checkbox" data-k="${k}" ${this.c[k] ? "checked" : ""}><span class="sw-p"></span></label>`; },
   pintar() {
     const c = this.c, cont = $("#cf-cont"); let h = "";
+    if (this.sec === "inicio") { IA.pintar(cont, true); return; }
     if (this.sec === "apariencia") h = `<h3 class="tit">Apariencia</h3>
       <div class="cf-temas">${[["auto", "Automático", "Como Windows"], ["claro", "Claro", "Siempre claro"], ["oscuro", "Oscuro", "Siempre oscuro"], ["hora", "Según la hora", `Oscuro de ${horaTxt(c.tema_hora_noche ?? 19)} a ${horaTxt(c.tema_hora_dia ?? 7)}`]]
         .map(([v, t, d]) => `<button class="cf-tema ${c.web_tema === v ? "sel" : ""}" data-tema="${v}"><span class="cf-muestra ${v}"><i></i><i></i><i></i></span><b>${t}</b><small>${d}</small></button>`).join("")}</div>
@@ -512,6 +514,69 @@ const CONF = {
     aviso("✓ Guardado", 1200);
   },
 };
+
+/* 11.3: Configuración › Inicio y atajos — qué tareas salen en el Inicio, en qué orden y con qué tecla */
+const IA = {
+  d: null, claves: [], atajos: {},
+  async pintar(cont, cargar) {
+    if (cargar || !this.d) this.tomar(await api().inicio_tareas());
+    const d = this.d, nom = c => (d.catalogo.find(t => t.clave === c) || {}).nombre || c;
+    const filas = this.claves.map((c, i) => { const t = d.catalogo.find(x => x.clave === c) || {}, k = this.atajos[c] || "";
+      return `<div class="ia-fila" data-c="${c}"><span class="ia-num">${i + 1}</span>${ico(t.icono, t.color)}<b>${esc(t.nombre || c)}</b>
+        <button class="ia-tecla ${k ? "" : "vacia"}" title="Cambiar la tecla">${k ? esc(k) : "Sin tecla"}</button>
+        <span class="ia-btns"><button class="ia-b" data-m="-1" title="Subir" ${i ? "" : "disabled"}>↑</button><button class="ia-b" data-m="1" title="Bajar" ${i < this.claves.length - 1 ? "" : "disabled"}>↓</button>
+        <button class="ia-b" data-q title="Quitar del Inicio" ${this.claves.length > 1 ? "" : "disabled"}>×</button></span></div>`; }).join("");
+    const libres = d.catalogo.filter(t => !this.claves.includes(t.clave)), grupos = [...new Set(libres.map(t => t.grupo))];
+    cont.classList.remove("entra");
+    cont.innerHTML = `<h3 class="tit">Inicio y atajos</h3>
+      <p class="cf-txt">${d.auto ? "Ahora las tareas del Inicio se eligen solas (las que más usas). Si cambias algo aquí, quedan fijas como las dejes." : "Estas son las tareas que elegiste para el Inicio."}
+        Haz clic en la tecla de una tarea y presiona la nueva.</p>
+      <div class="ia-lista">${filas}</div>
+      <div class="ia-pie">
+        ${this.claves.length < d.max ? `<select class="pi-sel" id="ia-agregar"><option value="">+ Agregar una tarea al Inicio…</option>${grupos.map(g => `<optgroup label="${esc(g)}">${libres.filter(t => t.grupo === g).map(t => `<option value="${t.clave}">${esc(t.nombre)}</option>`).join("")}</optgroup>`).join("")}</select>` : `<small>Ya tienes ${d.max}, el máximo.</small>`}
+        <button class="btn suave-barra" id="ia-pred">Teclas de siempre (F2, F4…)</button>
+        ${d.auto ? "" : `<button class="link" id="ia-auto">Volver a automático</button>`}</div>
+      <p class="ia-ayuda">Sirve una tecla F (F1 a F12, menos F3 y F11) o una combinación con Ctrl o Alt, por ejemplo <kbd>Ctrl+Mayús+I</kbd> o <kbd>Alt+1</kbd>.
+        Al cambiarla, <kbd>Supr</kbd> deja la tarea sin tecla y <kbd>Esc</kbd> cancela.</p>`;
+    void cont.offsetWidth; cont.classList.add("entra");
+    cont.querySelectorAll(".ia-fila").forEach(f => { const c = f.dataset.c, i = this.claves.indexOf(c);
+      f.querySelectorAll("[data-m]").forEach(b => b.onclick = () => { const j = i + +b.dataset.m; [this.claves[i], this.claves[j]] = [this.claves[j], this.claves[i]]; this.guardar(cont); });
+      f.querySelector("[data-q]").onclick = () => { this.claves.splice(i, 1); delete this.atajos[c]; this.guardar(cont, `Se quitó «${nom(c)}» del Inicio`); };
+      f.querySelector(".ia-tecla").onclick = e => this.capturar(cont, c, e.currentTarget, nom); });
+    const ag = $("#ia-agregar"); if (ag) ag.onchange = () => { if (!ag.value) return; this.claves.push(ag.value); this.guardar(cont, `Se agregó «${nom(ag.value)}»`); };
+    $("#ia-pred").onclick = () => { this.atajos = {}; this.claves.forEach((c, i) => { if (d.predeterminadas[i]) this.atajos[c] = d.predeterminadas[i]; }); this.guardar(cont, "Teclas F2, F4, F5… por orden"); };
+    if ($("#ia-auto")) $("#ia-auto").onclick = async () => { this.tomar(await api().inicio_tareas_auto()); await cargarInicio(); this.pintar(cont); aviso("Las tareas se vuelven a elegir solas", 2500); };
+  },
+  tomar(d) { this.d = d; this.claves = d.lista.map(t => t.clave); this.atajos = {}; d.lista.forEach(t => { if (t.tecla) this.atajos[t.clave] = t.tecla; }); },
+  capturar(cont, c, btn, nom) {
+    if (this._fin) this._fin();
+    btn.classList.add("esperando"); btn.textContent = "Presiona la tecla…";
+    let vivo = true;
+    const fin = () => { vivo = false; window.removeEventListener("keydown", tecla, true); document.removeEventListener("mousedown", fuera, true); this._fin = null; };
+    const fuera = ev => { if (ev.target !== btn) { fin(); this.pintar(cont); } };
+    const tecla = ev => {
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      if (["Control", "Alt", "Shift", "Meta", "AltGraph"].includes(ev.key)) return;
+      fin();
+      if (ev.key === "Escape") { this.pintar(cont); return; }
+      if (ev.key === "Delete" || ev.key === "Backspace") { delete this.atajos[c]; this.guardar(cont, `«${nom(c)}» quedó sin tecla`); return; }
+      const t = comboDe(ev), err = teclaError(t);
+      if (err) { aviso(err, 4500); this.pintar(cont); return; }
+      const otra = this.claves.find(x => x !== c && this.atajos[x] === t);
+      if (otra) delete this.atajos[otra];
+      this.atajos[c] = t;
+      this.guardar(cont, otra ? `${t} ahora abre «${nom(c)}» (se la quité a «${nom(otra)}»)` : `${t} abre «${nom(c)}»`);
+    };
+    window.addEventListener("keydown", tecla, true); setTimeout(() => { if (vivo) document.addEventListener("mousedown", fuera, true); }, 0);
+    this._fin = fin;
+  },
+  async guardar(cont, msg) {
+    const r = await api().inicio_tareas_poner(this.claves, this.atajos);
+    if (r.error) { aviso(r.error, 3000); this.tomar(await api().inicio_tareas()); this.pintar(cont); return; }
+    this.tomar(r); await cargarInicio(); this.pintar(cont); aviso(msg ? "✓ " + msg : "✓ Guardado", 2600);
+  },
+};
+window.IA = IA;
 
 /* ================================================================== Historial de impresiones (beta 7) */
 const HIST = {

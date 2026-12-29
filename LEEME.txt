@@ -1,4 +1,15 @@
-LECTOR PDF LA GOMA — versión 11.2 (para la papelería)
+LECTOR PDF LA GOMA — versión 11.3 (para la papelería)
+NOVEDADES 11.3
+  • Configuración › Inicio y atajos: eliges qué tareas salen en el Inicio (hasta 12), las subes o bajas
+    con ↑ ↓, quitas con × y agregas cualquiera del catálogo.
+  • Cada tarea puede tener su tecla: haz clic en la tecla y presiona la nueva. Sirve una tecla F
+    (F1 a F12, menos F3 y F11) o una combinación con Ctrl o Alt, por ejemplo Ctrl+Mayús+I o Alt+1.
+    Supr la deja sin tecla y Esc cancela.
+  • Si la tecla ya la usa el programa (Ctrl+P, Ctrl+S…) te avisa; si la tenía otra tarea, se la pasa
+    a la nueva y te dice a cuál se la quitó.
+  • «Teclas de siempre» vuelve a F2, F4, F5… por orden y «Volver a automático» deja que el Inicio
+    elija solo las tareas que más usas.
+
 NOVEDADES 11.2
   • Inicio más limpio: íconos de línea en gris (sin cuadritos de colores) y las teclas F en gris.
   • Tareas en tarjetas bajitas con ícono y nombre; la descripción sale al dejar el mouse encima.

@@ -4,6 +4,7 @@ Catálogo único de tareas: el mismo nombre, ícono y color en Acciones rápidas
 """
 import json
 import os
+import re
 
 CARPETA = os.path.join(os.path.expanduser("~"), ".lector_pdf_plus")
 RUTA_USO = os.path.join(CARPETA, "uso_tareas.json")
@@ -86,6 +87,20 @@ POR_CLAVE = {t.clave: t for t in TAREAS}
 PREDETERMINADAS = ["imprimir", "varios", "convertir", "fotos", "juntar", "ligero", "aword", "folleto"]
 TECLAS = ["F2", "F4", "F5", "F6", "F7", "F8", "F9", "F12"]      # F3 = siguiente resultado de búsqueda
 MAX_RAPIDAS = 8
+MAX_ELEGIDAS = 12          # 11.3: si la persona elige sus tareas, pueden ser hasta 12
+_TECLA_OK = re.compile(r"^(Ctrl\+)?(Alt\+)?(Mayús\+)?(F([1-9]|1[0-2])|[A-Z0-9])$")
+
+
+def teclas_de(cfg, claves):
+    """Tecla de cada tarea del Inicio. Sin personalizar: F2, F4… según el lugar (como siempre)."""
+    at = cfg.get("atajos_tareas")
+    if isinstance(at, dict):
+        return {c: at.get(c, "") for c in claves}
+    return {c: (TECLAS[i] if i < len(TECLAS) else "") for i, c in enumerate(claves)}
+
+
+def tecla_valida(t):
+    return bool(t) and bool(_TECLA_OK.match(t))
 
 
 # ------------------------------------------------------------------ uso (para «Automático»)
@@ -113,7 +128,7 @@ def acciones_rapidas(cfg):
     En automático se muestran en el orden del catálogo para que no cambien de lugar a cada rato."""
     elegidas = [c for c in cfg.get("acciones_rapidas") or [] if c in POR_CLAVE]
     if elegidas:
-        return elegidas[:MAX_RAPIDAS]
+        return elegidas[:MAX_ELEGIDAS]
     uso = leer_uso()
     mas_usadas = [c for c, n in sorted(uso.items(), key=lambda x: -x[1]) if c in POR_CLAVE and n >= 3]
     conjunto = []

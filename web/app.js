@@ -146,10 +146,9 @@ async function cargarInicio() {
   const tot = d.hoy.color + d.hoy.bn;
   $("#t-total").textContent = tot; $("#t-color").textContent = d.hoy.color; $("#t-bn").textContent = d.hoy.bn;
   $("#t-trab").textContent = d.hoy.trabajos; $("#t-conv").textContent = d.hoy.convertidos;
-  const teclas = ["F2", "F4", "F5", "F6", "F7", "F8", "F9", "F12"];
   $("#acciones").innerHTML = d.acciones.map((a, i) => `
     <button class="accion vidrio aparece" data-clave="${a.clave}" title="${esc(a.desc)}" style="transition-delay:${80 + i * 45}ms">
-      ${ico(a.icono, a.color)}<span class="k">${teclas[i] || ""}</span>
+      ${ico(a.icono, a.color)}${a.tecla ? `<span class="k" title="${esc(a.tecla)}">${esc(teclaCorta(a.tecla))}</span>` : ""}
       <div class="n">${esc(a.nombre)}</div><div class="d">${esc(a.desc)}</div></button>`).join("");
   document.querySelectorAll(".accion").forEach(b => b.onclick = () => hacerTarea(b.dataset.clave));
   pintarRecientes(d.recientes);
@@ -679,6 +678,32 @@ zona.onkeydown = e => { if (e.key === "Enter") abrirDialogo(); };
 // (los archivos soltados los recibe Python con su ruta completa y llama a abrirRutas)
 
 /* ------------------------------------------------------------------ teclado */
+/* 11.3: «Ctrl+Mayús+I», «F4», «Alt+3»… (por posición física de la tecla, sirve con cualquier teclado) */
+function comboDe(e) {
+  let k = "";
+  if (/^F([1-9]|1[0-2])$/.test(e.key)) k = e.key;
+  else if (/^Key[A-Z]$/.test(e.code || "")) k = e.code.slice(3);
+  else if (/^Digit[0-9]$/.test(e.code || "")) k = e.code.slice(5);
+  else return "";
+  return (e.ctrlKey ? "Ctrl+" : "") + (e.altKey ? "Alt+" : "") + (e.shiftKey ? "Mayús+" : "") + k;
+}
+const TECLAS_DEL_PROGRAMA = {
+  "F3": "buscar el siguiente", "F11": "pantalla completa", "Alt+F4": "cerrar la ventana", "Ctrl+F4": "cerrar",
+  "Ctrl+S": "guardar", "Ctrl+Mayús+S": "guardar como", "Ctrl+Z": "deshacer", "Ctrl+Y": "rehacer", "Ctrl+O": "abrir",
+  "Ctrl+W": "cerrar el documento", "Ctrl+P": "imprimir", "Ctrl+F": "buscar", "Ctrl+K": "¿Qué quieres hacer?",
+  "Ctrl+A": "seleccionar todo", "Ctrl+C": "copiar", "Ctrl+V": "pegar", "Ctrl+X": "cortar", "Ctrl+0": "ajustar la hoja",
+  "Ctrl+R": "recargar", "Ctrl+N": "ventana nueva", "Ctrl+T": "pestaña nueva",
+  "Ctrl+Mayús+L": "cambiar tema", "Ctrl+Mayús+D": "diagnóstico", "Ctrl+Mayús+I": "herramientas de Edge",
+  "Ctrl+Mayús+J": "herramientas de Edge", "Ctrl+Mayús+C": "herramientas de Edge", "Ctrl+Mayús+Z": "rehacer" };
+function teclaError(t) {
+  if (!t) return "Usa una tecla F (F1 a F12) o una combinación con Ctrl o Alt";
+  if (!/^F/.test(t.replace(/^(Ctrl\+|Alt\+|Mayús\+)+/, "")) && !/^(Ctrl|Alt)\+/.test(t))
+    return "Una letra o número solo no sirve (se usan para escribir y anotar): agrégale Ctrl o Alt";
+  if (TECLAS_DEL_PROGRAMA[t]) return `${t} ya la usa el programa para ${TECLAS_DEL_PROGRAMA[t]}`;
+  return "";
+}
+function teclaCorta(t) { return t.replace("Mayús", "⇧"); }
+window.comboDe = comboDe; window.teclaError = teclaError;
 document.addEventListener("keydown", e => {
   const enPaleta = !$("#velo-paleta").hidden;
   if (e.key === "Escape" && Firma.activa && !enPaleta) { Firma.cancelar(); HERRAMIENTAS.firmar.revisar(); return; }
@@ -698,6 +723,10 @@ document.addEventListener("keydown", e => {
   if (Impresion.abierto && e.key === "Enter" && e.ctrlKey) { e.preventDefault(); Impresion.imprimir(); return; }
   if (e.ctrlKey && (e.key === "k" || e.key === "K")) { e.preventDefault(); enPaleta ? Paleta.cerrar() : Paleta.abrir(); return; }
   if (enPaleta) return;
+  if (DATOS && !e.repeat) {                     // 11.3: teclas de las tareas del Inicio (se cambian en Configuración)
+    const c = comboDe(e), t = c && DATOS.acciones.find(x => x.tecla === c);
+    if (t) { e.preventDefault(); hacerTarea(t.clave); return; }
+  }
   if (e.ctrlKey && e.shiftKey && (e.key === "l" || e.key === "L")) { e.preventDefault();
     const nt = Tema.actual === "oscuro" ? "claro" : "oscuro"; aplicarTema(nt, true); api().config_poner("web_tema", nt); return; }
   if (e.ctrlKey && e.shiftKey && (e.key === "d" || e.key === "D")) { e.preventDefault(); Medicion.alternar(); return; }
@@ -717,10 +746,6 @@ document.addEventListener("keydown", e => {
   else if (ACTIVO && e.key === "Home" && document.activeElement.tagName !== "INPUT") { e.preventDefault(); Visor.ir(0); }
   else if (ACTIVO && e.key === "End" && document.activeElement.tagName !== "INPUT") { e.preventDefault(); Visor.ir(ACTIVO.paginas - 1); }
   else if (e.key === "F11") { e.preventDefault(); pantallaCompleta(); }
-  else if (!e.ctrlKey && /^F([2-9]|12)$/.test(e.key) && DATOS) {
-    const i = ["F2", "F4", "F5", "F6", "F7", "F8", "F9", "F12"].indexOf(e.key);
-    if (i >= 0 && DATOS.acciones[i]) { e.preventDefault(); hacerTarea(DATOS.acciones[i].clave); }
-  }
 });
 
 /* ------------------------------------------------------------------ panel Imprimir (beta 2) */
