@@ -2428,6 +2428,7 @@ class Api:
 
         # b11.3: «destinos» = impresora de cada archivo (repartir); cada impresora trabaja en su propio hilo
         destinos = o.get("destinos") or []
+        hojas = o.get("hojas") or []                       # 11.0.6: qué hojas de cada archivo («» = todas)
         grupos = {}
         for k in range(len(rutas)):
             nombre = destinos[k] if k < len(destinos) and destinos[k] else base.impresora
@@ -2448,6 +2449,11 @@ class Api:
                     op = copy.copy(base)
                     op.impresora = impresora
                     op.pagina_actual = 0
+                    txt = str(hojas[k] if k < len(hojas) and hojas[k] else "").strip()
+                    if txt:
+                        import pdf_core
+                        pdf_core.parsear_rangos(txt, len(doc))       # avisa si no cuadra con este archivo
+                        op.rango, op.rango_texto = "personalizado", txt
                     if auto:
                         op.modo_color = "auto"
                         op.auto_bn = {i for i, pg in enumerate(doc) if not papeleria.analizar_pagina(pg, sens)["color"]}

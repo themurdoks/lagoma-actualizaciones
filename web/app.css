@@ -1010,3 +1010,10 @@ body.sin-minis .pastilla{left:50%}body.sin-minis.con-panel .pastilla{left:calc(5
 :root[data-tema="oscuro"] .aviso-btn{color:#5B3CC4}
 #menu-rec{position:fixed;z-index:80;min-width:200px}
 .reciente[hidden]{display:none}
+
+/* --- 11.0.6: «Imprimir varios»: qué hojas de cada archivo --- */
+.v-hojas{position:relative;z-index:1;flex:none;font:700 10.5px Archivo;padding:3px 8px;border-radius:7px;color:var(--tinta2);background:rgba(30,42,74,.06);white-space:nowrap;max-width:120px;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.v-hojas:hover{background:rgba(var(--m-rgb),.12);color:var(--morado)}
+.v-hojas.con{background:rgba(var(--m-rgb),.14);color:var(--morado)}
+:root[data-tema="oscuro"] .v-hojas{background:rgba(255,255,255,.08)}
+.v-hojas-in{position:relative;z-index:1;flex:none;width:110px;height:24px;border-radius:7px;border:1.5px solid var(--morado);padding:0 8px;font:600 12px Archivo;background:var(--carta);color:var(--tinta);outline:none}

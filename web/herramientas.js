@@ -678,6 +678,20 @@ function arrastrable(cont, lista, repintar, sel = ".h-item") {
 
 /* ---------- imprimir varios (beta 4, rehecho en b11.3): lista compacta, ordenar, repartir entre dos
    impresoras, más opciones ahí mismo, miniatura al pasar el mouse y reintentar los que fallaron */
+/* 11.0.6: «1-3, 5, 8-» → cuántas hojas son (o null si no se entiende) */
+function contarRango(txt, total) {
+  if (!txt) return total || 0;
+  let n = 0;
+  for (const p of txt.replace(/\s/g, "").split(",")) {
+    if (!p) continue;
+    const m = p.match(/^(\d*)-(\d*)$/), u = p.match(/^\d+$/);
+    if (u) { const x = +p; if (x < 1 || (total && x > total)) return null; n++; }
+    else if (m) { const a = m[1] ? +m[1] : 1, b = m[2] ? +m[2] : total; if (!b || a < 1 || a > b || (total && b > total)) return null; n += b - a + 1; }
+    else return null;
+  }
+  return n || null;
+}
+const hojasDe = a => a.hojas ? (contarRango(a.hojas, a.paginas) || 0) : (a.paginas || 0);
 const ordenNatural = (a, b) => a.nombre.localeCompare(b.nombre, "es", { numeric: true, sensitivity: "base" });
 HERRAMIENTAS.varios = {
   titulo: "Imprimir varios", sub: "PDF, Word y fotos, uno tras otro", boton: "Imprimir", trabajando: "Imprimiendo…",
@@ -746,7 +760,7 @@ HERRAMIENTAS.varios = {
     const r = $("#v-repartir"), a = $("#v-imp") && $("#v-imp").value, b = $("#v-imp2") && $("#v-imp2").value;
     if (!r || !r.checked || !b || a === b) return null;
     const carga = { [a]: 0, [b]: 0 }, dest = new Array(this.lista.length);
-    this.lista.map((x, k) => [k, x.paginas || 1]).sort((p, q) => q[1] - p[1] || p[0] - q[0])
+    this.lista.map((x, k) => [k, hojasDe(x) || 1]).sort((p, q) => q[1] - p[1] || p[0] - q[0])
       .forEach(([k, h]) => { const d = carga[a] <= carga[b] ? a : b; dest[k] = d; carga[d] += h; });
     return dest;          // cada impresora imprime los suyos en el orden de la lista
   },
@@ -761,12 +775,14 @@ HERRAMIENTAS.varios = {
         <span class="v-tipo ${a.tipo}">${a.tipo === "pdf" ? "PDF" : a.tipo === "word" ? "W" : "FOTO"}</span>
         <span class="v-nom">${esc(a.nombre)}</span>
         ${dest ? `<span class="v-dest ${dest[k] === imp1 ? "uno" : "dos"}" title="${esc(dest[k])}">${esc(corto(dest[k]))}</span>` : ""}
-        <small class="v-pags" id="v-t${k}">${esc(a.nota || (a.error ? "no se puede abrir" : a.paginas ? `${a.paginas} pág` : a.tipo === "word" ? "se convierte" : ""))}</small>
+        ${a.error || a.tipo === "word" && !a.paginas ? "" : `<button class="v-hojas ${a.hojas ? "con" : ""}" data-h="${k}" title="Qué hojas imprimir de este archivo">${a.hojas ? `Hojas ${esc(a.hojas)}` : "Todas"}</button>`}
+        <small class="v-pags" id="v-t${k}">${esc(a.nota || (a.error ? "no se puede abrir" : a.paginas ? (a.hojas ? `${hojasDe(a)} de ${a.paginas} pág` : `${a.paginas} pág`) : a.tipo === "word" ? "se convierte" : ""))}</small>
         ${ocup ? "" : `<button class="v-x" data-q="${k}" title="Quitar" aria-label="Quitar ${esc(a.nombre)}">×</button>`}</div>`).join("")
       || estadoVacio("vacio", "Nada en la lista", "Agrega los archivos o suéltalos en la ventana.");
     l.classList.toggle("larga", this.lista.length > 8);
     if (!ocup) arrastrable(l, this.lista, () => { this.sel = new Set(); this.pintar(); }, ".v-fila");
     l.querySelectorAll(".v-x").forEach(b => b.onclick = e => { e.stopPropagation(); this.quitar([+b.dataset.q]); });
+    l.querySelectorAll(".v-hojas").forEach(b => b.onclick = e => { e.stopPropagation(); if (!Herr.ocupado) this.editarHojas(+b.dataset.h, b); });
     l.querySelectorAll(".v-fila").forEach(f => {
       const k = +f.dataset.k;
       f.onclick = e => { if (e.target.closest(".v-x")) return;
@@ -795,16 +811,33 @@ HERRAMIENTAS.varios = {
         document.querySelectorAll("#h-cuerpo .seg").forEach(sg => Impresion.marcarSeg(sg, this.est[sg.dataset.campo], true)); }, 560); }
     avisoEtiquetas($("#v-imp"), imp1, (this.ops.etiquetas || []).includes(imp1), $("#v-papel") && $("#v-papel").value);
     const rt = $("#v-reparto-txt");
-    if (rt) { if (dest) { const c = { [imp1]: 0, [$("#v-imp2").value]: 0 }; dest.forEach((d, k) => c[d] = (c[d] || 0) + (this.lista[k].paginas || 1));
+    if (rt) { if (dest) { const c = { [imp1]: 0, [$("#v-imp2").value]: 0 }; dest.forEach((d, k) => c[d] = (c[d] || 0) + (hojasDe(this.lista[k]) || 1));
         rt.innerHTML = Object.entries(c).map(([n, h]) => `<span class="v-dest ${n === imp1 ? "uno" : "dos"}">${esc(corto(n))}</span> ${dest.filter(x => x === n).length} archivo(s) · ${h} hoja(s)`).join("<br>"); }
       else rt.textContent = $("#v-repartir") && $("#v-repartir").checked ? "Elige otra impresora distinta." : ""; }
+  },
+  /* 11.0.6: escribir qué hojas imprimir de un archivo («Todas» o 1-3, 5…) */
+  editarHojas(k, boton) {
+    const a = this.lista[k]; if (!a) return;
+    const i = document.createElement("input"); i.className = "v-hojas-in"; i.value = a.hojas || "";
+    i.placeholder = a.paginas ? `1-${a.paginas}` : "1-3, 5"; i.setAttribute("aria-label", `Hojas de ${a.nombre}`);
+    boton.replaceWith(i); i.focus();
+    let hecho = false;
+    const guardar = ok => { if (hecho) return; hecho = true;
+      if (ok) { const t = i.value.trim().replace(/\s*,\s*/g, ", ").replace(/\s*-\s*/g, "-");
+        if (!t || /^todas$/i.test(t)) a.hojas = "";
+        else if (contarRango(t, a.paginas) === null) { aviso(`«${t}» no cuadra con ${a.nombre}${a.paginas ? ` (tiene ${a.paginas} hojas)` : ""}. Escribe así: 1-3, 5, 8-`, 4500); }
+        else a.hojas = contarRango(t, a.paginas) === a.paginas && a.paginas ? "" : t; }
+      this.pintar(); const f = document.querySelector(`.v-fila[data-k="${k}"]`); if (f) f.focus(); };
+    i.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") guardar(true); else if (e.key === "Escape") guardar(false); };
+    i.onclick = e => e.stopPropagation();
+    i.onblur = () => guardar(true);
   },
   marcar() {
     document.querySelectorAll(".v-fila").forEach(f => { const s = this.sel.has(+f.dataset.k); f.classList.toggle("sel", s); f.setAttribute("aria-selected", s); });
     const q = $("#v-quitar-sel"); if (q) { q.hidden = this.sel.size < 2 || Herr.ocupado; q.textContent = `Quitar ${this.sel.size} elegidos`; }
   },
   resumen() {
-    const n = this.lista.length, hojas = this.lista.reduce((s, a) => s + (a.paginas || 0), 0), words = this.lista.filter(a => a.tipo === "word").length;
+    const n = this.lista.length, hojas = this.lista.reduce((s, a) => s + hojasDe(a), 0), words = this.lista.filter(a => a.tipo === "word").length;
     const cop = Math.max(1, parseInt(($("#v-copias") || {}).value) || 1);
     const r = $("#v-resumen");
     if (r) r.textContent = n ? `${n} archivo${n === 1 ? "" : "s"}${hojas ? ` · ${hojas * cop} hoja${hojas * cop === 1 ? "" : "s"}${words ? " +" : ""}` : ""}${words ? ` · ${words} Word por convertir` : ""}` : "";
@@ -832,7 +865,8 @@ HERRAMIENTAS.varios = {
     const dest = v.repartir();
     return new Promise(res => { v._fin = res;
       api().imprimir_varios(v.lista.map(a => a.ruta), { impresora: $("#v-imp").value, copias: parseInt($("#v-copias").value) || 1,
-        color: v.est.color, lados: v.est.lados, papel: $("#v-papel").value, calidad: v.est.calidad, escala: v.est.escala, destinos: dest || [] })
+        color: v.est.color, lados: v.est.lados, papel: $("#v-papel").value, calidad: v.est.calidad, escala: v.est.escala, destinos: dest || [],
+        hojas: v.lista.map(a => a.hojas || "") })
         .then(r => { if (r.error) { v._fin = null; res(r); } }); });
   },
   despues(r) {
