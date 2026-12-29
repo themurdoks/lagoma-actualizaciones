@@ -1,4 +1,17 @@
-LECTOR PDF LA GOMA — versión 11.3 (para la papelería)
+LECTOR PDF LA GOMA — versión 11.4 (para la papelería)
+NOVEDADES 11.4
+  • Imprimir con vista previa grande: a la izquierda la hoja tal cual va a salir (clic en las de abajo para
+    ver otra) y a la derecha las opciones. Las impresoras salen como tarjetas, cada una con su color.
+  • Visor más limpio: miniaturas finas y más espacio para la hoja. «Anotar» y «Páginas» están en la barrita
+    de abajo; la barra de anotar sale solo cuando la pides.
+  • Pestañas con la miniatura del PDF y una vista previa al dejar el mouse encima (páginas, tamaño, carpeta).
+  • «Hoy» con una barrita de color contra blanco y negro, cuánto llevas contra ayer y la semana.
+  • Dibujo y qué hacer cuando todavía no hay recientes o impresiones del día.
+  • Al arrastrar un archivo, toda la ventana avisa «Suéltalo aquí».
+  • Historial por día: totales de cada día y cada trabajo con su miniatura, impresora (por color) y hora.
+  • Al abrir el programa sale el logo con una barrita en lugar de la ventana en blanco.
+  • Corrección: F1 ya no se puede asignar a una tarea (abre la Guía).
+
 NOVEDADES 11.3
   • Configuración › Inicio y atajos: eliges qué tareas salen en el Inicio (hasta 12), las subes o bajas
     con ↑ ↓, quitas con × y agregas cualquiera del catálogo.

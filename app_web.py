@@ -241,6 +241,7 @@ class Api:
         clave = temporada.tema_de() if cfg.get("temporada", True) and not cfg.get("modo_discreto") else None
         tema = temporada.TEMAS.get(clave) if clave else None
         hoy = estadisticas.leer()
+        semana, ayer = self._semana_impresa()
         acciones = []
         _claves = tareas.acciones_rapidas(cfg)
         _teclas = tareas.teclas_de(cfg, _claves)
@@ -269,6 +270,7 @@ class Api:
                            "lluvia": tema["lluvia"], "colores": tema["colores"], "guirnalda": tema.get("guirnalda"),
                            "picado": tema.get("picado"), "acumula": bool(tema.get("acumula")),
                            "viento": bool(tema.get("viento"))} if tema else None),
+            "semana": semana, "ayer": ayer,
             "hoy": {"color": int(hoy.get("hojas_color", 0)), "bn": int(hoy.get("hojas_bn", 0)),
                     "trabajos": int(hoy.get("trabajos", 0)), "convertidos": int(hoy.get("convertidos", 0))},
             "acciones": acciones, "tareas": todas, "recientes": [] if cfg.get("modo_discreto") else self._recientes(), "tono": tono,
@@ -315,6 +317,47 @@ class Api:
                 json.dump(rec[:20], f, ensure_ascii=False, indent=1)
         except OSError:
             pass
+
+    @staticmethod
+    def _semana_impresa():
+        """11.4: hojas de los últimos 7 días (para las barritas de «Hoy») y el total de ayer."""
+        import datetime
+        import estadisticas
+        try:
+            hoy = datetime.date.today()
+            dias = [hoy - datetime.timedelta(days=k) for k in range(6, -1, -1)]
+            filas = estadisticas.leer_historial(dias[0].isoformat(), None)
+            tot = {}
+            for f in filas:
+                tot[f["fecha"]] = tot.get(f["fecha"], 0) + f["hojas_color"] + f["hojas_bn"]
+            nombres = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
+            semana = [["hoy" if d == hoy else nombres[d.weekday()], tot.get(d.isoformat(), 0)] for d in dias]
+            return semana, tot.get(dias[-2].isoformat(), 0)
+        except Exception:
+            return [], 0
+
+    def hoja_impresion_grande(self, i, k, ancho=640):
+        """11.4: una hoja del trabajo ya armado («así va a salir»), grande para la vista previa."""
+        import pymupdf
+        import pdf_impresion as imp
+        with self._lock:
+            d = self._docs.get(int(i))
+            t = getattr(d, "_trabajo", None) if d is not None else None
+            if not t:
+                return None
+            op, trabajo = t
+            k = int(k)
+            if not 0 <= k < len(trabajo):
+                return None
+            try:
+                pg = trabajo[k]
+                z = max(200, min(1200, int(ancho))) / max(1, pg.rect.width)
+                gris = imp.hoja_gris(op, k) or imp.solo_bn(op.impresora or "")
+                pix = pg.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False,
+                                    colorspace=pymupdf.csGRAY if gris else pymupdf.csRGB)
+                return _jpeg(pix, 82)
+            except Exception:
+                return None
 
     def miniatura_archivo(self, ruta):
         """Primera hoja de un reciente, chiquita (para la tarjeta). 10.1: se guarda en disco (la misma carpeta

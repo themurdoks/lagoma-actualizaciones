@@ -139,13 +139,14 @@ async function cargarInicio() {
   Cristal.decidir(d.cristal !== false);
   if (d.tono && Tema.actual !== "oscuro") document.documentElement.style.setProperty("--tono", d.tono);
   $("#saludo").textContent = d.temporada ? `${d.saludo}. ${d.temporada.saludo}.` : `${d.saludo}.`;
-  $("#saludo").style.fontSize = $("#saludo").textContent.length > 40 ? "46px" : "";
+  $("#saludo").style.fontSize = $("#saludo").textContent.length > 40 ? "30px" : "";
   $("#fecha").textContent = d.fecha;
   const lt = $("#linea-temporada");
   if (d.temporada) { lt.hidden = false; lt.textContent = "✦ " + d.temporada.linea; } else lt.hidden = true;
   const tot = d.hoy.color + d.hoy.bn;
   $("#t-total").textContent = tot; $("#t-color").textContent = d.hoy.color; $("#t-bn").textContent = d.hoy.bn;
   $("#t-trab").textContent = d.hoy.trabajos; $("#t-conv").textContent = d.hoy.convertidos;
+  pintarHoyExtra(d, tot);
   $("#acciones").innerHTML = d.acciones.map((a, i) => `
     <button class="accion vidrio aparece" data-clave="${a.clave}" title="${esc(a.desc)}" style="transition-delay:${80 + i * 45}ms">
       ${ico(a.icono, a.color)}${a.tecla ? `<span class="k" title="${esc(a.tecla)}">${esc(teclaCorta(a.tecla))}</span>` : ""}
@@ -156,10 +157,25 @@ async function cargarInicio() {
   Temporada.iniciar(d.temporada);
 }
 
+/* 11.4: «Hoy» con barrita (color contra B/N), comparación con ayer y la semana; dibujo cuando aún no hay nada */
+function pintarHoyExtra(d, tot) {
+  const t = document.querySelector(".ticket"); if (!t) return;
+  let x = $("#t-extra"); if (!x) { x = document.createElement("div"); x.id = "t-extra"; t.querySelector(".grande").after(x); }
+  t.classList.toggle("vacio", !tot);
+  if (!tot) { x.innerHTML = estadoVacio("vacio", "Aún no imprimes nada hoy", "Aquí verás las hojas a color y en blanco y negro."); return; }
+  const pc = Math.round(100 * d.hoy.color / tot), dif = tot - (d.ayer || 0), sem = d.semana || [], max = Math.max(1, ...sem.map(v => v[1]));
+  x.innerHTML = `${d.ayer || dif ? `<div class="t-ayer ${dif < 0 ? "menos" : ""}">${dif >= 0 ? "▲" : "▼"} ${Math.abs(dif)} hoja${Math.abs(dif) === 1 ? "" : "s"} ${dif >= 0 ? "más" : "menos"} que ayer</div>` : ""}
+    <div class="t-barra" title="${d.hoy.color} a color · ${d.hoy.bn} en blanco y negro"><i style="width:${pc}%"></i><i style="width:${100 - pc}%"></i></div>
+    <div class="t-ley"><span class="c">Color ${d.hoy.color}</span><span class="b">B/N ${d.hoy.bn}</span></div>
+    ${sem.length ? `<div class="t-semana">${sem.map(([n, v]) => `<div title="${v} hojas"><i class="${n === "hoy" ? "hoy" : ""}" style="height:${Math.max(4, 100 * v / max)}%"></i><small>${n}</small></div>`).join("")}</div>` : ""}`;
+}
+
 function pintarRecientes(rec) {
   const c = $("#recientes");
   $("#rec-borrar").hidden = !rec.length;
-  if (!rec.length) { c.innerHTML = '<div class="vacio">Aún no has abierto archivos. Suelta uno arriba.</div>'; return; }
+  if (!rec.length) { c.innerHTML = estadoVacio("buscar", "Aquí verás los últimos archivos que abras", "Para empezar, suelta un archivo arriba o búscalo en tu computadora.",
+      '<button class="link" onclick="abrirDialogo()">Buscar un archivo…</button>'); c.classList.add("sin-rec"); return; }
+  c.classList.remove("sin-rec");
   c.innerHTML = rec.map((r, i) => `
     <button class="reciente ${r.existe ? "" : "no"}" data-i="${i}" title="${esc(r.ruta)}">
       <div class="hoja"><img data-ruta="${esc(r.ruta)}" alt=""></div>
@@ -230,12 +246,34 @@ async function hacerTarea(clave) {
 }
 
 /* ------------------------------------------------------------------ pestañas */
+/* 11.4: vista previa de la pestaña al pasar el mouse */
+const PestVista = {
+  _t: 0, el: null,
+  ver(p) {
+    clearTimeout(this._t);
+    this._t = setTimeout(() => {
+      const d = DOCS.find(x => x.id === +p.dataset.id); if (!d) return;
+      if (!this.el) { this.el = document.createElement("div"); this.el.className = "pest-vista"; document.body.appendChild(this.el); }
+      const [w, h] = (d.tamanos && d.tamanos[0]) || [612, 792], n = (d.tamanos || []).length || 1;
+      const pap = Math.abs(w - 612) < 6 && Math.abs(h - 792) < 6 ? "Carta" : Math.abs(w - 612) < 6 && Math.abs(h - 1008) < 6 ? "Oficio"
+        : Math.abs(w - 595) < 6 && Math.abs(h - 842) < 6 ? "A4" : `${Math.round(w / 72 * 2.54)} × ${Math.round(h / 72 * 2.54)} cm`;
+      this.el.innerHTML = `${URLP ? `<div class="pv-img"><img src="${urlPagina(d, 0, 260)}" alt=""></div>` : ""}<b>${esc(d.nombre)}</b>
+        <small>${n} página${n === 1 ? "" : "s"} · ${pap}${d.modificado ? " · <span class=\"pv-mod\">sin guardar</span>" : ""}</small><small class="pv-ruta">${esc(d.ruta || "")}</small>`;
+      const r = p.getBoundingClientRect();
+      this.el.style.left = `${Math.min(r.left, innerWidth - 260)}px`; this.el.style.top = `${r.bottom + 8}px`;
+      this.el.classList.add("ver");
+    }, 450);
+  },
+  ocultar(ya) { clearTimeout(this._t); if (this.el) this.el.classList.remove("ver"); },
+};
+
 function pintarPestanas() {
   $("#pestanas").innerHTML = DOCS.map(d => `
-    <button class="pest ${d === ACTIVO ? "activa" : ""}" data-id="${d.id}" title="${esc(d.ruta)}">
-      ${d.impreso ? '<span class="ok" title="Ya se imprimió hoy">✓</span>' : ""}
+    <button class="pest ${d === ACTIVO ? "activa" : ""}" data-id="${d.id}">
+      ${URLP ? `<img class="pest-mini" src="${urlPagina(d, 0, 48)}" alt="" decoding="async">` : ""}${d.impreso ? '<span class="ok" title="Ya se imprimió hoy">✓</span>' : ""}
       <span>${esc(d.nombre)}</span>${d.modificado ? '<span class="punto" title="Cambios sin guardar"></span>' : ""}<span class="x" data-cerrar="${d.id}" title="Cerrar (Ctrl+W)">×</span></button>`).join("");
-  document.querySelectorAll(".pest").forEach(p => p.onclick = e => {
+  document.querySelectorAll(".pest").forEach(p => { p.onmouseenter = () => PestVista.ver(p); p.onmouseleave = () => PestVista.ocultar(); });
+  document.querySelectorAll(".pest").forEach(p => p.onclick = e => { PestVista.ocultar(true);
     const id = +p.dataset.id;
     if (e.target.dataset.cerrar) { cerrarDoc(id); return; }
     mostrar(DOCS.find(d => d.id === id));
@@ -668,13 +706,23 @@ $("#btn-instalar").onclick = async () => {
   if (r.ok) $("#btn-instalar").hidden = true;
 };
 
+/* 11.4: visor más limpio: la barra de anotar sale con «Anotar» de la barrita de abajo */
+$("#p-anotar").onclick = () => {
+  const ver = !document.body.classList.contains("anotar-ver");
+  document.body.classList.toggle("anotar-ver", ver); $("#p-anotar").classList.toggle("on", ver);
+  if (!ver && Anotar.modo !== "mover") Anotar.poner("mover");
+};
+$("#p-paginas").onclick = () => Estudio.abrir("paginas");
+
 /* ------------------------------------------------------------------ zona para soltar */
 const zona = $("#zona");
 zona.onclick = () => abrirDialogo();
 zona.onkeydown = e => { if (e.key === "Enter") abrirDialogo(); };
-["dragenter", "dragover"].forEach(t => document.addEventListener(t, e => { e.preventDefault(); zona.classList.add("encima"); }));
+const conArchivos = e => !e.dataTransfer || [...(e.dataTransfer.types || [])].includes("Files");
+["dragenter", "dragover"].forEach(t => document.addEventListener(t, e => { e.preventDefault();
+  if (!conArchivos(e)) return; zona.classList.add("encima"); $("#soltar-velo").classList.add("ver"); }));      // 11.4: aviso en toda la ventana
 ["dragleave", "drop"].forEach(t => document.addEventListener(t, e => { e.preventDefault();
-  if (t === "drop" || !e.relatedTarget) zona.classList.remove("encima"); }));
+  if (t === "drop" || !e.relatedTarget) { zona.classList.remove("encima"); $("#soltar-velo").classList.remove("ver"); } }));
 // (los archivos soltados los recibe Python con su ruta completa y llama a abrirRutas)
 
 /* ------------------------------------------------------------------ teclado */
@@ -688,7 +736,7 @@ function comboDe(e) {
   return (e.ctrlKey ? "Ctrl+" : "") + (e.altKey ? "Alt+" : "") + (e.shiftKey ? "Mayús+" : "") + k;
 }
 const TECLAS_DEL_PROGRAMA = {
-  "F3": "buscar el siguiente", "F11": "pantalla completa", "Alt+F4": "cerrar la ventana", "Ctrl+F4": "cerrar",
+  "F1": "abrir la guía", "F3": "buscar el siguiente", "F11": "pantalla completa", "Alt+F4": "cerrar la ventana", "Ctrl+F4": "cerrar",
   "Ctrl+S": "guardar", "Ctrl+Mayús+S": "guardar como", "Ctrl+Z": "deshacer", "Ctrl+Y": "rehacer", "Ctrl+O": "abrir",
   "Ctrl+W": "cerrar el documento", "Ctrl+P": "imprimir", "Ctrl+F": "buscar", "Ctrl+K": "¿Qué quieres hacer?",
   "Ctrl+A": "seleccionar todo", "Ctrl+C": "copiar", "Ctrl+V": "pegar", "Ctrl+X": "cortar", "Ctrl+0": "ajustar la hoja",
@@ -724,7 +772,7 @@ document.addEventListener("keydown", e => {
   if (e.ctrlKey && (e.key === "k" || e.key === "K")) { e.preventDefault(); enPaleta ? Paleta.cerrar() : Paleta.abrir(); return; }
   if (enPaleta) return;
   if (DATOS && !e.repeat) {                     // 11.3: teclas de las tareas del Inicio (se cambian en Configuración)
-    const c = comboDe(e), t = c && DATOS.acciones.find(x => x.tecla === c);
+    const c = comboDe(e), t = c && !TECLAS_DEL_PROGRAMA[c] && DATOS.acciones.find(x => x.tecla === c);
     if (t) { e.preventDefault(); hacerTarea(t.clave); return; }
   }
   if (e.ctrlKey && e.shiftKey && (e.key === "l" || e.key === "L")) { e.preventDefault();
@@ -749,6 +797,20 @@ document.addEventListener("keydown", e => {
 });
 
 /* ------------------------------------------------------------------ panel Imprimir (beta 2) */
+/* 11.4: color y letra por impresora (misma marca, otro tono) — también en el historial */
+function colorImpresora(n, vistos) {
+  const t = (n || "").toLowerCase();
+  const marcas = [["epson", ["#2B6CB0", "#2C8C7C", "#5A67D8"]], ["brother", ["#1F4E8C", "#3B5B7A"]], ["canon", ["#C53030", "#B7472A"]],
+    ["hp", ["#0096D6", "#2B7A9B"]], ["samsung", ["#1428A0", "#3949AB"]], ["xerox", ["#D62828", "#9E2A2B"]], ["ricoh", ["#B5121B", "#8E1B2E"]],
+    ["kyocera", ["#5F6B7A", "#4A5568"]], ["lexmark", ["#2F855A", "#276749"]], ["zebra", ["#2D3748", "#4A5568"]],
+    ["pdf", ["#7A7F95", "#7A7F95"]], ["onenote", ["#7719AA", "#7719AA"]], ["fax", ["#7A7F95", "#7A7F95"]]];
+  const m = marcas.find(([k]) => k === "hp" ? /\bhp\b/.test(t) : t.includes(k));
+  if (m) { const k = vistos ? (vistos[m[0]] = (vistos[m[0]] ?? -1) + 1) : 0; return { color: m[1][k % m[1].length], letra: m[0] === "pdf" ? "P" : (n.trim()[0] || "?").toUpperCase() }; }
+  const pal = ["#6D4AE0", "#D53F8C", "#DD6B20", "#38A169", "#3182CE", "#805AD5"]; let h = 0; for (const ch of t) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return { color: pal[h % pal.length], letra: (n.trim()[0] || "?").toUpperCase() };
+}
+window.colorImpresora = colorImpresora;
+
 const Impresion = {
   abierto: false, ops: null, o: null, doc: null, listo: null, enviando: false, _t: null, gen: 0,
   async abrir() {
@@ -760,6 +822,7 @@ const Impresion = {
     $("#pi-voltear").hidden = true;
     this.boton("Preparando…", "gris", true);
     $("#pi-hojas").innerHTML = ""; $("#pi-resumen").textContent = "Preparando…";
+    this.hojaSel = 0; $("#pp-img").removeAttribute("src"); $("#pp-tira").innerHTML = ""; $("#pp-nota").textContent = "Preparando la vista previa…";
     const panel = $("#panel-imp");
     panel.querySelectorAll(".escalon").forEach((e, i) => e.style.transitionDelay = `${120 + i * 28}ms`);
     panel.setAttribute("aria-hidden", "false");
@@ -787,6 +850,7 @@ const Impresion = {
       sel.innerHTML = '<option value="">Sin impresora: solo «Guardar como PDF»</option>';
       $("#pi-estado").textContent = "● Sin conexión"; $("#pi-estado").classList.add("no");
     }
+    this.tarjetasImp();
     $("#pi-papel").innerHTML = op.papeles.map(p => `<option ${p === op.papel ? "selected" : ""}>${esc(p)}</option>`).join("");
     if (!this.o) this.o = { copias: 1, color: op.color, paginas: "todas", rango: "", lados: op.lados,
       modo: "normal", por_hoja: 2, orden_nup: "horizontal", bordes: false, cuadernillo: 0, lectura_derecha: false,
@@ -914,6 +978,7 @@ const Impresion = {
       if (r.error) { res.textContent = r.error; res.classList.add("mal"); this.listo = null;
         this.boton("Revisa las opciones", "gris", true); return; }
       res.classList.remove("mal"); res.textContent = r.resumen; this.listo = r;
+      this.pintarPrevia(r);
       $("#pi-hojas").previousElementSibling.textContent = r.poster ? "TU PÓSTER" : "ASÍ SALDRÁN";
       if (r.poster) $("#pi-hojas").innerHTML = this.pintarPoster(r.poster); else
       $("#pi-hojas").innerHTML = r.miniaturas.map((u, i) => `<div class="pi-hoja" style="animation-delay:${i * 45}ms"><img src="${u}"></div>`).join("")
@@ -921,6 +986,35 @@ const Impresion = {
       const sinImp = !$("#pi-imp").value;
       this.boton(sinImp ? "Guardar como PDF" : `Imprimir ${r.hojas} hoja${r.hojas === 1 ? "" : "s"}`, "", false);
     }, espera);
+  },
+  /* 11.4: impresoras como tarjetas, cada una con su color (la lista de siempre queda escondida y manda) */
+  tarjetasImp() {
+    const sel = $("#pi-imp"), op = this.ops; let caja = $("#pi-imps");
+    if (!caja) { caja = document.createElement("div"); caja.id = "pi-imps"; caja.className = "pi-imps"; sel.closest(".pi-impresora").before(caja); }
+    if (!op.impresoras.length) { caja.innerHTML = ""; caja.hidden = true; $("#panel-imp").classList.remove("con-tarjetas"); return; }
+    caja.hidden = false; $("#panel-imp").classList.add("con-tarjetas");
+    const vistos = {};
+    caja.innerHTML = op.impresoras.map(n => {
+      const c = colorImpresora(n, vistos), solo = (op.solo_bn || []).includes(n), et = (op.etiquetas || []).includes(n);
+      return `<button class="pi-tj ${n === sel.value ? "sel" : ""}" data-n="${esc(n)}" title="${esc(n)}"><i style="background:${c.color}">${c.letra}</i>
+        <span><b>${esc(n)}</b><small>${et ? "Etiquetas" : solo ? "Blanco y negro" : "Color"}${n === sel.value ? ` · <em class="${$("#pi-estado").classList.contains("no") ? "no" : ""}">${esc($("#pi-estado").textContent.replace("● ", ""))}</em>` : ""}</small></span></button>`; }).join("");
+    caja.querySelectorAll(".pi-tj").forEach(b => b.onclick = () => {
+      if (sel.value === b.dataset.n) return;
+      sel.value = b.dataset.n; sel.dispatchEvent(new Event("change")); this.tarjetasImp(); });
+  },
+  /* 11.4: vista previa grande de cómo va a salir */
+  pintarPrevia(r) {
+    const tira = $("#pp-tira"), img = $("#pp-img"), nota = $("#pp-nota");
+    $("#panel-imp").classList.toggle("es-poster", !!r.poster);
+    if (r.poster) { img.src = r.poster.mini; tira.innerHTML = ""; nota.textContent = `Tu póster: ${r.poster.cols} × ${r.poster.filas} hojas`; return; }
+    this.hojaSel = Math.min(this.hojaSel || 0, Math.max(0, r.miniaturas.length - 1));
+    tira.innerHTML = r.miniaturas.map((u, i) => `<button class="pp-h ${i === this.hojaSel ? "sel" : ""}" data-i="${i}" title="Hoja ${i + 1}"><img src="${u}" alt=""><span>${i + 1}</span></button>`).join("")
+      + (r.mas ? `<span class="pp-mas">+${r.mas}</span>` : "");
+    tira.querySelectorAll(".pp-h").forEach(b => b.onclick = () => { this.hojaSel = +b.dataset.i; this.pintarPrevia(r); });
+    img.src = r.miniaturas[this.hojaSel] || "";                         // primero la chiquita (al instante) y luego la grande
+    const g = this.gen, k = this.hojaSel, alto = $("#pp-hoja").clientHeight || 600;
+    api().hoja_impresion_grande(this.doc.id, k, Math.round(alto * 0.9)).then(u => { if (u && g === this.gen && k === this.hojaSel) img.src = u; });
+    nota.textContent = `Así va a salir · hoja ${k + 1} de ${r.caras}${r.caras > 1 && r.duplex && r.duplex !== "no" ? " (por los dos lados)" : ""}`;
   },
   boton(txt, clase, desact) {
     const b = $("#pi-boton");
@@ -988,7 +1082,7 @@ $("#pi-menos").onclick = () => { $("#pi-copias").value = Math.max(1, (parseInt($
 $("#pi-mas").onclick = () => { $("#pi-copias").value = Math.min(999, (parseInt($("#pi-copias").value) || 1) + 1); Impresion.preparar(); };
 $("#pi-copias").oninput = () => Impresion.preparar(450);
 $("#pi-rango").oninput = () => Impresion.preparar(450);
-$("#pi-imp").onchange = () => { Impresion.marcarSoloBN(); Impresion.preparar(0); };
+$("#pi-imp").onchange = () => { Impresion.marcarSoloBN(); Impresion.tarjetasImp(); Impresion.preparar(0); };
 $("#pi-papel").onchange = () => { Impresion.marcarSoloBN(); Impresion.preparar(0); };
 $("#pi-boton").onclick = () => Impresion.imprimir();
 $("#pi-reversos").onclick = () => Impresion.reversos();
@@ -1108,11 +1202,14 @@ const Temporada = {
 };
 
 /* ------------------------------------------------------------------ arranque */
+function quitarArranque() { const a = $("#arranque"); if (!a) return; a.classList.add("fuera"); setTimeout(() => a.remove(), 300); }
+setTimeout(quitarArranque, 15000);                                       // por si algo falla, nunca se queda tapando
 async function empezar() {
   Diag.marca("empezar");
   try { URLP = await api().url_paginas(); } catch (e) { URLP = null; }
   Anotar.armar();
   await cargarInicio();
+  quitarArranque();                                                      // 11.4
   Diag.marca("inicio");
   const t = await api().listo();
   Diag.marca("listo");

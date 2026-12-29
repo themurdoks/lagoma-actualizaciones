@@ -536,7 +536,7 @@ const IA = {
         ${this.claves.length < d.max ? `<select class="pi-sel" id="ia-agregar"><option value="">+ Agregar una tarea al Inicio…</option>${grupos.map(g => `<optgroup label="${esc(g)}">${libres.filter(t => t.grupo === g).map(t => `<option value="${t.clave}">${esc(t.nombre)}</option>`).join("")}</optgroup>`).join("")}</select>` : `<small>Ya tienes ${d.max}, el máximo.</small>`}
         <button class="btn suave-barra" id="ia-pred">Teclas de siempre (F2, F4…)</button>
         ${d.auto ? "" : `<button class="link" id="ia-auto">Volver a automático</button>`}</div>
-      <p class="ia-ayuda">Sirve una tecla F (F1 a F12, menos F3 y F11) o una combinación con Ctrl o Alt, por ejemplo <kbd>Ctrl+Mayús+I</kbd> o <kbd>Alt+1</kbd>.
+      <p class="ia-ayuda">Sirve una tecla F (F2 a F12, menos F3 y F11) o una combinación con Ctrl o Alt, por ejemplo <kbd>Ctrl+Mayús+I</kbd> o <kbd>Alt+1</kbd>.
         Al cambiarla, <kbd>Supr</kbd> deja la tarea sin tecla y <kbd>Esc</kbd> cancela.</p>`;
     void cont.offsetWidth; cont.classList.add("entra");
     cont.querySelectorAll(".ia-fila").forEach(f => { const c = f.dataset.c, i = this.claves.indexOf(c);
@@ -588,7 +588,7 @@ const HIST = {
         <div class="hi-t"><small>Trabajos</small><b id="hi-trab">0</b></div><div class="hi-t total"><small>Total de hojas</small><b id="hi-total">0</b></div></div>
       <div class="pi-et">POR DÍA</div><div class="hi-barras" id="hi-barras"></div>
       <div class="hi-acc"><button class="btn suave-barra" id="hi-excel">Exportar a Excel…</button><button class="link" id="hi-borrar" style="color:var(--rojo)">Borrar historial…</button></div>`;
-    vista.innerHTML = `<div class="hi-tabla"><div class="hi-cab"><span>Fecha</span><span>Archivo</span><span>Impresora</span><span>Color</span><span>B/N</span><span>Forma</span></div><div id="hi-filas"></div></div>`;
+    vista.innerHTML = `<div class="hi-tabla"><div id="hi-filas"></div></div>`;
     activarSegs(lado, this.est, () => this.cargar());
     $("#hi-excel").onclick = async () => { const r = await api().historial_exportar(this.est.periodo);
       if (r.error) aviso(r.error, 3500); else if (r.ok) aviso(`✓ Exportado: ${r.nombre}`, 3500); };
@@ -606,14 +606,37 @@ const HIST = {
     $("#hi-barras").classList.toggle("vacio", !r.por_dia.length);      // 11.0.1: el aviso «sin impresiones» no se sale del recuadro
     $("#hi-barras").innerHTML = r.por_dia.length ? r.por_dia.map(([f, v], k) => `<div class="hi-b" title="${f}: ${v} hojas"><span style="height:${Math.max(3, 100 * v / max)}%;animation-delay:${k * 25}ms"></span><small>${f.slice(8)}</small></div>`).join("")
       : estadoVacio("vacio", "Sin impresiones en este periodo", "Cuando mandes algo a la impresora aparecerá aquí.");
-    $("#hi-filas").innerHTML = r.filas.map((f, k) => `<div class="hi-fila" style="animation-delay:${Math.min(k, 30) * 18}ms"><span>${f.fecha.slice(8)}/${f.fecha.slice(5, 7)} ${esc(f.hora || "")}</span>
-        <span class="hi-arch" title="${esc(f.archivo)}">${esc(f.archivo)}</span><span class="hi-imp">${esc(f.impresora)}</span><span>${f.hojas_color || ""}</span><span>${f.hojas_bn || ""}</span><span class="hi-forma">${esc(f.forma || "")}</span></div>`).join("")
-      || estadoVacio("buscar", "Todavía no hay nada aquí", "Aquí aparece cada impresión: archivo, impresora y cuántas hojas.");
+    this.pintarDias(r.filas);
   },
 };
 
 /* 11.0: horas para «Según la hora» */
 function horaTxt(h) { h = +h; return h === 0 ? "12 am" : h < 12 ? `${h} am` : h === 12 ? "12 pm" : `${h - 12} pm`; }
 function horasOpc(sel) { return Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${+sel === h ? "selected" : ""}>${horaTxt(h)}</option>`).join(""); }
+
+/* 11.4: historial por día, con totales y la miniatura de cada trabajo (si el archivo sigue en «Recientes») */
+HIST.pintarDias = function (filas) {
+  const caja = $("#hi-filas");
+  if (!filas.length) { caja.innerHTML = estadoVacio("buscar", "Todavía no hay nada aquí", "Aquí aparece cada impresión: archivo, impresora y cuántas hojas."); return; }
+  const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"], MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+  const hoy = new Date(), iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const ayer = new Date(hoy); ayer.setDate(hoy.getDate() - 1);
+  const titulo = f => { const [y, m, d] = f.split("-").map(Number), dt = new Date(y, m - 1, d);
+    const base = `${DIAS[dt.getDay()]} ${d} de ${MESES[m - 1]}`;
+    return f === iso(hoy) ? `Hoy · ${base}` : f === iso(ayer) ? `Ayer · ${base}` : base[0].toUpperCase() + base.slice(1) + (y !== hoy.getFullYear() ? ` de ${y}` : ""); };
+  const grupos = []; filas.forEach(f => { const g = grupos[grupos.length - 1]; if (g && g.f === f.fecha) g.l.push(f); else grupos.push({ f: f.fecha, l: [f] }); });
+  const rutas = {}; ((typeof DATOS !== "undefined" && DATOS && DATOS.recientes) || []).forEach(r => { if (r.existe && !rutas[r.nombre]) rutas[r.nombre] = r.ruta; });
+  const hora12 = h => { if (!h) return ""; const [a, b] = h.split(":").map(Number); return `${a % 12 || 12}:${String(b).padStart(2, "0")} ${a < 12 ? "am" : "pm"}`; };
+  caja.innerHTML = grupos.map((g, gi) => {
+    const col = g.l.reduce((a, f) => a + f.hojas_color, 0), bn = g.l.reduce((a, f) => a + f.hojas_bn, 0);
+    return `<div class="hd-dia" style="animation-delay:${Math.min(gi, 10) * 40}ms"><h4>${titulo(g.f)}<small>${g.l.length} trabajo${g.l.length === 1 ? "" : "s"} · ${col + bn} hojas${col ? ` (${col} a color)` : ""}</small></h4>
+      <div class="hd-tiras">${g.l.map(f => { const c = colorImpresora(f.impresora), h = f.hojas_color + f.hojas_bn, ru = rutas[f.archivo];
+        return `<div class="hd-tr" title="${esc(f.archivo)} · ${esc(f.forma || "")}"><div class="hd-mini">${ru ? `<img data-ruta="${esc(ru)}" alt="">` : `<span>${esc((f.archivo.split(".").pop() || "").slice(0, 4).toUpperCase())}</span>`}</div>
+          <div class="hd-t"><b>${esc(f.archivo)}</b><small>${f.impresora ? `<span class="hd-imp" style="background:${c.color}">${esc(f.impresora)}</span>` : ""}${hora12(f.hora)}</small></div>
+          <div class="hd-h"><b>${h}</b>${h === 1 ? "hoja" : "hojas"}${f.hojas_color && f.hojas_bn ? `<em>${f.hojas_color} color</em>` : f.hojas_color ? "<em>color</em>" : ""}</div></div>`; }).join("")}</div></div>`; }).join("");
+  const obs = new IntersectionObserver(es => es.forEach(async e => { if (!e.isIntersecting) return; obs.unobserve(e.target);
+    const u = await api().miniatura_archivo(e.target.dataset.ruta); if (u) e.target.src = u; else e.target.parentNode.innerHTML = "<span>PDF</span>"; }), { root: caja.closest(".hi-tabla") });
+  caja.querySelectorAll("img[data-ruta]").forEach(i => obs.observe(i));
+};
 
 const ESTUDIOS = { fotosdoc: FD, credencial: CRED, config: CONF, historial: HIST };
