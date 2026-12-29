@@ -1,4 +1,8 @@
-LECTOR PDF LA GOMA — versión 11.0.4 (para la papelería)
+LECTOR PDF LA GOMA — versión 11.0.5 (para la papelería)
+NOVEDADES 11.0.5
+  • En tema oscuro con el modo ligero, los avisos de abajo («Guardado», «Se mandó a imprimir»…) ya se leen:
+    salen claros con letra oscura. También el botón «Deshacer» del aviso se lee en tema oscuro.
+
 NOVEDADES 11.0.4
   • Después de actualizar ya se ve la ventana nueva: Edge guardaba la página de una versión anterior en su
     caché y la seguía mostrando (por ejemplo «Abrir el modo clásico» en la 11). Ahora la caché se borra al

@@ -907,7 +907,10 @@ html.ligero[data-tema="oscuro"]{--panel:#1F2539;--vidrio:#1F2539}
 html.ligero .escalon{transition-duration:.12s!important;transition-delay:0s!important}
 /* 10.6.1: la pastilla de páginas y los avisos son oscuros con letra blanca: en modo ligero, oscuros sólidos */
 html.ligero .pastilla,html.ligero .aviso{background:#262B4A!important}
-html.ligero[data-tema="oscuro"] .pastilla,html.ligero[data-tema="oscuro"] .aviso{background:#0F1322!important}
+html.ligero[data-tema="oscuro"] .pastilla{background:#0F1322!important}
+/* 11.0.5: en tema oscuro los avisos son claros con letra oscura (como en el modo completo); antes el modo
+   ligero les ponía fondo oscuro y la letra oscura no se leía */
+html.ligero[data-tema="oscuro"] .aviso{background:#E9ECF6!important;color:#14182A!important}
 /* 10.3 */
 .pi-etiqueta{margin-top:8px;background:rgba(240,166,58,.16)!important;color:#8A5300!important}
 .cf-bn{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
@@ -1004,5 +1007,6 @@ body.sin-minis .pastilla{left:50%}body.sin-minis.con-panel .pastilla{left:calc(5
 /* --- 11.0.3: «Borrar lista» de recientes, aviso con «Deshacer» y menú de un reciente --- */
 .aviso.con-accion{pointer-events:auto}
 .aviso-btn{background:none;border:0;color:#FFD66B;font:700 14px Archivo;cursor:pointer;padding:0 2px;text-decoration:underline}
+:root[data-tema="oscuro"] .aviso-btn{color:#5B3CC4}
 #menu-rec{position:fixed;z-index:80;min-width:200px}
 .reciente[hidden]{display:none}
