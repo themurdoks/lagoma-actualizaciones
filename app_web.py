@@ -2576,6 +2576,15 @@ class Api:
             self.reabrir()
         return True
 
+    def pantalla_completa(self):
+        """11.0.9: F11 entra y sale de pantalla completa (tapa también la barra de tareas)."""
+        try:
+            self._ventana.toggle_fullscreen()
+        except Exception as ex:
+            return {"error": str(ex)}
+        self._completa = not getattr(self, "_completa", False)
+        return {"completa": self._completa}
+
     def reabrir(self):
         """Cierra esta ventana y abre otra (para que Edge tome las opciones nuevas)."""
         import instalador
@@ -3094,7 +3103,10 @@ def main():
             api._en_reposo = False
             try:
                 ventana.show()
-                ventana.restore()
+                if _maximizada():                       # 11.0.9: «restore» le quitaba lo maximizado
+                    ventana.maximize()
+                else:
+                    ventana.restore()
             except Exception:
                 pass
             try:
@@ -3127,6 +3139,11 @@ def main():
 
     def al_cargar():
         FASES["cargada"] = time.time()
+        if not segundo_plano and _maximizada():           # 11.0.9: por si Windows no la abrió maximizada
+            try:
+                ventana.maximize()
+            except Exception:
+                pass
         try:
             ventana.dom  # noqa: B018  (inicializa)
             from webview.dom import DOMEventHandler

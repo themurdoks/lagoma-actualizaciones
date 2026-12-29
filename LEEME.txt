@@ -1,4 +1,9 @@
-LECTOR PDF LA GOMA — versión 11.0.8 (para la papelería)
+LECTOR PDF LA GOMA — versión 11.0.9 (para la papelería)
+NOVEDADES 11.0.9
+  • «Abrir la ventana maximizada» ya funciona también con «Quedarse lista al cerrar» (al volver a abrir,
+    la ventana reaparecía en tamaño normal).
+  • Pantalla completa con F11 (o en el menú ⋯): tapa también la barra de tareas; F11 otra vez para salir.
+
 NOVEDADES 11.0.8
   • Configuración › Vista y accesibilidad › «Forzar la tarjeta de video (experimental)»: para tarjetas viejas
     que Edge no quiere usar (como la Radeon HD 5450). El programa se vuelve a abrir usando la tarjeta y

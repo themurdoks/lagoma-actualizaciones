@@ -221,7 +221,7 @@ document.addEventListener("pointerdown", () => document.documentElement.classLis
       ${this.fila("Tamaño de la página al abrir", "Cómo se ve un documento recién abierto (después se cambia con el botón de ajustar)",
         `<select class="pi-sel" data-k="zoom_inicial">${[["ancho", "Ajustar al ancho"], ["pagina", "Página completa"]].map(([v, t]) => `<option value="${v}" ${(c.zoom_inicial || "ancho") === v ? "selected" : ""}>${t}</option>`).join("")}</select>`)}
       ${this.fila("Mostrar las miniaturas", "La columna de páginas a la izquierda del documento", this.sw("mostrar_miniaturas"))}
-      ${this.fila("Abrir la ventana maximizada", "Ocupa toda la pantalla al abrir el programa", this.sw("abrir_maximizado"))}
+      ${this.fila("Abrir la ventana maximizada", "Ocupa toda la pantalla al abrir (con la barra de tareas de Windows). F11 pone pantalla completa", this.sw("abrir_maximizado"))}
       <h3 class="tit" style="margin-top:26px">Rendimiento</h3>
       ${this.fila("Modo de dibujo", `Ligero quita vidrio, desenfoques y animaciones: mucho más rápido en una PC sin tarjeta de video moderna.<br><small>Este equipo: ${esc(Rendimiento.gpu)}${Rendimiento.auto ? ` · en Automático se usa Ligero (${esc(Rendimiento.razon)})` : " · en Automático se usa Completo"}</small>${Rendimiento.soft ? `<br><small class="cf-alerta">⚠ Edge está dibujando sin la tarjeta de video: el modo Completo va a ir lento aquí. Revisa que el monitor esté conectado a la tarjeta de video (no a la tarjeta madre) y que su controlador esté instalado.</small>` : ""}`,
         `<div class="seg" data-campo="web_rendimiento">${[["auto", "Automático"], ["ligero", "Ligero"], ["completo", "Completo"]].map(([v, t]) => `<button data-v="${v}">${t}</button>`).join("")}</div>`)}

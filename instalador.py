@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = "11.0.8"
+VERSION = "11.0.9"
 BETA = False
 NOMBRE = "Lector PDF La Goma"
 EXE = f"{NOMBRE}.exe"

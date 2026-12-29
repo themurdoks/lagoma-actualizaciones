@@ -75,6 +75,12 @@ function aviso(t, ms = 2600) {
   const a = $("#aviso"); a.textContent = t; a.classList.remove("con-accion"); a.classList.add("ver");
   clearTimeout(aviso._t); aviso._t = setTimeout(() => a.classList.remove("ver"), ms);
 }
+/* 11.0.9: pantalla completa con F11 (o desde el menú ⋯) */
+async function pantallaCompleta() {
+  try { const r = await api().pantalla_completa(); if (r.error) { aviso(r.error); return; }
+    aviso(r.completa ? "Pantalla completa · F11 para salir" : "Saliste de la pantalla completa", 2600); } catch (e) { /* nada */ }
+}
+
 /* 11.0.8: prueba de «forzar la tarjeta de video»: si en 20 s no confirman (ventana negra), se quita sola */
 function pruebaGpu() {
   const velo = document.createElement("div"); velo.className = "velo dlg-velo";
@@ -636,6 +642,7 @@ $("#btn-mas").onclick = e => {
     ${ACTIVO ? '<button data-a="guardar">Guardar  <kbd style="float:right">Ctrl S</kbd></button><button data-a="como">Guardar como…  <kbd style="float:right">Ctrl Mayús S</kbd></button><button data-a="deshacer">Deshacer  <kbd style="float:right">Ctrl Z</kbd></button><hr>' : ""}
     <hr><button data-a="config">Configuración</button><button data-a="historial">Historial de impresiones</button>
     <button data-a="tema">${Tema.actual === "oscuro" ? "☀ Tema claro" : "☾ Tema oscuro"}</button>
+    <button data-a="completa">Pantalla completa  <kbd style="float:right">F11</kbd></button>
     <hr><button data-a="beta">Acerca de Lector PDF La Goma</button>`;
   m.hidden = false;
   m.querySelectorAll("button").forEach(b => b.onclick = () => {
@@ -647,6 +654,7 @@ $("#btn-mas").onclick = e => {
     else if (a === "deshacer") deshacer();
     else if (a === "beta") { CONF.sec = "acerca"; Estudio.abrir("config"); }
     else if (a === "config" || a === "historial") Estudio.abrir(a);
+    else if (a === "completa") pantallaCompleta();
     else if (a === "tema") { const t = Tema.actual === "oscuro" ? "claro" : "oscuro"; aplicarTema(t, true); api().config_poner("web_tema", t); }
   });
 };
@@ -708,6 +716,7 @@ document.addEventListener("keydown", e => {
   else if (ACTIVO && e.key === "PageUp" && document.activeElement.tagName !== "INPUT") { e.preventDefault(); Visor.ir(Visor.doc.pag - 1); }
   else if (ACTIVO && e.key === "Home" && document.activeElement.tagName !== "INPUT") { e.preventDefault(); Visor.ir(0); }
   else if (ACTIVO && e.key === "End" && document.activeElement.tagName !== "INPUT") { e.preventDefault(); Visor.ir(ACTIVO.paginas - 1); }
+  else if (e.key === "F11") { e.preventDefault(); pantallaCompleta(); }
   else if (!e.ctrlKey && /^F([2-9]|12)$/.test(e.key) && DATOS) {
     const i = ["F2", "F4", "F5", "F6", "F7", "F8", "F9", "F12"].indexOf(e.key);
     if (i >= 0 && DATOS.acciones[i]) { e.preventDefault(); hacerTarea(DATOS.acciones[i].clave); }
