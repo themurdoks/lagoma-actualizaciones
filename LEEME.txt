@@ -1,4 +1,9 @@
-LECTOR PDF LA GOMA — versión 11.0.3 (para la papelería)
+LECTOR PDF LA GOMA — versión 11.0.4 (para la papelería)
+NOVEDADES 11.0.4
+  • Después de actualizar ya se ve la ventana nueva: Edge guardaba la página de una versión anterior en su
+    caché y la seguía mostrando (por ejemplo «Abrir el modo clásico» en la 11). Ahora la caché se borra al
+    cambiar de versión y Edge revisa siempre que la página esté al día.
+
 NOVEDADES 11.0.3
   • «Borrar lista» otra vez junto a «Recientes» en el Inicio, como antes. Se puede deshacer durante unos
     segundos con el botón «Deshacer» del aviso; después también se borran sus miniaturas y los recientes del

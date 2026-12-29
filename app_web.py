@@ -2803,6 +2803,44 @@ def edge_ligero():
     os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = " ".join([args] + [e for e in extra if e not in args]).strip()
 
 
+def pagina_sin_cache():
+    """11.0.4: la ventana se sirve siempre en la misma dirección (127.0.0.1:42001) con un perfil de Edge que se
+    guarda entre usos; Edge se quedaba con la página de una versión anterior en su caché y, tras actualizar,
+    se veía la ventana vieja (por ejemplo «Abrir el modo clásico» en la 11). Ahora: 1) cada archivo de la
+    página se manda con «Cache-Control: no-cache» (Edge pregunta si cambió; si no, usa su copia: es igual de
+    rápido); 2) al cambiar de versión se borra la caché de Edge una vez."""
+    try:
+        import webview.http as wh
+        bottle = wh.bottle
+        original = bottle.static_file
+        if not getattr(original, "_lagoma", False):
+            def static_file(*a, **k):
+                r = original(*a, **k)
+                try:
+                    r.set_header("Cache-Control", "no-cache")
+                except Exception:
+                    pass
+                return r
+            static_file._lagoma = True
+            bottle.static_file = static_file
+    except Exception:
+        pass
+    try:
+        import shutil
+        import config
+        import instalador
+        cfg = config.cargar()
+        if cfg.get("web_cache_version") != instalador.VERSION:
+            base = os.path.join(PERFIL, "webview", "EBWebView", "Default")
+            for n in ("Cache", "Code Cache", os.path.join("Service Worker", "CacheStorage")):
+                shutil.rmtree(os.path.join(base, n), ignore_errors=True)
+            shutil.rmtree(os.path.join(PERFIL, "webview", "EBWebView", "GrShaderCache"), ignore_errors=True)
+            cfg["web_cache_version"] = instalador.VERSION
+            config.guardar(cfg)
+    except Exception:
+        pass
+
+
 def _prioridad_arranque():
     """11.0.2: los primeros segundos el programa va con prioridad «superior a la normal» para abrir antes
     aunque Windows o el antivirus estén ocupados; después vuelve a la normal."""
@@ -2948,6 +2986,7 @@ def main():
         pass
     edge_ligero()
     import webview
+    pagina_sin_cache()
     api = Api()
     api._paginas = ServidorPaginas(api)
     api._paginas.iniciar()
