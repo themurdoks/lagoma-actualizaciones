@@ -981,7 +981,7 @@ const Impresion = {
       if (r.error) { res.textContent = r.error; res.classList.add("mal"); this.listo = null;
         this.boton("Revisa las opciones", "gris", true); return; }
       res.classList.remove("mal"); res.textContent = r.resumen; this.listo = r;
-      this.pintarPrevia(r);
+      this.pintarPrevia(r); this.revisarPapel(g);
       $("#pi-hojas").previousElementSibling.textContent = r.poster ? "TU PÓSTER" : "ASÍ SALDRÁN";
       if (r.poster) $("#pi-hojas").innerHTML = this.pintarPoster(r.poster); else
       $("#pi-hojas").innerHTML = r.miniaturas.map((u, i) => `<div class="pi-hoja" style="animation-delay:${i * 45}ms"><img src="${u}"></div>`).join("")
@@ -1004,6 +1004,18 @@ const Impresion = {
     caja.querySelectorAll(".pi-tj").forEach(b => b.onclick = () => {
       if (sel.value === b.dataset.n) return;
       sel.value = b.dataset.n; sel.dispatchEvent(new Event("change")); this.tarjetasImp(); });
+  },
+  /* 11.6: ¿la impresora tiene ese papel? Se dice antes de imprimir */
+  async revisarPapel(g) {
+    const caja = $("#pi-papel-av"), o = this.leer(), corto = p => p.split(" (")[0];
+    let l = []; try { l = await api().revisar_papel(o); } catch (e) { /* nada */ }
+    if (g !== this.gen || !this.abierto) return;
+    const mal = l.find(x => x.estado === "no"), x = mal || l[0];
+    caja.hidden = !x || (!mal && /^Carta/.test(o.papel)); caja.classList.toggle("mal", !!mal);
+    if (caja.hidden) return;
+    caja.innerHTML = mal ? `«${esc(mal.impresora)}» no tiene ${esc(corto(o.papel))}: puede salir reducido o cortado.${mal.otro ? ` <button class="link" id="pi-otro-papel">Usar ${esc(corto(mal.otro))}</button>` : ""}`
+      : `✓ La impresora usará ${x.nombre ? `«${esc(x.nombre)}»` : esc(corto(o.papel))}. Pon hojas de ese tamaño en la bandeja.`;
+    if ($("#pi-otro-papel")) $("#pi-otro-papel").onclick = () => { $("#pi-papel").value = mal.otro; $("#pi-papel").dispatchEvent(new Event("change")); };
   },
   /* 11.4: vista previa grande de cómo va a salir */
   pintarPrevia(r) {

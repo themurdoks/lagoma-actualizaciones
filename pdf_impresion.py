@@ -8,6 +8,7 @@ escala de grises, dúplex automático o manual.
 import math
 import os
 import sys
+import time
 import pymupdf
 
 # Tamaños de papel en puntos (1 pt = 1/72 pulgada) y su código DMPAPER de Windows
@@ -922,6 +923,115 @@ DM_ORIENTATION, DM_PAPERSIZE, DM_COPIES, DM_COLOR, DM_DUPLEX = 0x1, 0x2, 0x100, 
 DM_OUT_BUFFER, DM_IN_PROMPT, DM_IN_BUFFER = 2, 4, 8
 
 
+DM_PAPERLENGTH, DM_PAPERWIDTH, DM_FORMNAME, PAPEL_USUARIO = 0x4, 0x8, 0x10000, 256
+
+
+def _decimas(papel):
+    """Ancho y alto del papel en décimas de milímetro (como los da Windows), o None («Igual que el documento»)."""
+    pts = PAPELES[papel][0]
+    return tuple(round(v * 254 / 72) for v in pts) if pts else None
+
+
+def medidas_de(impresora):
+    """11.6: [(código, ancho, alto, nombre)] de los papeles del controlador, en décimas de mm ([] si no se sabe)."""
+    t, lista = _MEDIDAS.get(impresora, (0, None))
+    if lista is not None and time.time() - t < 120:
+        return lista
+    lista = []
+    try:
+        import win32print
+        h = win32print.OpenPrinter(impresora)
+        try:
+            puerto = win32print.GetPrinter(h, 2)["pPortName"]
+        finally:
+            win32print.ClosePrinter(h)
+        cods, tams, noms = (win32print.DeviceCapabilities(impresora, puerto, c) for c in (2, 3, 16))
+        lista = [(int(c), int(t["x"]), int(t["y"]), str(n).strip()) for c, t, n in zip(cods, tams, noms)]
+    except Exception:
+        lista = []
+    _MEDIDAS[impresora] = (time.time(), lista)
+    return lista
+
+
+_MEDIDAS = {}
+
+
+def buscar_papel(medidas, papel, actual=None):
+    """El papel de la impresora que mide lo mismo que el elegido (±2.5 mm). Gana el que ya esté puesto en
+    «Propiedades» (p. ej. «Carta sin bordes»), luego el código normal de Windows y luego la medida más cercana."""
+    quiero = _decimas(papel)
+    if not quiero:
+        return None
+    fijo, halladas = PAPELES[papel][1], []
+    for m in medidas:
+        dif = max(abs(m[1] - quiero[0]), abs(m[2] - quiero[1]))
+        if dif <= 25 and m[0] != PAPEL_USUARIO:
+            halladas.append((0 if m[0] == actual else 1 if m[0] == fijo else 2, dif, m))
+    return min(halladas, key=lambda x: x[:2])[2] if halladas else None
+
+
+def _poner_papel(dm, impresora, papel):
+    """11.6: pide el papel por su medida, para que «Oficio México» también sea automático."""
+    quiero, codigo = _decimas(papel), PAPELES[papel][1]
+    if not quiero:
+        return
+    medidas = medidas_de(impresora)
+    m = buscar_papel(medidas, papel, dm.PaperSize if dm.Fields & DM_PAPERSIZE else None)
+    if m:
+        codigo = m[0]
+    elif medidas:
+        if es_etiquetas(impresora):
+            return                                  # 10.3: la de etiquetas se queda con su papel
+        if _REVISADOS.get((impresora, papel)) is False:
+            return                                  # ya se comprobó que no acepta esa medida: se queda con el suyo
+        codigo = PAPEL_USUARIO                      # no lo tiene en su lista: se le pide la medida exacta
+    elif not codigo or es_etiquetas(impresora):
+        return
+    dm.Fields &= ~(DM_PAPERLENGTH | DM_PAPERWIDTH | DM_FORMNAME)
+    if codigo == PAPEL_USUARIO:
+        dm.PaperWidth, dm.PaperLength = quiero
+        dm.Fields |= DM_PAPERLENGTH | DM_PAPERWIDTH
+    dm.PaperSize = codigo if codigo < 32768 else codigo - 65536
+    dm.Fields |= DM_PAPERSIZE
+
+
+def revisar_papel(impresora, papel, devmode=None):
+    """11.6: ¿la impresora va a usar de verdad ese papel? dict con estado:
+    ok (lo tiene) | medida (acepta la medida exacta) | no (saldría en otro) — o None si no se puede saber."""
+    quiero = _decimas(papel)
+    medidas = medidas_de(impresora) if quiero and impresora else []
+    if not medidas or es_etiquetas(impresora):
+        return None
+    m = buscar_papel(medidas, papel, devmode.PaperSize if devmode is not None else None)
+    if m:
+        return {"estado": "ok", "nombre": m[3]}
+    clave = (impresora, papel)
+    if clave not in _REVISADOS:
+        real = None
+        try:
+            import win32gui
+            import win32print
+            op = Opciones()
+            op.papel = papel
+            hdc = win32gui.CreateDC("WINSPOOL", impresora, _devmode(impresora, op, False))
+            try:
+                real = [win32print.GetDeviceCaps(hdc, a) * 254 / max(1, win32print.GetDeviceCaps(hdc, b))
+                        for a, b in ((110, 88), (111, 90))]          # tamaño físico y puntos por pulgada
+            finally:
+                win32gui.DeleteDC(hdc)
+        except Exception:
+            return None                             # no contestó: mejor no alarmar
+        _REVISADOS[clave] = all(abs(r - q) <= 40 for r, q in zip(real, quiero))
+    if _REVISADOS[clave]:
+        return {"estado": "medida", "nombre": ""}
+    otro = next((p for p in PAPELES if p != papel and _decimas(p) and buscar_papel(medidas, p)
+                 and 0 <= _decimas(p)[0] - quiero[0] <= 40 and 0 <= _decimas(p)[1] - quiero[1] <= 250), None)
+    return {"estado": "no", "nombre": "", "otro": otro}
+
+
+_REVISADOS = {}
+
+
 def _devmode(impresora, op, horizontal, base=None, gris=None):
     import win32print
     h = win32print.OpenPrinter(impresora)
@@ -929,12 +1039,7 @@ def _devmode(impresora, op, horizontal, base=None, gris=None):
         dm = base or win32print.GetPrinter(h, 2)["pDevMode"]
         dm.Orientation = 2 if horizontal else 1
         dm.Fields |= DM_ORIENTATION
-        codigo = PAPELES[op.papel][1]
-        aceptados = papeles_de(impresora)
-        # 10.3: no se le fuerza Carta a una impresora que no la tiene (p. ej. la de etiquetas): se deja su papel
-        if codigo and (aceptados is None or codigo in aceptados) and not (es_etiquetas(impresora) and aceptados is None):
-            dm.PaperSize = codigo
-            dm.Fields |= DM_PAPERSIZE
+        _poner_papel(dm, impresora, op.papel)
         dm.Copies = 1
         dm.Fields |= DM_COPIES
         gris = op.grises if gris is None else gris

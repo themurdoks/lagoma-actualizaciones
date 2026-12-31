@@ -1515,8 +1515,8 @@ class Api:
             pred = normales[0]
         color = guardado.get("color") or {"Todo en blanco y negro": "bn",
                                           "Automático (detectar páginas a color)": "auto"}.get(cfg.get("color_pred"), "color")
-        papel = guardado.get("papel") if guardado.get("papel") in imp.PAPELES else (
-            cfg.get("papel_pred") if cfg.get("papel_pred") in imp.PAPELES else "Carta (21.6 × 27.9 cm)")
+        # 11.6: siempre abre en el papel predeterminado (antes se quedaba el último usado, p. ej. oficio)
+        papel = cfg.get("papel_pred") if cfg.get("papel_pred") in imp.PAPELES else "Carta (21.6 × 27.9 cm)"
         return {"directa": directa, "impresoras": nombres, "pred": pred,
                 "solo_bn": [n for n in nombres if imp.solo_bn(n)],
                 "etiquetas": [n for n in nombres if imp.es_etiquetas(n)],
@@ -1524,6 +1524,7 @@ class Api:
                 "papeles": list(imp.PAPELES), "papel": papel, "color": color,
                 "lados": guardado.get("lados", "no"),
                 "bn_pred": cfg.get("impresora_bn_pred") if cfg.get("impresora_bn_pred") in nombres else "",
+                "reparto": [n for n in cfg.get("impresoras_reparto") or [] if n in nombres][:4],
                 "cerrar": cfg.get("cerrar_al_imprimir", True) is not False, "sonido": bool(cfg.get("sonido_imprimir"))}
 
     def _opciones(self, d, o):
@@ -1647,6 +1648,21 @@ class Api:
         hojas = (-(-n // 2) if op.duplex != "no" else n) * op.copias
         return {"resumen": texto, "caras": n, "hojas": hojas, "miniaturas": minis, "mas": max(0, n - 8),
                 "poster": poster, "duplex": op.duplex}
+
+    def revisar_papel(self, o):
+        """11.6: avisa antes de imprimir si a la impresora (o a la de blanco y negro) le falta el papel elegido."""
+        import pdf_impresion as imp
+        papel, res = o.get("papel"), []
+        if papel not in imp.PAPELES:
+            return res
+        for n in dict.fromkeys(o.get("impresoras") or [o.get("impresora"), o.get("impresora_bn")]):
+            try:
+                r = imp.revisar_papel(n, papel, self._devmodes.get(n)) if n else None
+            except Exception:
+                r = None
+            if r:
+                res.append(dict(r, impresora=n))
+        return res
 
     def imprimir(self, i, o):
         """Manda a la impresora en otro hilo; avisa a la página con Impresion.avance / .fin / .voltear."""
@@ -1834,7 +1850,7 @@ class Api:
     CONFIG_WEB = {
         "web_tema": ("auto", "claro", "oscuro", "hora"), "web_acento": ("morado", "azul", "verde", "naranja", "rosa"), "web_fondo_visor": ("crema", "claro", "gris", "oscuro"), "temporada": bool, "mica": bool, "web_animaciones": bool, "web_cristal": bool,
         "modo_discreto": bool, "pantalla_bienvenida": bool, "impresora_pred": str, "sensibilidad_color": ("detalles", "cualquiera"),
-        "papel_pred": str, "color_pred": ("Todo a color", "Todo en blanco y negro", "Automático (detectar páginas a color)"),
+        "impresoras_reparto": list, "papel_pred": str, "color_pred": ("Todo a color", "Todo en blanco y negro", "Automático (detectar páginas a color)"),
         "calidad_pred": ("Borrador (150 ppp)", "Normal (300 ppp)", "Alta (600 ppp)"), "margen_pred": int,
         "numerar_pred": bool, "conv_papel": ("Carta", "Oficio", "A4", "Tamaño de la imagen"),
         "web_letra": ("normal", "grande", "muy_grande"), "web_contraste": bool, "web_compacto": bool, "web_novedades": str,

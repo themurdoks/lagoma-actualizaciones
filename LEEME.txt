@@ -1,4 +1,14 @@
-LECTOR PDF LA GOMA — versión 11.5.1 (para la papelería)
+LECTOR PDF LA GOMA — versión 11.6 (para la papelería)
+NOVEDADES 11.6
+  • Oficio México (21.6 × 34 cm) ya es automático: el programa busca esa medida entre los papeles de cada
+    impresora y la elige sola, sin entrar a «Propiedades de la impresora».
+  • Si la impresora no tiene el papel elegido, avisa antes de imprimir y propone uno donde sí quepa.
+  • Si en «Propiedades» elegiste una variante del mismo tamaño (por ejemplo, Carta sin bordes), se respeta.
+  • El papel siempre abre en tu predeterminado (Carta, o el que elijas en Configuración › Impresión). Si lo
+    cambias al imprimir, es solo por esa vez; antes se quedaba el último usado.
+  • Imprimir varios: reparte entre 2, 3 o 4 impresoras a la vez, con lo que le toca a cada una. Con un clic en
+    la etiqueta de color de un archivo lo mandas a otra. El papel ya está a la vista.
+
 NOVEDADES 11.5.1
   • Corrección: «Propiedades de la impresora…» ya no deja el programa en «No responde». La ventana de la
     impresora ahora corre aparte: si tarda o se traba, el programa sigue funcionando.

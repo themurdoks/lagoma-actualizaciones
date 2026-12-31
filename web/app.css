@@ -1281,3 +1281,14 @@ html.ligero[data-acento]:not([data-acento="morado"]) body .btn.rojo{background:v
 :root[data-letra="grande"] .es-config .es-cuerpo,:root[data-letra="muy_grande"] .es-config .es-cuerpo{grid-template-columns:calc(300px * var(--zl)) minmax(0,1fr)}
 :root[data-contraste] .seg .sel{outline:2px solid var(--tinta);outline-offset:-2px}
 :root:not([data-tema="oscuro"]) .guirnalda [fill="#FFFFFF"]{stroke:rgba(30,42,74,.28);stroke-width:1}
+
+/* 11.6: aviso del papel */
+.pi-papel-av{font-size:13px;line-height:1.45;margin-top:10px;padding:9px 12px;border-radius:11px;color:#1B7348;background:rgba(19,151,106,.1)}
+.pi-papel-av.mal{color:#9A4312;background:rgba(224,120,40,.14);font-weight:600}
+:root[data-tema="oscuro"] .pi-papel-av{color:#6FE0AC}:root[data-tema="oscuro"] .pi-papel-av.mal{color:#FFBE94}
+.pi-papel-av .link{padding:0 2px;text-decoration:underline}
+/* 11.6: imprimir varios con hasta 4 impresoras y el papel a la vista */
+.v-dest{border:0;color:#fff;cursor:pointer;max-width:120px;overflow:hidden;text-overflow:ellipsis;font-size:11px;padding:3px 8px}.v-dest:hover{filter:brightness(1.12)}
+.v-imps{margin-bottom:0}.pi-impresora[hidden]{display:none}
+.v-et-papel{display:flex;justify-content:space-between;align-items:center;min-height:20px}.v-et-papel .link{font-size:12.5px;padding:0;text-transform:none;letter-spacing:0}
+.v-mas summary{outline:none;border-radius:10px}
