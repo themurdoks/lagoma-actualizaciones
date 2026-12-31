@@ -1,4 +1,11 @@
-LECTOR PDF LA GOMA — versión 11.6 (para la papelería)
+LECTOR PDF LA GOMA — versión 11.6.1 (para la papelería)
+NOVEDADES 11.6.1
+  • Estado de la impresión (arriba a la derecha) más limpio: mientras imprime, un aro delgado con «2 de 5»;
+    al terminar, solo la impresora en gris con un puntito verde, y a los 5 minutos se esconde.
+  • Si algo falla o hay que voltear hojas, se queda a la vista con texto hasta que lo revises.
+  • «Reimprimir lo último» también está en el menú «⋯».
+  • Corrección: el dibujo de la impresora salía volteado y encimado en el aro.
+
 NOVEDADES 11.6
   • Oficio México (21.6 × 34 cm) ya es automático: el programa busca esa medida entre los papeles de cada
     impresora y la elige sola, sin entrar a «Propiedades de la impresora».

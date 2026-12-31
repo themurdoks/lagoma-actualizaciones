@@ -73,9 +73,9 @@ const Fila = {
     if ($("#fila")) return;
     const b = document.createElement("button"); b.id = "fila"; b.className = "fila"; b.hidden = true;
     b.setAttribute("aria-label", "Fila de impresión"); b.title = "Fila de impresión";
-    b.innerHTML = `<span class="fila-anillo"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" class="fa-fondo"/><circle cx="18" cy="18" r="15" class="fa-va" id="fila-va"/></svg>${icono("impresora", 16)}</span><span class="fila-txt" id="fila-txt"></span>`;
+    b.innerHTML = `<span class="fila-anillo"><svg class="fa-aro" viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" class="fa-fondo"/><circle cx="18" cy="18" r="15" class="fa-va" id="fila-va"/></svg>${icono("impresora", 18)}<i class="fila-punto"></i></span><span class="fila-txt" id="fila-txt"></span>`;
     $("#btn-guardar").before(b);
-    b.onclick = e => { e.stopPropagation(); this.menu(); };
+    b.onclick = e => { e.stopPropagation(); const t = this.trabajos[0]; this.menu(); if (t && t.estado === "error") { t.visto = true; this.fin_ = Date.now(); this.calmar(); this.pintar(); } };
     document.addEventListener("click", e => { const m = $("#fila-menu"); if (m && !m.contains(e.target)) m.remove(); });
   },
   empezar(nombre, hojas) {
@@ -87,36 +87,47 @@ const Fila = {
   fin(ok, dato) {
     const t = this.actual; if (!t) return;
     t.estado = ok ? "listo" : "error"; t.error = ok ? "" : dato; if (ok) t.k = t.tot;
-    this.pintar(); this.actual = null;
+    this.fin_ = Date.now(); this.pintar(); this.actual = null; this.calmar();
     if (this.reimpresion) { aviso(ok ? `✓ Se volvió a mandar: ${t.nombre}` : `No se pudo imprimir: ${dato}`, 4000); this.reimpresion = false; }
-    clearTimeout(this._t); this._t = setTimeout(() => this.pintar(), 6000);
   },
+  /* 11.6.1: al terminar queda solo la impresora con su puntito, y a los 5 minutos se esconde
+     (un error o «voltea las hojas» se queda a la vista hasta que lo revisas) */
+  SECO: 5000, ESCONDE: 300000,
+  calmar() { clearTimeout(this._t); clearTimeout(this._t2);
+    this._t = setTimeout(() => this.pintar(), this.SECO + 50); this._t2 = setTimeout(() => this.pintar(), this.ESCONDE + 50); },
   pintar(nuevo) {
-    const b = $("#fila"); if (!b) return; b.hidden = !this.trabajos.length;
-    const t = this.trabajos[0], va = $("#fila-va"), largo = 2 * Math.PI * 15;
-    const reciente = t && (t.estado !== "listo" || !this._t || this.actual === t);
+    const b = $("#fila"); if (!b) return;
+    const t = this.trabajos[0], va = $("#fila-va"), largo = 2 * Math.PI * 15.5, pasado = Date.now() - (this.fin_ || 0);
+    const acabo = !!t && (t.estado === "listo" || (t.estado === "error" && t.visto));
+    b.hidden = !t || (acabo && pasado > this.ESCONDE && !$("#fila-menu"));
     let txt = "", frac = 0;
-    if (t && t.estado === "mandando") { frac = t.tot ? t.k / t.tot : .05; txt = t.tot ? `Imprimiendo ${t.k}/${t.tot}` : "Preparando…"; }
-    else if (t && t.estado === "voltear") { frac = 1; txt = "Voltea las hojas"; }
-    else if (t && t.estado === "error") { frac = 1; txt = "Falló"; }
-    else if (t) { frac = 1; txt = "Listo"; }
+    if (t && t.estado === "mandando") { frac = t.tot ? Math.max(.04, t.k / t.tot) : .06; txt = t.tot ? `${t.k} de ${t.tot}` : "Preparando…"; }
+    else if (t && t.estado === "voltear") txt = "Voltea las hojas";
+    else if (t && t.estado === "error") txt = "No se imprimió";
+    else if (t) txt = "Listo";
     va.style.strokeDasharray = `${largo}`; va.style.strokeDashoffset = `${largo * (1 - frac)}`;
     b.dataset.estado = t ? t.estado : "";
-    if (t && t.estado === "listo" && !this._fin) this._fin = Date.now();
-    if (t && t.estado !== "listo") this._fin = 0;
-    const corto = t && t.estado === "listo" && Date.now() - this._fin > 5800;
-    b.classList.toggle("corto", !!corto);
+    const corto = acabo && (t.estado === "error" || pasado > this.SECO);
+    b.classList.toggle("corto", corto);
     $("#fila-txt").textContent = corto ? "" : txt;
-    b.setAttribute("aria-label", `Fila de impresión: ${txt}`);
+    const largoTxt = !t ? "" : t.estado === "mandando" ? `Imprimiendo ${t.nombre}: ${txt}` : t.estado === "listo" ? `Se imprimió ${t.nombre}` : `${txt}: ${t.nombre}`;
+    b.title = largoTxt; b.setAttribute("aria-label", `Fila de impresión. ${largoTxt}`);
     if (nuevo) { b.classList.remove("entra"); void b.offsetWidth; b.classList.add("entra"); }
     if ($("#fila-menu")) this.menu(true);
+  },
+  async reimprimir() {
+    if (this.actual) { aviso("Espera a que termine lo que se está imprimiendo", 3000); return; }
+    const r = await api().reimprimir(); if (r.error) { aviso(r.error, 3500); return; }
+    this.reimpresion = true; this.empezar(r.nombre, r.hojas);
+    if (r.varios) { FilaVarios.tot = r.varios; FilaVarios.hechos = 0; this.avance(0, r.varios); }
+    aviso(`Mandando otra vez: ${r.nombre}`);
   },
   async menu(refrescar) {
     let m = $("#fila-menu");
     if (m && !refrescar) { m.remove(); return; }
     const u = await api().ultima_impresion();
     if (!m) { m = document.createElement("div"); m.id = "fila-menu"; m.className = "menu vidrio fila-menu"; document.body.appendChild(m);
-      const r = $("#fila").getBoundingClientRect(); m.style.left = `${Math.max(12, r.left + r.width / 2 - 170)}px`; m.style.top = `${r.bottom + 8}px`;
+      const r = $("#fila").getBoundingClientRect(); m.style.left = `${Math.max(12, Math.min(innerWidth - m.offsetWidth - 16, r.left + r.width / 2 - 170))}px`; m.style.top = `${r.bottom + 8}px`;
       m.onclick = e => e.stopPropagation(); }
     const est = { mandando: "Mandando…", voltear: "Esperando que voltees las hojas", listo: "Listo", error: "No se pudo" };
     m.innerHTML = `<div class="fm-tit">${icono("impresora", 16)} Fila de impresión</div>
@@ -125,12 +136,7 @@ const Fila = {
       ${this.trabajos[0] && this.trabajos[0].estado === "voltear" && this.reimpresion ? '<button class="btn rojo fm-btn" id="fm-rev">Imprimir los reversos</button>' : ""}
       <button class="btn suave-barra fm-btn" id="fm-reimp" ${u && !this.actual ? "" : "disabled"}><span class="fm-l">${icono("girar_der", 16)} Reimprimir lo último</span>${u ? `<small>${esc(u.nombre)}${u.hojas ? ` · ${u.hojas} hoja${u.hojas === 1 ? "" : "s"}` : ""}</small>` : ""}</button>`;
     const re = $("#fm-reimp");
-    if (re) re.onclick = async () => {
-      const r = await api().reimprimir(); if (r.error) { aviso(r.error, 3500); return; }
-      this.reimpresion = true; this.empezar(r.nombre, r.hojas);
-      if (r.varios) { FilaVarios.tot = r.varios; FilaVarios.hechos = 0; this.avance(0, r.varios); }
-      aviso(`Mandando otra vez: ${r.nombre}`);
-    };
+    if (re) re.onclick = () => this.reimprimir();
     const rv = $("#fm-rev");
     if (rv) rv.onclick = async () => { const r = await api().reimprimir_reversos(); if (r.error) { aviso(r.error); return; }
       this.actual = this.trabajos[0]; this.actual.estado = "mandando"; this.actual.k = 0; this.pintar(); };

@@ -220,8 +220,9 @@ document.addEventListener("keydown", e => { if (e.key === "F1") { e.preventDefau
     const m = $("#menu-mas"); if (m.hidden) return;
     m.insertAdjacentHTML("beforeend", `<button data-b="guia">Guía rápida <kbd style="float:right">F1</kbd></button>
       ${DATOS && DATOS.residente ? '<button data-b="salir">Salir del todo (no dejar lista)</button>' : ""}`);
+    if (Fila.trabajos.length && !Fila.actual) m.querySelector('[data-a="historial"]').insertAdjacentHTML("afterend", '<button data-b="reimp">Reimprimir lo último</button>');     // 11.6.1
     m.querySelectorAll("[data-b]").forEach(b => b.onclick = () => { m.hidden = true;
-      if (b.dataset.b === "guia") Estudio.abrir("guia"); else api().salir_del_todo(); });
+      if (b.dataset.b === "reimp") Fila.reimprimir(); else if (b.dataset.b === "guia") Estudio.abrir("guia"); else api().salir_del_todo(); });
   };
 })();
 

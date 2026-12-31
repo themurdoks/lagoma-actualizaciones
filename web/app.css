@@ -652,16 +652,24 @@ body:not(:has(#visor.activa)) .form-barra{opacity:0;pointer-events:none}
 .dlg-ilus{display:flex;justify-content:center;margin:-6px 0 6px}
 
 /* fila de impresión */
-.fila{display:flex;align-items:center;gap:8px;height:40px;padding:0 14px 0 6px;border-radius:999px;background:rgba(var(--m-rgb),.1);color:var(--morado);font:700 13px Archivo;white-space:nowrap;transition:padding .35s,background .3s,color .3s}
-.fila.entra{animation:fila-entra .5s cubic-bezier(.2,1.4,.4,1)}
-.fila.corto{padding:0 6px}
-.fila-anillo{position:relative;width:30px;height:30px;display:grid;place-items:center}
-.fila-anillo svg{position:absolute;inset:0;rotate:-90deg}
-.fila-anillo circle{fill:none;stroke-width:3}.fa-fondo{stroke:rgba(var(--m-rgb),.18)}.fa-va{stroke:currentColor;stroke-linecap:round;transition:stroke-dashoffset .45s cubic-bezier(.2,.9,.3,1)}
-.fila[data-estado="mandando"] .fila-anillo>.ic{animation:fila-late 1.1s ease-in-out infinite}
-.fila[data-estado="listo"]{background:rgba(47,168,107,.13);color:#1E8F5A}
-.fila[data-estado="error"]{background:rgba(232,80,91,.13);color:var(--rojo)}
-.fila[data-estado="voltear"]{background:rgba(240,166,58,.16);color:#B36B00}
+/* 11.6.1: aro delgado solo mientras imprime; al terminar, la impresora en gris con un puntito */
+.fila{display:flex;align-items:center;gap:8px;height:38px;padding:0 14px 0 4px;border-radius:999px;background:rgba(var(--m-rgb),.1);color:var(--morado);font:600 13px Archivo;font-variant-numeric:tabular-nums;white-space:nowrap;transition:background .3s,color .3s}
+.fila[hidden]{display:none}
+.fila.entra{animation:fila-entra .35s ease-out}
+.fila-anillo{position:relative;width:30px;height:30px;display:grid;place-items:center;flex:none}
+.fila-anillo .ic{width:16px;height:16px}
+.fa-aro{position:absolute;inset:0;width:30px;height:30px;rotate:-90deg;opacity:0;transition:opacity .25s}
+.fa-aro circle{fill:none;stroke-width:2.4;r:15.5px}.fa-fondo{stroke:rgba(var(--m-rgb),.2)}.fa-va{stroke:currentColor;stroke-linecap:round;transition:stroke-dashoffset .45s cubic-bezier(.2,.9,.3,1)}
+.fila[data-estado="mandando"] .fa-aro{opacity:1}
+.fila-punto{position:absolute;right:1px;bottom:1px;width:9px;height:9px;border-radius:50%;background:#1E9A63;box-shadow:0 0 0 2px var(--carta);display:none}
+.fila[data-estado="listo"]{background:rgba(30,154,99,.12);color:#1B7348}
+.fila[data-estado="error"]{background:rgba(209,63,75,.12);color:#B92F3B}
+.fila[data-estado="voltear"]{background:rgba(224,140,40,.16);color:#8F4F00}
+:root[data-tema="oscuro"] .fila[data-estado="listo"]{color:#6FE0AC}:root[data-tema="oscuro"] .fila[data-estado="error"]{color:#FF9BA3}:root[data-tema="oscuro"] .fila[data-estado="voltear"]{color:#FFC37A}
+.fila.corto,:root[data-tema="oscuro"] .fila.corto{width:38px;padding:0;gap:0;justify-content:center;border-radius:12px;background:transparent!important;color:var(--tinta2)!important}
+.fila.corto:hover{background:color-mix(in srgb,var(--tinta) 6%,transparent)!important}
+.fila.corto .ic{width:20px;height:20px}.fila.corto .fila-punto{display:block}.fila.corto .fila-txt{display:none}
+.fila.corto[data-estado="error"] .fila-punto{background:#D13F4B}
 @keyframes fila-entra{from{transform:scale(.4);opacity:0}}
 @keyframes fila-late{50%{transform:translateY(-1.5px)}}
 .fila-menu{width:340px;right:auto}
@@ -742,7 +750,7 @@ html.cristal #inicio{padding-top:calc(50px + var(--bh) * var(--zl))}
 :root[data-compacto] .pest{padding:5px 8px 5px 11px;font-size:12.5px}
 :root[data-compacto] .barra .btn{padding:7px 13px;font-size:13px}
 :root[data-compacto] .buscar{height:34px}
-:root[data-compacto] .fila{height:32px}
+:root[data-compacto] .fila{height:32px}:root[data-compacto] .fila.corto{width:32px}
 :root[data-compacto] .mini{width:70px}
 :root[data-compacto] .miniaturas{gap:2px;padding:10px 0}
 :root[data-compacto] .hojas{gap:12px;padding-left:16px;padding-right:16px}
@@ -973,7 +981,7 @@ body.sin-anim *,body.sin-anim *::before,body.sin-anim *::after,html.ligero body 
   animation-duration:0s!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:0s!important;transition-delay:0s!important}
 body.sin-anim .v-estado.mandando,html.ligero body .v-estado.mandando{animation-duration:.8s!important;animation-iteration-count:infinite!important}
 body.sin-anim .pi-boton.enviando .pi-relleno,html.ligero body .pi-boton.enviando .pi-relleno{animation-duration:.8s!important;animation-iteration-count:infinite!important}
-body.sin-anim .fila[data-estado="mandando"] .fila-anillo>.ic,html.ligero body .fila[data-estado="mandando"] .fila-anillo>.ic{animation-duration:1.1s!important;animation-iteration-count:infinite!important}
+
 body.sin-anim .f-foto.cargando::after,body.sin-anim .cr-lado.cargando .cr-foto::after,html.ligero body .f-foto.cargando::after,html.ligero body .cr-lado.cargando .cr-foto::after{animation-duration:1.2s!important;animation-iteration-count:infinite!important}
 
 /* --- 10.7.2: los mismos textos legibles también en el modo completo --- */
