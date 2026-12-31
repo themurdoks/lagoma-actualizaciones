@@ -1327,3 +1327,7 @@ html.ligero[data-acento]:not([data-acento="morado"]) body .btn.rojo{background:v
 :root[data-tema="oscuro"] .tn.mucha .tn-cab i{color:#FFC36B}:root[data-tema="oscuro"] .tn-res.ok,:root[data-tema="oscuro"] .v-tn.ok{color:#6FE0AC}
 :root[data-tema="oscuro"] .v-tn{color:#FFC980}
 .v-cuerpo #v-tinta{margin-top:16px}
+/* 11.9: versión nueva disponible */
+.btn-act{flex:none;display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 13px 0 10px;border-radius:11px;font:700 13px Archivo;color:var(--morado);background:rgba(var(--m-rgb),.13);white-space:nowrap}
+.btn-act:hover{background:rgba(var(--m-rgb),.22)}
+@media (max-width:1000px){.btn-act{padding:0 9px}.btn-act span{display:none}}

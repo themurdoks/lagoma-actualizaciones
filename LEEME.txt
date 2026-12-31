@@ -1,4 +1,10 @@
-LECTOR PDF LA GOMA — versión 11.8 (para la papelería)
+LECTOR PDF LA GOMA — versión 11.9 (para la papelería)
+NOVEDADES 11.9
+  • AVISO DE VERSIÓN NUEVA: ahora revisa al abrir, cada media hora y al volver a la ventana (antes solo una vez,
+    al abrir). Si dejas el programa abierto todo el día, también te avisa.
+  • El botón «Actualizar» se queda arriba hasta que la instales, aunque le des «Después».
+  • Si no hay internet lo dice y vuelve a intentar solo (antes decía «Tienes la más nueva»).
+
 NOVEDADES 11.8
   • TINTA: Imprimir avisa si una hoja gasta mucha tinta, con el porcentaje cubierto y a cuántas hojas de texto
     equivale. «Rebajar» aclara fotos y colores fuertes (el texto normal no cambia) y se ve en la vista previa.

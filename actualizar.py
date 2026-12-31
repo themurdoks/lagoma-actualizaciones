@@ -112,7 +112,7 @@ ASSET_ZIP = "Lector-PDF-La-Goma.zip"   # 10.7.2: la carpeta del programa, sin .e
 API_LISTA = f"https://api.github.com/repos/{REPO}/releases?per_page=30"
 
 
-def buscar_github(version_actual, ignorar=()):
+def buscar_github(version_actual, ignorar=(), avisar_fallo=False):
     """dict con version, url, bytes, sha256, notas — o None (sin internet, sin versión nueva…).
     El repositorio también publica otros programas (punto de venta, app del celular): solo cuentan las
     versiones con etiqueta vX.Y[.Z] que traen «Lector-PDF-La-Goma.exe». No se usa «la más reciente»
@@ -122,6 +122,8 @@ def buscar_github(version_actual, ignorar=()):
         with _pedir(API_LISTA) as r:
             lista = json.load(r)
     except Exception:
+        if avisar_fallo:                  # 11.9: «no se pudo revisar» no es lo mismo que «tienes la más nueva»
+            raise
         return None
     mejor = None
     for datos in lista if isinstance(lista, list) else []:

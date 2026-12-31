@@ -238,10 +238,10 @@ document.addEventListener("keydown", e => { if (e.key === "F1") { e.preventDefau
       ${this.fila("Visor de PDF predeterminado", "Que los PDF se abran con La Goma al darles doble clic", '<button class="btn suave-barra" id="cf-pred">Elegir en Windows…</button>')}
       ${this.fila("Buscar hojas en blanco al abrir", "Avisa si un PDF trae páginas vacías", `<label class="sw" style="margin:0"><input type="checkbox" id="cf-blancas" ${c.no_buscar_blancas ? "" : "checked"}><span class="sw-p"></span></label>`)}
       <h3 class="tit" style="margin-top:26px">Actualizaciones</h3>
-      ${this.fila("Buscar al abrir", "Revisa en GitHub si hay una versión publicada más nueva", this.sw("web_buscar_actualizaciones"))}
+      ${this.fila("Avisarme cuando haya versión nueva", "Revisa al abrir y cada media hora mientras el programa está abierto", this.sw("web_buscar_actualizaciones"))}
       <div class="cf-act" id="cf-act"><button class="btn suave-barra" id="cf-buscar-act">Buscar ahora</button><span id="cf-act-txt"></span></div>
       ${r.instalado ? this.fila("Desinstalar", "Quita el programa de este equipo (tus documentos no se tocan)", '<button class="btn suave-barra" id="cf-desinst" style="color:var(--rojo)">Desinstalar…</button>') : ""}`);
-    cont.querySelectorAll("input[data-k]").forEach(i => i.onchange = () => { this.poner(i.dataset.k, i.checked); if (i.dataset.k === "web_residente") DATOS.residente = i.checked; });
+    cont.querySelectorAll("input[data-k]").forEach(i => i.onchange = () => { this.poner(i.dataset.k, i.checked); if (i.dataset.k === "web_residente") DATOS.residente = i.checked; if (i.dataset.k === "web_buscar_actualizaciones") DATOS.buscar_act = i.checked; });
     $("#cf-blancas").onchange = e => { this.poner("no_buscar_blancas", !e.target.checked); DATOS.no_buscar_blancas = !e.target.checked; };
     $("#cf-pred").onclick = () => { api().visor_predeterminado(); aviso("En Windows: busca «.pdf» y elige «Lector PDF La Goma»", 5000); };
     $("#cf-buscar-act").onclick = () => Actualizacion.buscar(true);
@@ -252,17 +252,42 @@ document.addEventListener("keydown", e => { if (e.key === "F1") { e.preventDefau
 })();
 
 /* ------------------------------------------------------------------ actualizaciones (GitHub) */
+/* 11.9: busca al abrir, cada 30 min y al volver a la ventana; el botón «Actualizar» se queda arriba hasta instalarla */
 const Actualizacion = {
+  info: null, ultima: 0, CADA: 30 * 60000, avisada: "", _t: null, _b: false,
+  empezar() { this.programar(20000);
+    const volver = () => { if (!document.hidden && Date.now() - this.ultima > 10 * 60000) this.programar(3000); };
+    window.addEventListener("focus", volver); document.addEventListener("visibilitychange", volver); },
+  programar(ms) { clearTimeout(this._t); this._t = setTimeout(async () => {
+    const bien = !DATOS || DATOS.buscar_act === false || await this.buscar(false); this.programar(bien ? this.CADA : 3 * 60000); }, ms); },
   async buscar(aMano) {
+    if (this._b) return true; this._b = true;
     const t = $("#cf-act-txt"); if (t) t.textContent = "Buscando…";
-    let info = null; try { info = await api().buscar_actualizacion(); } catch (e) { info = null; }
-    if (!info) { if (t) t.textContent = "Tienes la más nueva ✓"; if (aMano && !t) aviso("Tienes la versión más nueva ✓"); return; }
+    let info; try { info = await api().buscar_actualizacion(); } catch (e) { info = { fallo: true }; }
+    this._b = false;
+    if (info && info.fallo) { if (t) t.textContent = "No se pudo revisar: checa tu internet e intenta otra vez"; if (aMano && !t) aviso("No se pudo revisar si hay versión nueva: checa tu internet", 4500); return false; }
+    this.ultima = Date.now();
+    if (!info) { if (t) t.textContent = "Tienes la más nueva ✓"; if (aMano && !t) aviso("Tienes la versión más nueva ✓"); return true; }
     if (t) t.textContent = `Hay una versión nueva: ${info.version}`;
+    this.info = info; this.boton();
+    if (aMano) this.ofrecer(info); else if (this.avisada !== info.version) this.esperarHueco(info);
+    return true;
+  },
+  /* la tarjeta no tapa un panel abierto ni sale a media impresión: espera a que se desocupe */
+  esperarHueco(info) {
+    clearTimeout(this._h);
+    if (document.hidden || Herr.abierto || Impresion.abierto || Estudio.abierto || document.querySelector(".velo")) { this._h = setTimeout(() => this.esperarHueco(this.info || info), 4000); return; }
     this.ofrecer(info);
   },
+  boton() {
+    let b = $("#btn-act");
+    if (!b) { b = document.createElement("button"); b.id = "btn-act"; b.className = "btn-act"; $("#btn-mas").before(b); b.onclick = () => this.ofrecer(this.info); }
+    b.innerHTML = `${icono("chispa", 16)}<span>Actualizar</span>`; b.title = `Ya está disponible la versión ${this.info.version}`;
+  },
   ofrecer(info) {
-    if ($("#t-act")) return;
-    const t = document.createElement("div"); t.id = "t-act"; t.className = "t-act vidrio";
+    this.avisada = info.version;
+    const ya = $("#t-act"); if (ya) { if (ya.dataset.v === info.version || $("#ta-si").disabled || /Reiniciar/.test($("#ta-si").textContent)) return; ya.remove(); }
+    const t = document.createElement("div"); t.id = "t-act"; t.dataset.v = info.version; t.className = "t-act vidrio";
     t.innerHTML = `${icono("chispa", 22)}<div><b>Lector PDF La Goma ${esc(info.version)} ya está disponible</b>
       ${info.novedades && info.novedades.length ? `<ul>${info.novedades.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
       <div class="ta-barra" hidden><i id="ta-va"></i></div><small id="ta-txt">${info.mb ? `${info.mb} MB · ` : ""}se instala encima, tus ajustes se quedan</small>
@@ -299,7 +324,7 @@ window.aReposo = () => {
   mostrar(null); Transicion.quieta = vuelo;
   DOCS.length = 0; $("#hojas").innerHTML = ""; $("#miniaturas").innerHTML = ""; pintarPestanas();
 };
-window.despertar = () => { cargarInicio(); };
+window.despertar = () => { cargarInicio(); if (Date.now() - Actualizacion.ultima > 10 * 60000) Actualizacion.programar(3000); };
 
 /* ------------------------------------------------------------------ arranque */
 (() => {
@@ -307,7 +332,7 @@ window.despertar = () => { cargarInicio(); };
   cargarInicio = async function () {
     await ci();
     try { const r = await api().config_leer(); DATOS.residente = !!r.cfg.web_residente; } catch (e) { /* */ }
-    if (una) { una = false; if (DATOS.buscar_act !== false) setTimeout(() => Actualizacion.buscar(false), 20000);
+    if (una) { una = false; Actualizacion.empezar();
       if (DATOS.actualizado) setTimeout(() => aviso(`✓ Ya tienes la versión ${DATOS.version || "nueva"} · tus impresoras y ajustes siguen igual`, 5000), 1500); }
   };
 })();

@@ -1374,7 +1374,10 @@ class Api:
     def buscar_actualizacion(self):
         import actualizar
         import instalador
-        info = actualizar.buscar_github(self._version_para_comparar(instalador.VERSION))
+        try:
+            info = actualizar.buscar_github(self._version_para_comparar(instalador.VERSION), avisar_fallo=True)
+        except Exception:
+            return {"fallo": True}
         if not info:
             return None
         self._act_info = info
