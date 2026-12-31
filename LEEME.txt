@@ -1,4 +1,9 @@
-LECTOR PDF LA GOMA — versión 11.5 (para la papelería)
+LECTOR PDF LA GOMA — versión 11.5.1 (para la papelería)
+NOVEDADES 11.5.1
+  • Corrección: «Propiedades de la impresora…» ya no deja el programa en «No responde». La ventana de la
+    impresora ahora corre aparte: si tarda o se traba, el programa sigue funcionando.
+  • Mientras esa ventana está abierta, el mismo botón dice «Cerrar la ventana de la impresora».
+
 NOVEDADES 11.5
   • Revisión general en claro, oscuro, ligero, completo, alto contraste, letra grande y todos los colores.
   • Imprimir: el texto del botón rojo ya se lee bien, el título ya no sale gigante y caben más opciones.

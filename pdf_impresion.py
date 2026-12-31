@@ -917,20 +917,6 @@ def _listar_impresoras():
     return nombres, pred
 
 
-def propiedades_impresora(hwnd, impresora, devmode=None):
-    """Abre la ventana de propiedades del controlador. Devuelve el DEVMODE elegido o None."""
-    import win32print
-    h = win32print.OpenPrinter(impresora)
-    try:
-        if devmode is None:
-            devmode = win32print.GetPrinter(h, 2)["pDevMode"]
-        r = win32print.DocumentProperties(hwnd, h, impresora, devmode, devmode,
-                                          DM_IN_PROMPT | DM_IN_BUFFER | DM_OUT_BUFFER)
-        return devmode if r == 1 else None      # 1 = Aceptar
-    finally:
-        win32print.ClosePrinter(h)
-
-
 DM_ORIENTATION, DM_PAPERSIZE, DM_COPIES, DM_COLOR, DM_DUPLEX = 0x1, 0x2, 0x100, 0x800, 0x1000
 # banderas de DocumentProperties (wingdi.h); pywin32 no siempre las expone en win32print
 DM_OUT_BUFFER, DM_IN_PROMPT, DM_IN_BUFFER = 2, 4, 8

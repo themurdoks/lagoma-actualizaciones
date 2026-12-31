@@ -944,7 +944,7 @@ const Impresion = {
     const sel = $("#pi-imp-bn"), antes = sel.value || fija || (this.ops.solo_bn || []).find(n => otras.includes(n)) || otras[0];
     sel.innerHTML = otras.map(n => `<option ${n === antes ? "selected" : ""}>${esc(n)}</option>`).join("");
     sel.hidden = !$("#pi-dos-si").checked;
-    $("#pi-props").textContent = this.ajustadas && this.ajustadas.has(imp) ? "Propiedades de la impresora ✓ (ajustadas)" : "Propiedades de la impresora…";
+    $("#pi-props").textContent = PROPS_ABIERTA ? "Cerrar la ventana de la impresora" : this.ajustadas && this.ajustadas.has(imp) ? "Propiedades de la impresora ✓ (ajustadas)" : "Propiedades de la impresora…";
   },
   marcarSoloBN() {      // impresora solo de blanco y negro: «Color» no aplica
     const imp = $("#pi-imp").value, solo = (this.ops.solo_bn || []).includes(imp);
@@ -1100,13 +1100,21 @@ $("#pi-dos-si").onchange = () => { Impresion.marcarDos(); Impresion.preparar(0);
 $("#pi-imp-bn").onchange = () => Impresion.preparar(0);
 document.addEventListener("click", e => { if (e.target.closest('#panel-imp .seg[data-campo="color"], #panel-imp .seg[data-campo="lados"]'))
   setTimeout(() => Impresion.marcarDos(), 0); });
+/* 11.6: la ventana de la impresora corre aparte: el programa sigue respondiendo y se puede cerrar desde aquí */
+var PROPS_ABIERTA = "";
 $("#pi-props").onclick = async () => {
+  if (PROPS_ABIERTA) { api().cerrar_propiedades(); return; }
   const imp = $("#pi-imp").value; if (!imp) { aviso("Elige una impresora"); return; }
-  const r = await api().propiedades_impresora(imp);
-  if (r.error) { aviso(r.error, 4000); return; }
+  PROPS_ABIERTA = imp; Impresion.marcarDos();
+  aviso("Abriendo la ventana de la impresora… puede tardar unos segundos", 3500);
+  let r; try { r = await api().propiedades_impresora(imp); } catch (e) { r = { error: "No se pudieron abrir las propiedades" }; }
+  PROPS_ABIERTA = "";
   Impresion.ajustadas = Impresion.ajustadas || new Set();
   if (r.ajustada) Impresion.ajustadas.add(imp);
-  Impresion.marcarDos(); if (r.ok) aviso("Listo: se usará lo que elegiste en las propiedades de esta impresora", 3500);
+  Impresion.marcarDos();
+  if (r.error) aviso(r.error, 5000);
+  else if (r.ok) aviso("Listo: se usará lo que elegiste en las propiedades de esta impresora", 3500);
+  else if (r.cerrada) aviso("Se cerró la ventana de la impresora, sin cambios", 3000);
 };
 
 /* 11.0: «tilín» corto al terminar de mandar a imprimir (Configuración › Impresión) */

@@ -222,6 +222,7 @@ def _jpeg(pix, calidad=82):
 class Api:
     def __init__(self):
         self._docs = {}
+        self._vent_imp = None
         self._devmodes = {}           # 10.6: lo elegido en «Propiedades de la impresora», por impresora
         self._sig = 1
         self._lock = threading.Lock()
@@ -1307,22 +1308,23 @@ class Api:
     def propiedades_impresora(self, impresora):
         """Abre la ventana de propiedades del controlador (bandeja, tipo de papel, calidad de la impresora…).
         Lo que se elija ahí se usa en las siguientes impresiones a esa impresora mientras el programa siga abierto."""
-        import pdf_impresion as imp
+        import ventana_impresora
         if not impresora:
             return {"error": "Elige una impresora."}
+        # 11.6: en un proceso aparte: dentro del programa, el controlador lo dejaba en «No responde»
+        if self._vent_imp is None:
+            self._vent_imp = ventana_impresora.Ventana()
         try:
-            import ctypes
-            hwnd = ctypes.windll.user32.GetForegroundWindow()
-        except Exception:
-            hwnd = 0
-        try:
-            dm = imp.propiedades_impresora(hwnd, impresora, self._devmodes.get(impresora))
+            estado, dm = self._vent_imp.abrir(impresora, self._devmodes.get(impresora))
         except Exception as ex:
             return {"error": f"No se pudieron abrir las propiedades: {ex}"}
-        if dm is None:
-            return {"cancelado": True, "ajustada": impresora in self._devmodes}
-        self._devmodes[impresora] = dm
-        return {"ok": True, "ajustada": True}
+        if estado == "ok":
+            self._devmodes[impresora] = dm
+            return {"ok": True, "ajustada": True}
+        return {estado: True, "ajustada": impresora in self._devmodes}
+
+    def cerrar_propiedades(self):
+        return self._vent_imp.cerrar() if self._vent_imp is not None else True
 
     def olvidar_propiedades(self, impresora):
         self._devmodes.pop(impresora, None)
@@ -3188,6 +3190,10 @@ def _desinstalar_desde_windows():
 
 
 def main():
+    if "--ventana-impresora" in sys.argv:                 # 11.6: solo la ventana del controlador de la impresora
+        import ventana_impresora
+        ventana_impresora.proceso(sys.argv[sys.argv.index("--ventana-impresora") + 1])
+        return
     _migrar_perfil()
     if "--desinstalar" in sys.argv:
         if sys.platform.startswith("win"):

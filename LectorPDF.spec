@@ -7,7 +7,7 @@ from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 datas = [("icono.ico", "."), ("fuentes", "fuentes"), ("tessdata", "tessdata"), ("marca", "marca"), ("web", "web")]
 binaries = []
-hidden = ["win32com.client", "win32com.shell.shellcon", "win32print", "win32clipboard", "win32gui", "pywintypes", "papeleria", "convertir", "pdf_a_word", "estadisticas", "tareas", "render_paralelo", "seguridad", "formularios", "fotos_documentos", "credencial", "limpieza", "actualizar", "temporada", "windows11", "win32com.propsys", "win32com.shell", "pythoncom", "arranque", "instancia", "webview", "webview.dom", "clr"]
+hidden = ["win32com.client", "win32com.shell.shellcon", "win32print", "win32clipboard", "win32gui", "pywintypes", "papeleria", "convertir", "pdf_a_word", "estadisticas", "tareas", "render_paralelo", "seguridad", "formularios", "fotos_documentos", "credencial", "limpieza", "actualizar", "temporada", "windows11", "win32com.propsys", "win32com.shell", "pythoncom", "arranque", "instancia", "ventana_impresora", "webview", "webview.dom", "clr"]
 
 for paquete in ("webview", "pythonnet", "clr_loader", "bottle", "proxy_tools"):
     try:
