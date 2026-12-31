@@ -703,6 +703,7 @@ HERRAMIENTAS.varios = {
     const op = this.ops;
     this.est = this.est || { color: op.color, lados: op.lados === "manual" ? "no" : op.lados, calidad: "N", escala: "ajustar" };
     const opcs = sel => op.impresoras.length ? op.impresoras.map(n => `<option ${n === sel ? "selected" : ""}>${esc(n)}</option>`).join("") : '<option value="">No hay impresoras</option>';
+    if (!this.colImp) { this.colImp = {}; (op.reparto_color || []).forEach(x => { const [m, ...n] = x.split("|"); this.colImp[n.join("|")] = m; }); }      // 11.7
     this.imps = (this.imps || op.reparto || []).filter(n => op.impresoras.includes(n)).slice(0, this.MAX);
     c.classList.add("v-cuerpo");
     c.innerHTML = `<div class="v-cab"><span class="v-resumen" id="v-resumen"></span>
@@ -717,7 +718,7 @@ HERRAMIENTAS.varios = {
       <select class="pi-papel v-papel" id="v-papel">${op.papeles.map(p => `<option ${p === op.papel ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>
       <div class="pi-papel-av" id="v-papel-av" hidden></div>
       <div class="pi-fila"><div><div class="pi-et">COPIAS</div><div class="pi-copias"><button data-d="-1">−</button><input id="v-copias" value="1"><button data-d="1">+</button></div></div>
-        <div><div class="pi-et">COLOR</div>${seg("color", [["color", "Color"], ["bn", "B/N"], ["auto", "Auto"]]).replace("seg ancho", "seg")}</div></div>
+        <div id="v-color-uno"><div class="pi-et">COLOR</div>${seg("color", [["color", "Color"], ["bn", "B/N"], ["auto", "Auto"]]).replace("seg ancho", "seg")}</div></div>
       <div class="pi-et">LADOS</div>${seg("lados", [["no", "Un lado"], ["largo", "Dos lados"]])}
       <details class="v-mas" id="v-mas"><summary>Más opciones <small>calidad y tamaño</small></summary>
         <div class="pi-et">CALIDAD</div>${seg("calidad", [["B", "Borrador"], ["N", "Normal"], ["A", "Alta"]])}
@@ -734,7 +735,7 @@ HERRAMIENTAS.varios = {
     $("#v-orden").onclick = () => { if (Herr.ocupado) return; this.animarOrden(() => this.lista.sort(ordenNatural)); };
     $("#v-quitar-sel").onclick = () => this.quitar([...this.sel]);
     $("#v-repartir").onchange = () => { const si = $("#v-repartir").checked;
-      $("#v-reparto").hidden = !si; $("#v-imp").closest(".pi-impresora").hidden = si;
+      $("#v-reparto").hidden = !si; $("#v-imp").closest(".pi-impresora").hidden = si; $("#v-color-uno").hidden = si;
       if (si && this.imps.length < 2) {            // propone la elegida y otra de verdad (no PDF, OneNote, fax ni etiquetas)
         const util = op.impresoras.filter(n => !/pdf|onenote|fax|xps/i.test(n) && !(op.etiquetas || []).includes(n));
         this.imps = [...new Set([$("#v-imp").value, ...util])].slice(0, 2); }
@@ -788,14 +789,20 @@ HERRAMIENTAS.varios = {
       .forEach(([k, h]) => { const d = this.imps.reduce((m, n) => carga[n] < carga[m] ? n : m); dest[k] = d; carga[d] += h; });
     return dest;          // cada impresora imprime los suyos en el orden de la lista
   },
+  /* 11.7: color de cada impresora al repartir (las que solo tienen negro, siempre B/N) */
+  colorDe(n) { return (this.ops.solo_bn || []).includes(n) ? "bn" : this.colImp[n] || this.est.color; },
   /* 11.6: tarjetas para elegir de 2 a 4 impresoras, con lo que le toca a cada una */
   pintarImps(dest) {
     const caja = $("#v-imps"), op = this.ops, vistos = {}; if (!caja) return; this.colores = {};
     caja.innerHTML = op.impresoras.map(n => { const c = colorImpresora(n, vistos), si = this.imps.includes(n); this.colores[n] = c.color;
       const ks = dest ? dest.reduce((a, d, k) => d === n ? [...a, k] : a, []) : [], h = ks.reduce((t, k) => t + (hojasDe(this.lista[k]) || 1), 0);
-      const tipo = (op.etiquetas || []).includes(n) ? "Etiquetas" : (op.solo_bn || []).includes(n) ? "Blanco y negro" : "Color";
-      return `<button class="pi-tj ${si ? "sel" : ""}" data-n="${esc(n)}" title="${esc(n)}" aria-pressed="${si}"><i style="background:${c.color}">${si ? "✓" : c.letra}</i>
-        <span><b>${esc(n)}</b><small>${si && dest ? `${pl(ks.length, "archivo")} · ${pl(h, "hoja")}` : tipo}</small></span></button>`; }).join("");
+      const solo = (op.solo_bn || []).includes(n), tipo = (op.etiquetas || []).includes(n) ? "Etiquetas" : solo ? "Blanco y negro" : "Color", m = this.colorDe(n);
+      return `<div class="v-tj ${si ? "sel" : ""}"><button class="pi-tj" data-n="${esc(n)}" title="${esc(n)}" aria-pressed="${si}"><i style="background:${c.color}">${si ? "✓" : c.letra}</i>
+        <span><b>${esc(n)}</b><small>${si && dest ? `${pl(ks.length, "archivo")} · ${pl(h, "hoja")}` : tipo}</small></span></button>
+        ${!si ? "" : solo ? '<div class="v-solo">Solo blanco y negro</div>' : `<div class="v-col" role="group" aria-label="Color en ${esc(n)}">${[["color", "Color", "Todo a color"], ["bn", "B/N", "Todo en blanco y negro"], ["auto", "Auto", "A color solo las hojas que tienen color"]]
+          .map(([v, t, d]) => `<button data-c="${v}" data-n="${esc(n)}" class="${m === v ? "sel" : ""}" aria-pressed="${m === v}" title="${d}">${t}</button>`).join("")}</div>`}</div>`; }).join("");
+    caja.querySelectorAll(".v-col button").forEach(b => b.onclick = () => { if (Herr.ocupado) return; this.colImp[b.dataset.n] = b.dataset.c;
+      api().config_poner("reparto_color", Object.entries(this.colImp).map(([n, m]) => `${m}|${n}`)); this.pintar(); });
     caja.querySelectorAll(".pi-tj").forEach(b => b.onclick = () => { if (Herr.ocupado) return; const n = b.dataset.n;
       if (this.imps.includes(n)) this.imps = this.imps.filter(x => x !== n);
       else if (this.imps.length >= this.MAX) { aviso(`Máximo ${this.MAX} impresoras: quita una para poner otra`, 3000); return; }
@@ -806,6 +813,9 @@ HERRAMIENTAS.varios = {
     const l = $("#h-lista"); if (!l) return;
     const dest = this.repartir(), imp1 = $("#v-imp").value, ocup = Herr.ocupado;
     this.pintarImps(dest);
+    const solo = !this.repartiendo() && (this.ops.solo_bn || []).includes(imp1), bc = $('#v-color-uno [data-v="color"]');
+    bc.disabled = solo; bc.style.opacity = solo ? .4 : "";
+    if (solo && this.est.color === "color") { this.est.color = "bn"; Impresion.marcarSeg(bc.closest(".seg"), "bn"); }
     const corto = n => n.replace(/^(EPSON|Epson|Brother|HP|Canon)\s*/, "$1 ").split(" ").slice(0, 2).join(" ");
     l.innerHTML = this.lista.map((a, k) => `<div class="v-fila ${this.sel.has(k) ? "sel" : ""} ${a.estado || ""}" data-k="${k}" ${ocup ? "" : 'draggable="true"'} tabindex="0" role="option" aria-selected="${this.sel.has(k)}"
         title="${esc(a.carpeta || "")}" style="animation-delay:${Math.min(k, 12) * 25}ms">
@@ -813,7 +823,7 @@ HERRAMIENTAS.varios = {
         <span class="v-estado ${a.estado || ""}" id="v-e${k}">${a.estado === "ok" ? "✓" : a.estado === "error" ? "!" : k + 1}</span>
         <span class="v-tipo ${a.tipo}">${a.tipo === "pdf" ? "PDF" : a.tipo === "word" ? "W" : "FOTO"}</span>
         <span class="v-nom">${esc(a.nombre)}</span>
-        ${dest ? `<button class="v-dest" data-d="${k}" style="background:${this.colores[dest[k]]}" title="${esc(dest[k])} — clic para mandarlo a otra impresora">${esc(corto(dest[k]))}${a.dest ? " •" : ""}</button>` : ""}
+        ${dest ? `<button class="v-dest" data-d="${k}" style="background:${this.colores[dest[k]]}" title="${esc(dest[k])} — clic para mandarlo a otra impresora">${esc(corto(dest[k]))} · ${{ color: "Color", bn: "B/N", auto: "Auto" }[this.colorDe(dest[k])]}${a.dest ? " •" : ""}</button>` : ""}
         ${a.error || a.tipo === "word" && !a.paginas ? "" : `<button class="v-hojas ${a.hojas ? "con" : ""}" data-h="${k}" title="Qué hojas imprimir de este archivo">${a.hojas ? `Hojas ${esc(a.hojas)}` : "Todas"}</button>`}
         <small class="v-pags" id="v-t${k}">${esc(a.nota || (a.error ? "no se puede abrir" : a.paginas ? (a.hojas ? `${hojasDe(a)} de ${a.paginas} pág` : `${a.paginas} pág`) : a.tipo === "word" ? "se convierte" : ""))}</small>
         ${ocup ? "" : `<button class="v-x" data-q="${k}" title="Quitar" aria-label="Quitar ${esc(a.nombre)}">×</button>`}</div>`).join("")
@@ -851,9 +861,8 @@ HERRAMIENTAS.varios = {
       setTimeout(() => { if (ACTIVO) Visor.medir();       // la ficha de los botones se vuelve a acomodar al nuevo ancho
         document.querySelectorAll("#h-cuerpo .seg").forEach(sg => Impresion.marcarSeg(sg, this.est[sg.dataset.campo], true)); }, 560); }
     avisoEtiquetas($("#v-imp"), imp1, !this.repartiendo() && (this.ops.etiquetas || []).includes(imp1), $("#v-papel") && $("#v-papel").value);
-    const rt = $("#v-reparto-txt"), bn = this.imps.filter(n => (this.ops.solo_bn || []).includes(n));
-    if (rt) rt.textContent = !dest ? "Elige al menos dos impresoras." : (this.est.color !== "bn" && bn.length && bn.length < this.imps.length
-      ? `${bn.join(" y ")} solo imprime${bn.length > 1 ? "n" : ""} en blanco y negro. ` : "") + "Para mandar un archivo a otra impresora, haz clic en su etiqueta de color.";
+    const rt = $("#v-reparto-txt");
+    if (rt) rt.textContent = dest ? "Para mandar un archivo a otra impresora, haz clic en su etiqueta de color." : "Elige al menos dos impresoras.";
   },
   /* 11.0.6: escribir qué hojas imprimir de un archivo («Todas» o 1-3, 5…) */
   editarHojas(k, boton) {
@@ -906,6 +915,7 @@ HERRAMIENTAS.varios = {
     return new Promise(res => { v._fin = res;
       api().imprimir_varios(v.lista.map(a => a.ruta), { impresora: v.repartiendo() && v.imps.length ? v.imps[0] : $("#v-imp").value, copias: parseInt($("#v-copias").value) || 1,
         color: v.est.color, lados: v.est.lados, papel: $("#v-papel").value, calidad: v.est.calidad, escala: v.est.escala, destinos: dest || [],
+        colores: dest ? Object.fromEntries(v.imps.map(n => [n, v.colorDe(n)])) : {},
         hojas: v.lista.map(a => a.hojas || "") })
         .then(r => { if (r.error) { v._fin = null; res(r); } }); });
   },

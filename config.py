@@ -46,6 +46,7 @@ DEFECTO = {
     "imprimir_paralelo": True,          # preparar las hojas en varios núcleos mientras se imprimen
     "calidad_justa": True,              # hojas escaneadas: no convertirlas a más resolución de la que tienen
     "impresoras_solo_bn": [],           # impresoras de color que se usan siempre en blanco y negro
+    "reparto_color": [],                # «color|Epson L5590»: color de cada impresora al repartir
     "impresoras_reparto": [],           # impresoras que se usan al repartir varios archivos
     # OCR
     "ocr_dpi": 300,

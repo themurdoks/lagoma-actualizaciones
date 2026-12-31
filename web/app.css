@@ -1300,3 +1300,14 @@ html.ligero[data-acento]:not([data-acento="morado"]) body .btn.rojo{background:v
 .v-imps{margin-bottom:0}.pi-impresora[hidden]{display:none}
 .v-et-papel{display:flex;justify-content:space-between;align-items:center;min-height:20px}.v-et-papel .link{font-size:12.5px;padding:0;text-transform:none;letter-spacing:0}
 .v-mas summary{outline:none;border-radius:10px}
+/* 11.7: cada impresora del reparto con su color */
+.v-tj{border:1.5px solid color-mix(in srgb,var(--tinta) 12%,transparent);border-radius:13px;min-width:0;transition:border-color .2s,background .2s}
+.v-tj:hover{border-color:color-mix(in srgb,var(--morado) 50%,transparent)}
+.v-tj.sel{border-color:var(--morado);background:color-mix(in srgb,var(--morado) 8%,transparent)}
+.v-tj .pi-tj{width:100%;border:0;background:none}
+.v-col{display:flex;gap:2px;margin:0 8px 8px;padding:3px;border-radius:10px;background:color-mix(in srgb,var(--tinta) 7%,transparent)}
+.v-col button{flex:1;height:26px;border-radius:8px;font:600 12px Archivo;color:var(--tinta2)}
+.v-col button.sel{background:var(--btn-ac);color:#fff}
+.v-solo{margin:0 8px 8px;height:32px;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--tinta2)}
+.v-dest{max-width:170px}#v-color-uno[hidden]{display:none}
+:root[data-contraste] .v-tj.sel{border:2px solid var(--tinta)}

@@ -1,4 +1,9 @@
-LECTOR PDF LA GOMA — versión 11.6.1 (para la papelería)
+LECTOR PDF LA GOMA — versión 11.7 (para la papelería)
+NOVEDADES 11.7
+  • Imprimir varios: al repartir, cada impresora tiene su propio Color, B/N o Auto (por ejemplo, una Epson a
+    color y la otra en blanco y negro). Las que solo tienen negro lo dicen y siempre van en B/N.
+  • La etiqueta de cada archivo dice en qué impresora sale y si va a color. Se recuerda para la próxima vez.
+
 NOVEDADES 11.6.1
   • Estado de la impresión (arriba a la derecha) más limpio: mientras imprime, un aro delgado con «2 de 5»;
     al terminar, solo la impresora en gris con un puntito verde, y a los 5 minutos se esconde.

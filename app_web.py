@@ -1524,6 +1524,7 @@ class Api:
                 "papeles": list(imp.PAPELES), "papel": papel, "color": color,
                 "lados": guardado.get("lados", "no"),
                 "bn_pred": cfg.get("impresora_bn_pred") if cfg.get("impresora_bn_pred") in nombres else "",
+                "reparto_color": [str(x) for x in cfg.get("reparto_color") or [] if str(x).split("|")[0] in ("color", "bn", "auto")],
                 "reparto": [n for n in cfg.get("impresoras_reparto") or [] if n in nombres][:4],
                 "cerrar": cfg.get("cerrar_al_imprimir", True) is not False, "sonido": bool(cfg.get("sonido_imprimir"))}
 
@@ -1850,7 +1851,7 @@ class Api:
     CONFIG_WEB = {
         "web_tema": ("auto", "claro", "oscuro", "hora"), "web_acento": ("morado", "azul", "verde", "naranja", "rosa"), "web_fondo_visor": ("crema", "claro", "gris", "oscuro"), "temporada": bool, "mica": bool, "web_animaciones": bool, "web_cristal": bool,
         "modo_discreto": bool, "pantalla_bienvenida": bool, "impresora_pred": str, "sensibilidad_color": ("detalles", "cualquiera"),
-        "impresoras_reparto": list, "papel_pred": str, "color_pred": ("Todo a color", "Todo en blanco y negro", "Automático (detectar páginas a color)"),
+        "impresoras_reparto": list, "reparto_color": list, "papel_pred": str, "color_pred": ("Todo a color", "Todo en blanco y negro", "Automático (detectar páginas a color)"),
         "calidad_pred": ("Borrador (150 ppp)", "Normal (300 ppp)", "Alta (600 ppp)"), "margen_pred": int,
         "numerar_pred": bool, "conv_papel": ("Carta", "Oficio", "A4", "Tamaño de la imagen"),
         "web_letra": ("normal", "grande", "muy_grande"), "web_contraste": bool, "web_compacto": bool, "web_novedades": str,
@@ -2657,6 +2658,7 @@ class Api:
 
         # b11.3: «destinos» = impresora de cada archivo (repartir); cada impresora trabaja en su propio hilo
         destinos = o.get("destinos") or []
+        colores = o.get("colores") or {}
         hojas = o.get("hojas") or []                       # 11.0.6: qué hojas de cada archivo («» = todas)
         grupos = {}
         for k in range(len(rutas)):
@@ -2683,8 +2685,11 @@ class Api:
                         import pdf_core
                         pdf_core.parsear_rangos(txt, len(doc))       # avisa si no cuadra con este archivo
                         op.rango, op.rango_texto = "personalizado", txt
-                    if auto:
-                        op.modo_color = "auto"
+                    modo = colores.get(impresora)          # 11.7: cada impresora del reparto con su color
+                    if modo in ("color", "bn"):
+                        op.modo_color, op.grises = modo, modo == "bn"
+                    if modo == "auto" or (auto and modo not in ("color", "bn")):
+                        op.modo_color, op.grises = "auto", False
                         op.auto_bn = {i for i, pg in enumerate(doc) if not papeleria.analizar_pagina(pg, sens)["color"]}
                     trabajo = imp.armar_trabajo(doc, op)
                     imp.imprimir_windows(trabajo, op, titulo=os.path.basename(ruta), devmode_base=self._devmodes.get(impresora),
