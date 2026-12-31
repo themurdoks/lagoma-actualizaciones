@@ -691,6 +691,39 @@ function contarRango(txt, total) {
   }
   return n || null;
 }
+/* 11.8: tarjeta de tinta (la usan Imprimir e Imprimir varios). r = resumen_tinta; est = {tinta_clara, tinta_baja} */
+const Tinta = {
+  gota: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3.5c3.6 4.3 5.8 7.3 5.8 10.3a5.8 5.8 0 0 1-11.6 0c0-3 2.2-6 5.8-10.3z" fill="currentColor"/></svg>',
+  pc: x => Math.round(100 * x),
+  queda(r, est) { const c = est.tinta_clara && r.oscuras; return Math.max(0, (c ? r.tc : r.t) - (est.tinta_baja || 0) / 100 * (c ? r.dc : r.d)); },
+  lista(l) { return l.length > 4 ? `${l.slice(0, 4).join(", ")} y ${l.length - 4} más` : l.length > 1 ? `${l.slice(0, -1).join(", ")} y ${l[l.length - 1]}` : `${l[0]}`; },
+  pintar(caja, r, est, { alCambiar, titulo }) {
+    const usando = est.tinta_clara || est.tinta_baja > 0;
+    caja.hidden = !r || !(r.algo || usando); if (caja.hidden) return;
+    const mucha = r.pesadas.length > 0, abierta = mucha || usando || caja.dataset.abierta === "1";
+    caja.classList.toggle("mucha", mucha); caja.classList.toggle("cerrada", !abierta);
+    if (!abierta) { caja.innerHTML = '<button class="link">Rebajar tinta…</button>';
+      caja.querySelector("button").onclick = () => { caja.dataset.abierta = "1"; this.pintar(caja, r, est, { alCambiar, titulo }); }; return; }
+    const eq = Math.round(r.t / r.texto);
+    const t1 = titulo || (mucha ? r.total === 1 ? "Esta hoja gasta mucha tinta" : `${r.pesadas.length === 1 ? "Gasta mucha tinta la hoja" : "Gastan mucha tinta las hojas"} ${this.lista(r.pesadas)}` : "Rebajar tinta");
+    if (!caja.querySelector("input[type=range]")) caja.innerHTML = `<div class="tn-cab"><i>${this.gota}</i><span><b></b><small></small></span></div>
+      <label class="sw tn-claro"><input type="checkbox"><span class="sw-p"></span><span>Fondo claro con letras oscuras</span></label>
+      <div class="tn-baja"><span>Rebajar</span><input type="range" min="0" max="70" step="5" aria-label="Cuánto rebajar la tinta"><b></b></div>
+      <div class="tn-res" aria-live="polite"></div>`;
+    const q = s => caja.querySelector(s), rango = q("input[type=range]"), claro = q(".tn-claro input");
+    q(".tn-cab b").textContent = t1;
+    q(".tn-cab small").textContent = mucha ? r.pesadas.length > 1 || titulo ? `Esas hojas van cubiertas al ${this.pc(r.t)}% en promedio: cada una gasta como ${eq} de texto` : `Va cubierta al ${this.pc(r.t)}%: gasta como ${eq} hojas de texto` : "Aclara fotos y colores fuertes. El texto normal no cambia.";
+    q(".tn-claro").hidden = !r.oscuras; claro.checked = !!est.tinta_clara; if (document.activeElement !== rango) rango.value = est.tinta_baja || 0;
+    const texto = () => { const n = +rango.value, fin = this.queda(r, { tinta_clara: claro.checked, tinta_baja: n });
+      rango.style.setProperty("--v", `${n / 70 * 100}%`); q(".tn-baja b").textContent = n ? `${n}%` : "Nada";
+      const cambia = claro.checked || n; q(".tn-res").classList.toggle("ok", !!cambia);
+      q(".tn-res").textContent = cambia ? `Baja de ${this.pc(r.t)}% a ${this.pc(fin)}% de la hoja (${Math.max(0, Math.round(100 - 100 * fin / Math.max(r.t, .001)))}% menos tinta, aprox.)` : "Así como está, sale con toda su tinta."; };
+    texto();
+    rango.oninput = () => { texto(); est.tinta_baja = +rango.value; alCambiar(); };
+    claro.onchange = () => { est.tinta_clara = claro.checked; texto(); alCambiar(); };
+  },
+};
+window.Tinta = Tinta;
 const hojasDe = a => a.hojas ? (contarRango(a.hojas, a.paginas) || 0) : (a.paginas || 0);
 const ordenNatural = (a, b) => a.nombre.localeCompare(b.nombre, "es", { numeric: true, sensitivity: "base" });
 HERRAMIENTAS.varios = {
@@ -703,6 +736,7 @@ HERRAMIENTAS.varios = {
     const op = this.ops;
     this.est = this.est || { color: op.color, lados: op.lados === "manual" ? "no" : op.lados, calidad: "N", escala: "ajustar" };
     const opcs = sel => op.impresoras.length ? op.impresoras.map(n => `<option ${n === sel ? "selected" : ""}>${esc(n)}</option>`).join("") : '<option value="">No hay impresoras</option>';
+    this.est.tinta_clara = false; this.est.tinta_baja = 0; this.lista.forEach(a => a.sinTinta = false);      // 11.8
     if (!this.colImp) { this.colImp = {}; (op.reparto_color || []).forEach(x => { const [m, ...n] = x.split("|"); this.colImp[n.join("|")] = m; }); }      // 11.7
     this.imps = (this.imps || op.reparto || []).filter(n => op.impresoras.includes(n)).slice(0, this.MAX);
     c.classList.add("v-cuerpo");
@@ -719,6 +753,7 @@ HERRAMIENTAS.varios = {
       <div class="pi-papel-av" id="v-papel-av" hidden></div>
       <div class="pi-fila"><div><div class="pi-et">COPIAS</div><div class="pi-copias"><button data-d="-1">−</button><input id="v-copias" value="1"><button data-d="1">+</button></div></div>
         <div id="v-color-uno"><div class="pi-et">COLOR</div>${seg("color", [["color", "Color"], ["bn", "B/N"], ["auto", "Auto"]]).replace("seg ancho", "seg")}</div></div>
+      <div class="tn" id="v-tinta" hidden></div>
       <div class="pi-et">LADOS</div>${seg("lados", [["no", "Un lado"], ["largo", "Dos lados"]])}
       <details class="v-mas" id="v-mas"><summary>Más opciones <small>calidad y tamaño</small></summary>
         <div class="pi-et">CALIDAD</div>${seg("calidad", [["B", "Borrador"], ["N", "Normal"], ["A", "Alta"]])}
@@ -766,6 +801,35 @@ HERRAMIENTAS.varios = {
     for (const a of nuevos || []) if (!this.lista.some(x => x.ruta === a.ruta)) { this.lista.push(a); n++; }
     this.pintar();
     if (n) { const l = $("#h-lista"); l.scrollTo({ top: l.scrollHeight, behavior: "smooth" }); }
+  },
+  /* 11.8: la tinta de cada archivo se revisa uno por uno, sin detener la lista */
+  async verTintas() {
+    if (this._midiendo) return; this._midiendo = true;
+    try { for (;;) {
+      const a = this.lista.find(x => x.tipo !== "word" && !x.error && x._th !== (x.hojas || "")); if (!a) break;
+      const h = a.hojas || ""; let r = null; try { r = await api().tinta_archivo(a.ruta, h); } catch (e) { /* nada */ }
+      a._th = h; a.tn = r; if (!$("#v-tinta")) break;
+      this.pintarTinta();
+    } } finally { this._midiendo = false; }
+  },
+  pintarTinta() {
+    const caja = $("#v-tinta"); if (!caja) return;
+    const con = this.lista.filter(a => a.tn), mu = con.filter(a => a.tn.pesadas.length), usan = (mu.length ? mu : con).filter(a => !a.sinTinta), sobre = usan.length ? usan : mu.length ? mu : con;
+    const prom = k => sobre.reduce((s, a) => s + a.tn[k], 0) / Math.max(1, sobre.length);
+    const r = con.length ? { t: prom("t"), tc: prom("tc"), d: prom("d"), dc: prom("dc"), texto: con[0].tn.texto, total: con.length, pesadas: mu, oscuras: sobre.reduce((s, a) => s + a.tn.oscuras, 0), algo: con.some(a => a.tn.algo) } : null;
+    Tinta.pintar(caja, r, this.est, { titulo: mu.length ? `${pl(mu.length, "archivo")} gasta${mu.length > 1 ? "n" : ""} mucha tinta` : "", alCambiar: () => this.marcasTinta() });
+    this.marcasTinta();
+  },
+  marcasTinta() {
+    document.querySelectorAll(".v-fila").forEach(f => { const a = this.lista[+f.dataset.k]; let b = f.querySelector(".v-tn");
+      if (!a || !a.tn || !a.tn.pesadas.length) { if (b) b.remove(); return; }
+      if (!b) { b = document.createElement("button"); b.className = "v-tn"; f.querySelector(".v-nom").after(b);
+        b.onclick = e => { e.stopPropagation(); if (Herr.ocupado) return;
+          if (!this.est.tinta_clara && !this.est.tinta_baja) { $("#v-tinta").scrollIntoView({ block: "center", behavior: "smooth" }); return; }
+          a.sinTinta = !a.sinTinta; this.pintarTinta(); }; }
+      const usa = !a.sinTinta && (this.est.tinta_clara || this.est.tinta_baja > 0), fin = usa ? Tinta.queda(a.tn, this.est) : a.tn.t;
+      b.classList.toggle("ok", usa); b.innerHTML = `${Tinta.gota}${Tinta.pc(a.tn.t)}%${usa ? ` → ${Tinta.pc(fin)}%` : ""}`;
+      b.title = usa ? "Tinta rebajada — clic para dejar este archivo con toda su tinta" : this.est.tinta_clara || this.est.tinta_baja ? "Sale con toda su tinta — clic para rebajarla" : "Gasta mucha tinta — clic para rebajarla"; });
   },
   quitar(ks) {
     if (Herr.ocupado || !ks.length) return;
@@ -854,7 +918,7 @@ HERRAMIENTAS.varios = {
       f.onmouseenter = () => this.vista(f, this.lista[k]);
       f.onmouseleave = () => this.vista(null);
     });
-    this.marcar(); this.resumen();
+    this.marcar(); this.resumen(); this.pintarTinta(); this.verTintas();
     // panel ancho con lista larga o al repartir
     const ancho = this.lista.length > 6 || !!dest, p = $("#panel-herr");
     if (p.classList.contains("ancho") !== ancho) { p.classList.toggle("ancho", ancho); document.body.classList.toggle("panel-ancho", ancho);
@@ -916,6 +980,7 @@ HERRAMIENTAS.varios = {
       api().imprimir_varios(v.lista.map(a => a.ruta), { impresora: v.repartiendo() && v.imps.length ? v.imps[0] : $("#v-imp").value, copias: parseInt($("#v-copias").value) || 1,
         color: v.est.color, lados: v.est.lados, papel: $("#v-papel").value, calidad: v.est.calidad, escala: v.est.escala, destinos: dest || [],
         colores: dest ? Object.fromEntries(v.imps.map(n => [n, v.colorDe(n)])) : {},
+        tinta_clara: v.est.tinta_clara, tinta_baja: v.est.tinta_baja, sin_rebaja: v.lista.reduce((l, a, k) => a.sinTinta ? [...l, k] : l, []),
         hojas: v.lista.map(a => a.hojas || "") })
         .then(r => { if (r.error) { v._fin = null; res(r); } }); });
   },

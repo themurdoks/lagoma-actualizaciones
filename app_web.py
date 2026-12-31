@@ -1547,6 +1547,12 @@ class Api:
                 sens = "cualquiera" if cfg.get("sensibilidad_color") == "cualquiera" else "detalles"
                 d._bn_auto = {i for i, pg in enumerate(d.doc) if not papeleria.analizar_pagina(pg, sens)["color"]}
             op.auto_bn = set(d._bn_auto)
+        op.version_doc = self._sello(d)            # 11.8: la copia para imprimir se reconoce por documento y edición
+        op.ahorro_tinta = bool(o.get("tinta_clara"))
+        try:
+            op.rebaja_tinta = max(0, min(70, int(float(o.get("tinta_baja") or 0)))) / 100
+        except (TypeError, ValueError):
+            op.rebaja_tinta = 0.0
         op.duplex = o.get("lados") if o.get("lados") in ("no", "largo", "manual") else "no"
         # 10.6: las hojas en blanco y negro a otra impresora (como la casilla «dos impresoras» del modo clásico)
         bn2 = o.get("impresora_bn") or None
@@ -1591,6 +1597,63 @@ class Api:
         op.intercalar = bool(cfg.get("intercalar_pred", True))
         op.numerar = bool(cfg.get("numerar_pred", False))
         return op
+
+    _sellos = 0
+
+    def _sello(self, d):
+        """Una clave que no se repite para «este documento en esta edición»."""
+        if getattr(d, "_num_sello", None) is None:
+            Api._sellos += 1
+            d._num_sello = Api._sellos
+        return (d._num_sello, d.version)
+
+    def tinta_impresion(self, i, o):
+        """11.8: cuánta tinta gastan las hojas elegidas (las primeras 60). Se suelta el candado entre hoja y hoja."""
+        import pdf_impresion as imp
+        d = self._docs.get(int(i))
+        if d is None:
+            return None
+        try:
+            with self._lock:
+                pags = imp.paginas_seleccionadas(d.doc, self._opciones(d, dict(o, color="color")))[:60]
+                sello = self._sello(d)
+                if getattr(d, "_tinta", (None,))[0] != sello:
+                    d._tinta = (sello, {})
+                guardado = d._tinta[1]
+            for p in pags:
+                if p not in guardado:
+                    with self._lock:
+                        if self._sello(d) != sello:
+                            return None
+                        guardado[p] = imp.tinta_pagina(d.doc[p])
+            return imp.resumen_tinta({p: guardado[p] for p in pags})
+        except Exception:
+            return None
+
+    def tinta_archivo(self, ruta, hojas=""):
+        """11.8: lo mismo para un archivo de «Imprimir varios» (PDF o foto; Word se sabe hasta convertirlo)."""
+        import pdf_core
+        import pdf_impresion as imp
+        from convertir import abrir_como_pdf, tipo_de
+        try:
+            if tipo_de(ruta) == "word":
+                return None
+            clave = (ruta, os.path.getmtime(ruta))
+            memo = self.__dict__.setdefault("_tintas", {})
+            guardado = memo.setdefault(clave, {})
+            doc = abrir_como_pdf(ruta)
+            try:
+                pags = (pdf_core.parsear_rangos(str(hojas), len(doc)) if str(hojas or "").strip() else list(range(len(doc))))[:30]
+                for p in pags:
+                    if p not in guardado:
+                        guardado[p] = imp.tinta_pagina(doc[p])
+            finally:
+                doc.close()
+            while len(memo) > 200:
+                memo.pop(next(iter(memo)))
+            return imp.resumen_tinta({p: guardado[p] for p in pags})
+        except Exception:
+            return None
 
     def preparar_impresion(self, i, o):
         """Arma las hojas tal como saldrán y devuelve el resumen y unas miniaturas («así saldrán»)."""
@@ -2655,6 +2718,8 @@ class Api:
         auto = o.get("color") == "auto"
         if base.duplex == "manual":
             base.duplex = "no"
+        base.version_doc = None                            # 11.8: aquí no se guarda copia (cada archivo es otro)
+        sin_rebaja = set(o.get("sin_rebaja") or [])        # archivos que se dejan con toda su tinta
 
         # b11.3: «destinos» = impresora de cada archivo (repartir); cada impresora trabaja en su propio hilo
         destinos = o.get("destinos") or []
@@ -2680,6 +2745,8 @@ class Api:
                     op = copy.copy(base)
                     op.impresora = impresora
                     op.pagina_actual = 0
+                    if k in sin_rebaja:
+                        op.ahorro_tinta, op.rebaja_tinta = False, 0.0
                     txt = str(hojas[k] if k < len(hojas) and hojas[k] else "").strip()
                     if txt:
                         import pdf_core

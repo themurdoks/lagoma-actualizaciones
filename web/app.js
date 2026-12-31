@@ -819,6 +819,8 @@ const Impresion = {
   async abrir() {
     if (!ACTIVO) return;
     if (this.abierto) { this.cerrar(); return; }
+    if (this.o) { this.o.tinta_clara = false; this.o.tinta_baja = 0; }       // 11.8: cada documento empieza con su tinta normal
+    this.tintaAbierta = false; $("#pi-tinta").hidden = true; $("#pi-tinta").innerHTML = "";
     this.doc = ACTIVO; this.abierto = true; this._dosAuto = false;
     $("#pi-doc").textContent = ACTIVO.nombre;
     $("#pi-esta").textContent = `Esta (${(ACTIVO.pag || 0) + 1})`;
@@ -981,7 +983,7 @@ const Impresion = {
       if (r.error) { res.textContent = r.error; res.classList.add("mal"); this.listo = null;
         this.boton("Revisa las opciones", "gris", true); return; }
       res.classList.remove("mal"); res.textContent = r.resumen; this.listo = r;
-      this.pintarPrevia(r); this.revisarPapel(g);
+      this.pintarPrevia(r); this.revisarPapel(g); this.verTinta(g);
       $("#pi-hojas").previousElementSibling.textContent = r.poster ? "TU PÓSTER" : "ASÍ SALDRÁN";
       if (r.poster) $("#pi-hojas").innerHTML = this.pintarPoster(r.poster); else
       $("#pi-hojas").innerHTML = r.miniaturas.map((u, i) => `<div class="pi-hoja" style="animation-delay:${i * 45}ms"><img src="${u}"></div>`).join("")
@@ -1004,6 +1006,12 @@ const Impresion = {
     caja.querySelectorAll(".pi-tj").forEach(b => b.onclick = () => {
       if (sel.value === b.dataset.n) return;
       sel.value = b.dataset.n; sel.dispatchEvent(new Event("change")); this.tarjetasImp(); });
+  },
+  /* 11.8: aviso de mucha tinta y «Rebajar tinta» */
+  async verTinta(g) {
+    let r = null; try { r = await api().tinta_impresion(this.doc.id, this.leer()); } catch (e) { /* nada */ }
+    if (g !== this.gen || !this.abierto) return;
+    Tinta.pintar($("#pi-tinta"), r, this.o, { alCambiar: () => this.preparar(200) });
   },
   /* 11.6: ¿la impresora tiene ese papel? Se dice antes de imprimir */
   async revisarPapel(g) {

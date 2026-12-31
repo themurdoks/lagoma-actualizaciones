@@ -1,4 +1,12 @@
-LECTOR PDF LA GOMA — versión 11.7 (para la papelería)
+LECTOR PDF LA GOMA — versión 11.8 (para la papelería)
+NOVEDADES 11.8
+  • TINTA: Imprimir avisa si una hoja gasta mucha tinta, con el porcentaje cubierto y a cuántas hojas de texto
+    equivale. «Rebajar» aclara fotos y colores fuertes (el texto normal no cambia) y se ve en la vista previa.
+  • «Fondo claro con letras oscuras» regresa del modo clásico, para volantes de fondo oscuro parejo.
+  • Imprimir varios: cada archivo que gasta mucha tinta trae su marca. Un clic en ella lo deja como estaba.
+  • CORREGIDO: en Imprimir varios, dos archivos con el mismo número de páginas podían salir repetidos.
+  • CORREGIDO: si editabas el PDF después de ver la vista previa, podía imprimirse la versión de antes.
+
 NOVEDADES 11.7
   • Imprimir varios: al repartir, cada impresora tiene su propio Color, B/N o Auto (por ejemplo, una Epson a
     color y la otra en blanco y negro). Las que solo tienen negro lo dicen y siempre van en B/N.

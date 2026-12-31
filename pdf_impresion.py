@@ -61,6 +61,8 @@ class Opciones:
         self.escala_pct = 100
         self.margen_mm = 5
         self.grises = False
+        self.rebaja_tinta = 0.0       # 11.8: 0 a 0.7: fotos y colores fuertes más claros (el texto normal no cambia)
+        self.version_doc = None       # 11.8: cambia con cada edición (None = no guardar copia)
         self.ahorro_tinta = False     # páginas de fondo oscuro → fondo claro (mismo diseño, poca tinta)
         self.modo_color = "color"     # color | bn | rangos | auto
         self.auto_bn = set()          # «auto»: páginas detectadas en blanco y negro
@@ -120,18 +122,29 @@ def limpiar_cache():
 
 def _fuente(doc, op):
     """Copia del documento con anotaciones integradas (o quitadas). Se prepara una sola vez por
-    diálogo de impresión: los cambios de opciones solo reacomodan, ya no vuelven a copiar todo."""
-    clave = (id(doc), doc.page_count, bool(op.anotaciones), bool(getattr(op, "ahorro_tinta", False)))
-    if clave in _CACHE_FUENTE:
-        return pymupdf.open("pdf", _CACHE_FUENTE[clave])
-    copia = _fuente_nueva(doc, op)
-    if len(_CACHE_FUENTE) >= 2:
-        _CACHE_FUENTE.clear()
-    _CACHE_FUENTE[clave] = copia.tobytes()
-    return copia
+    diálogo de impresión: los cambios de opciones solo reacomodan, ya no vuelven a copiar todo.
+    11.8: la copia se reconoce por «version_doc» (documento + número de edición), nunca por id(doc): Python
+    reutiliza esos números y podía salir otro archivo, o la versión de antes de editar."""
+    rebaja = float(getattr(op, "rebaja_tinta", 0) or 0)
+    claro = bool(getattr(op, "ahorro_tinta", False))
+    pags = tuple(sorted(set(paginas_seleccionadas(doc, op)))) if (rebaja or claro) else ()
+    base = getattr(op, "version_doc", None)
+    if base is None:
+        copia = _fuente_nueva(doc, op, pags)
+        return rebajar_tinta(copia, rebaja, pags) if rebaja else copia
+    clave = (base, doc.page_count, bool(op.anotaciones), claro, pags if claro else ())
+    datos = _CACHE_FUENTE.get(clave)
+    if datos is not None:
+        copia = pymupdf.open("pdf", datos)
+    else:
+        copia = _fuente_nueva(doc, op, pags)
+        while len(_CACHE_FUENTE) >= 2:
+            _CACHE_FUENTE.pop(next(iter(_CACHE_FUENTE)), None)
+        _CACHE_FUENTE[clave] = copia.tobytes()
+    return rebajar_tinta(copia, rebaja, pags) if rebaja else copia
 
 
-def _fuente_nueva(doc, op):
+def _fuente_nueva(doc, op, pags=None):
     copia = pymupdf.open("pdf", doc.tobytes())
     for page in copia:
         if not op.anotaciones:
@@ -143,7 +156,7 @@ def _fuente_nueva(doc, op):
         pass
     enderezar_paginas(copia)
     if getattr(op, "ahorro_tinta", False):
-        ahorrar_tinta(copia)
+        ahorrar_tinta(copia, pags=pags)
     return copia
 
 
@@ -164,6 +177,23 @@ def tinta_de(im):
     """Qué tanto de la hoja se cubre de tinta (0 = blanca, 1 = toda negra), de una imagen RGB chica."""
     from PIL import ImageStat
     return 1 - ImageStat.Stat(im.convert("L")).mean[0] / 255
+
+
+def fondo_oscuro(im):
+    """¿Es un diseño con fondo oscuro parejo? Las fotos no: invertirles la luz las echa a perder (11.8)."""
+    from PIL import Image, ImageChops
+    if tinta_de(im) < OSCURA:
+        return False
+    im = im.convert("RGB").resize((90, 116), Image.BOX)
+    cols = im.quantize(24).convert("RGB").getcolors(256) or []
+    if not cols:
+        return False
+    _n, c = max(cols)
+    if 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2] > 110:
+        return False
+    a, b, d = ImageChops.difference(im, Image.new("RGB", im.size, c)).split()
+    dif = ImageChops.lighter(ImageChops.lighter(a, b), d)
+    return sum(dif.histogram()[:14]) >= 0.35 * im.width * im.height
 
 
 def aclarar(im):
@@ -199,6 +229,103 @@ def aclarar(im):
     return Image.composite(Image.new("RGB", out.size, (255, 255, 255)), out, cerca)
 
 
+def _mascara_tinta(im, cajas=(), ppp=72):
+    """11.8: dónde hay tinta «cargada» (fotos, fondos, bloques de color): 255 ahí y 0 en el texto normal y lo
+    blanco. «cajas» = rectángulos de las fotos en píxeles: la foto se aclara pareja, no a manchas."""
+    from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
+    r, g, b = im.convert("RGB").split()
+    tinta = ImageOps.invert(ImageChops.darker(ImageChops.darker(r, g), b))       # el amarillo también gasta
+    radio = max(1.0, 3 / 25.4 * ppp / 2)
+    densa = tinta.filter(ImageFilter.BoxBlur(radio)).point(lambda v: 0 if v < 82 else (255 if v > 118 else int((v - 82) * 255 / 36)))
+    lado = max(3, int(radio * 2) | 1)
+    # solo cuentan las zonas con un bloque macizo (≥ 4 mm de tinta seguida): un título grande no se decolora
+    chico = (max(1, im.width // 3), max(1, im.height // 3))
+    macizo = tinta.filter(ImageFilter.MinFilter(max(3, int(4 / 25.4 * ppp) | 1))).point(lambda v: 255 if v > 70 else 0)
+    zona = densa.point(lambda v: 255 if v else 0).resize(chico, Image.BOX).point(lambda v: 255 if v > 60 else 0)
+    crece = ImageChops.darker(macizo.resize(chico, Image.BOX).point(lambda v: 255 if v else 0), zona)
+    for _ in range(400):
+        sig = ImageChops.darker(crece.filter(ImageFilter.MaxFilter(5)), zona)
+        if sig.tobytes() == crece.tobytes():
+            break
+        crece = sig
+    densa = ImageChops.darker(densa, crece.filter(ImageFilter.MaxFilter(3)).resize(im.size, Image.BILINEAR))
+    masc = densa.filter(ImageFilter.MaxFilter(lado)).filter(ImageFilter.GaussianBlur(radio / 3))
+    for x0, y0, x1, y1 in cajas:
+        c = (max(0, int(x0)), max(0, int(y0)), min(im.width, int(round(x1))), min(im.height, int(round(y1))))
+        if c[2] - c[0] > 2 and c[3] - c[1] > 2 and ImageStat.Stat(tinta.crop(c)).mean[0] > 75:
+            masc.paste(255, c)               # foto de verdad (una hoja escaneada con texto casi no tiene tinta)
+    return masc
+
+
+def _cajas_fotos(page, z):
+    try:
+        return [tuple(v * z for v in pymupdf.Rect(x["bbox"])) for x in page.get_image_info()]
+    except Exception:
+        return []
+
+
+def _hoja_chica(page, ppp, tope=1000):
+    from PIL import Image
+    z = min(ppp / 72, tope / max(1, page.rect.width, page.rect.height))
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False)
+    return Image.frombytes("RGB", (pix.width, pix.height), pix.samples), z
+
+
+def rebajar_tinta(doc, cuanto, pags=None):
+    """11.8: aclara fotos, fondos y colores fuertes poniendo encima un velo blanco solo donde hay mucha tinta.
+    La página sigue siendo la misma (letras nítidas): no se convierte en imagen."""
+    import io
+    from PIL import Image
+    cuanto = max(0.0, min(0.7, float(cuanto or 0)))
+    if not cuanto:
+        return doc
+    for i in (pags or range(len(doc))):
+        try:
+            page = doc[i]
+            im, z = _hoja_chica(page, 72)
+            masc = _mascara_tinta(im, _cajas_fotos(page, z), z * 72)
+            if not masc.getbbox():
+                continue
+            velo = Image.new("RGBA", im.size, (255, 255, 255, 0))
+            velo.putalpha(masc.point(lambda v: int(v * cuanto + 0.5)))
+            buf = io.BytesIO()
+            velo.save(buf, "PNG")
+            if not page.is_wrapped:
+                page.wrap_contents()
+            page.insert_image(page.rect, stream=buf.getvalue(), keep_proportion=False)
+        except Exception:
+            continue
+    return doc
+
+
+def tinta_pagina(page):
+    """11.8: (tinta, oscura, tinta con fondo claro, parte rebajable, parte rebajable con fondo claro), de 0 a 1.
+    Al rebajar «p», la hoja gasta: tinta − p × rebajable."""
+    from PIL import ImageChops, ImageOps, ImageStat
+    im, z = _hoja_chica(page, 36)
+
+    def rebajable(x, cajas):
+        neg = ImageOps.invert(x.convert("L"))
+        return ImageStat.Stat(ImageChops.multiply(neg, _mascara_tinta(x, cajas, z * 72))).mean[0] / 255
+    t, d = tinta_de(im), rebajable(im, _cajas_fotos(page, z))
+    if not fondo_oscuro(im):
+        return t, False, t, d, d
+    cl = aclarar(im)
+    return t, True, tinta_de(cl), d, rebajable(cl, [(0, 0, cl.width, cl.height)])
+
+
+def resumen_tinta(datos):
+    """De {página: tinta_pagina} a lo que muestra la tarjeta. Los promedios son de las hojas cargadas (o de todas)."""
+    if not datos:
+        return None
+    pesadas = [p for p in sorted(datos) if datos[p][0] >= MUCHA_TINTA]
+    sobre = [datos[p] for p in (pesadas or sorted(datos))]
+    prom = [round(sum(x[k] for x in sobre) / len(sobre), 4) for k in (0, 2, 3, 4)]
+    return {"pesadas": [p + 1 for p in pesadas], "oscuras": sum(1 for x in datos.values() if x[1]),
+            "t": prom[0], "tc": prom[1], "d": prom[2], "dc": prom[3], "texto": TINTA_TEXTO, "total": len(datos),
+            "algo": max(x[3] for x in datos.values()) > 0.01}
+
+
 def analizar_tinta(doc, maximo=60):
     """[(tinta, oscura, tinta_si_se_aclara)] por página (las primeras «maximo»)."""
     res = []
@@ -212,13 +339,13 @@ def analizar_tinta(doc, maximo=60):
     return res
 
 
-def ahorrar_tinta(doc, ppp=250):
+def ahorrar_tinta(doc, ppp=250, pags=None):
     """Cambia en el documento (copia para imprimir) las páginas de fondo oscuro por su versión clara."""
     import io
-    for i in range(len(doc)):
+    for i in (pags or range(len(doc))):
         page = doc[i]
         try:
-            if tinta_de(_gris_chico(page)) < OSCURA:
+            if not fondo_oscuro(_gris_chico(page)):
                 continue
             from PIL import Image
             z = ppp / 72
